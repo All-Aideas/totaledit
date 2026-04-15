@@ -1,0 +1,38 @@
+{
+  "name": "All Aideas",
+  "tagline": "Lovable · Scalable · Ethical · Honest",
+  "colors": {
+    "primary": "#FF931E",
+    "primaryDark": "#F15A24",
+    "primaryGradient": "linear-gradient(135deg, #F15A24 0%, #FF931E 100%)",
+    "navy": "#2E3192",
+    "dark": "#333333",
+    "gray": "#666666",
+    "lightGray": "#F2F2F2",
+    "white": "#FFFFFF",
+    "background": "#FFFFFF"
+  },
+  "fonts": {
+    "heading": "Roboto",
+    "body": "Roboto",
+    "weights": {
+      "thin": 100,
+      "light": 300,
+      "regular": 400,
+      "medium": 500,
+      "bold": 700
+    }
+  },
+  "logo": {
+    "path": "/brand/logo.png",
+    "description": "L-shaped orange frame with white center, All Aideas in navy blue"
+  },
+  "tone": "Profesional, educativo, transparente y accesible. Co-creamos soluciones de IA éticas centradas en el usuario.",
+  "values": ["Lovable", "Scalable", "Ethical", "Honest"],
+  "slide": {
+    "width": 1080,
+    "height": 1080,
+    "padding": 64,
+    "borderRadius": 16
+  }
+}
