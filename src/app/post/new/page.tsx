@@ -2,8 +2,13 @@
 
 import { useState } from "react";
 import { SlideRenderer } from "@/components/slides/SlideRenderer";
+import { StageProgress } from "@/components/StageProgress";
 import { BRAND } from "@/lib/brand";
-import type { PostForm, GeneratedPost } from "@/lib/types";
+import type {
+  PostForm, GeneratedPost, SlideWithStatus,
+  Stage, ApiError,
+} from "@/lib/types";
+import { GENERATION_STAGES } from "@/lib/types";
 
 const defaultForm: PostForm = {
   platform: "both",
@@ -12,46 +17,185 @@ const defaultForm: PostForm = {
   tone: "conversational",
   hashtagMode: "auto",
   manualHashtags: "",
+  slideCount: { min: 5, max: 8 },
 };
+
+function initStages(): Stage[] {
+  return GENERATION_STAGES.map((s) => ({ ...s, status: "pending" as const }));
+}
+
+function setStage(stages: Stage[], id: string, status: Stage["status"], error?: string): Stage[] {
+  return stages.map((s) => s.id === id ? { ...s, status, error } : s);
+}
 
 export default function NewPostPage() {
   const [form, setForm] = useState<PostForm>(defaultForm);
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<GeneratedPost | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [stages, setStages] = useState<Stage[]>(initStages());
+  const [showStages, setShowStages] = useState(false);
+  const [apiFailedStage, setApiFailedStage] = useState<string | undefined>();
+  const [apiDetail, setApiDetail] = useState<string | undefined>();
+  const [slides, setSlides] = useState<SlideWithStatus[]>([]);
+  const [meta, setMeta] = useState<Omit<GeneratedPost, "slides"> | null>(null);
 
-  async function handleGenerate() {
+  const needsRevisionCount = slides.filter((s) => s.status === "needs-revision").length;
+
+  // ─── Stage helpers ────────────────────────────────────────────────────────
+  function updateStage(id: string, status: Stage["status"], error?: string) {
+    setStages((prev) => setStage(prev, id, status, error));
+  }
+
+  // ─── Generate all slides ──────────────────────────────────────────────────
+  async function handleGenerate(keepApproved = false) {
     setLoading(true);
-    setError(null);
+    setShowStages(true);
+    setApiFailedStage(undefined);
+    setApiDetail(undefined);
+    const freshStages = initStages();
+    setStages(freshStages);
+
+    // Stage 1: validate
+    updateStage("validate", "running");
+    if (form.text.trim().length < 10) {
+      updateStage("validate", "error", "El texto es muy corto");
+      setLoading(false);
+      return;
+    }
+    if (form.slideCount.min > form.slideCount.max) {
+      updateStage("validate", "error", "El mínimo no puede ser mayor que el máximo");
+      setLoading(false);
+      return;
+    }
+    updateStage("validate", "done");
+
+    // Stage 2: API call
+    updateStage("api", "running");
+    let data: GeneratedPost & ApiError;
     try {
       const res = await fetch("/api/generate-post", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
+      data = await res.json();
+
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Error desconocido");
+        updateStage("api", "error", data.error);
+        setApiFailedStage(data.stage);
+        setApiDetail(data.detail);
+        setLoading(false);
+        return;
       }
-      const data = await res.json();
-      setResult(data);
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Error al generar");
-    } finally {
+    } catch (e) {
+      updateStage("api", "error", "Error de red — verificá tu conexión");
       setLoading(false);
+      return;
     }
+    updateStage("api", "done");
+
+    // Stage 3: parse
+    updateStage("parse", "running");
+    if (!data.slides || !Array.isArray(data.slides)) {
+      updateStage("parse", "error", "Respuesta inesperada de la IA");
+      setLoading(false);
+      return;
+    }
+    updateStage("parse", "done");
+
+    // Stage 4: render
+    updateStage("render", "running");
+    const approvedSlides = keepApproved
+      ? slides.filter((s) => s.status === "approved")
+      : [];
+
+    const newSlides: SlideWithStatus[] = data.slides.map((slide, i) => {
+      const existing = approvedSlides[i];
+      return existing ?? { ...slide, status: "pending" };
+    });
+
+    setSlides(newSlides);
+    setMeta({ improvedText: data.improvedText, hashtags: data.hashtags, caption: data.caption });
+    updateStage("render", "done");
+    setLoading(false);
+  }
+
+  // ─── Regenerate only marked slides ────────────────────────────────────────
+  async function handleRegenerate() {
+    if (needsRevisionCount === 0) return;
+    setLoading(true);
+    setShowStages(true);
+    setApiFailedStage(undefined);
+    setApiDetail(undefined);
+    setStages(initStages());
+
+    updateStage("validate", "running");
+    updateStage("validate", "done");
+    updateStage("api", "running");
+
+    // Build a targeted prompt that only regenerates marked slides
+    const markedIndexes = slides
+      .map((s, i) => (s.status === "needs-revision" ? i : -1))
+      .filter((i) => i !== -1);
+
+    const partialForm = {
+      ...form,
+      slideCount: { min: markedIndexes.length, max: markedIndexes.length },
+      text: `${form.text}\n\n[CONTEXTO: Estas son las slides que necesitan revisión: ${markedIndexes.map((i) => `slide ${i + 1}`).join(", ")}. Regenerá SOLO ${markedIndexes.length} slide(s) con mejor contenido.]`,
+    };
+
+    let data: GeneratedPost & ApiError;
+    try {
+      const res = await fetch("/api/generate-post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(partialForm),
+      });
+      data = await res.json();
+      if (!res.ok) {
+        updateStage("api", "error", data.error);
+        setApiFailedStage(data.stage);
+        setApiDetail(data.detail);
+        setLoading(false);
+        return;
+      }
+    } catch (e) {
+      updateStage("api", "error", "Error de red");
+      setLoading(false);
+      return;
+    }
+    updateStage("api", "done");
+    updateStage("parse", "running");
+    updateStage("parse", "done");
+    updateStage("render", "running");
+
+    // Replace only marked slides with new ones
+    const updated = [...slides];
+    markedIndexes.forEach((slideIdx, newIdx) => {
+      if (data.slides[newIdx]) {
+        updated[slideIdx] = { ...data.slides[newIdx], status: "pending" };
+      }
+    });
+    setSlides(updated);
+    updateStage("render", "done");
+    setLoading(false);
+  }
+
+  // ─── Per-slide status toggle ──────────────────────────────────────────────
+  function toggleSlideStatus(index: number, status: SlideWithStatus["status"]) {
+    setSlides((prev) =>
+      prev.map((s, i) =>
+        i === index ? { ...s, status: s.status === status ? "pending" : status } : s
+      )
+    );
   }
 
   async function handleExport(type: "png" | "pdf") {
     const res = await fetch(`/api/export/${type}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slides: result?.slides }),
+      body: JSON.stringify({ slides }),
     });
-    if (!res.ok) {
-      alert("Error al exportar");
-      return;
-    }
+    if (!res.ok) { alert("Error al exportar"); return; }
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -60,302 +204,378 @@ export default function NewPostPage() {
     a.click();
   }
 
+  const canGenerate = !loading && form.text.length >= 10;
+
+  // ─── Render ───────────────────────────────────────────────────────────────
   return (
     <div className="min-h-screen" style={{ background: BRAND.colors.lightGray, fontFamily: `${BRAND.fonts.body}, sans-serif` }}>
+
       {/* Header */}
       <header style={{ background: BRAND.colors.white, borderBottom: `3px solid ${BRAND.colors.primary}`, padding: "16px 32px", display: "flex", alignItems: "center", gap: 12 }}>
         <div style={{ width: 8, height: 32, background: `linear-gradient(180deg, ${BRAND.colors.primaryDark} 0%, ${BRAND.colors.primary} 100%)`, borderRadius: 4 }} />
         <span style={{ fontSize: 20, fontWeight: 700, color: BRAND.colors.navy }}>All Aideas</span>
         <span style={{ color: BRAND.colors.gray, margin: "0 8px" }}>·</span>
         <span style={{ fontSize: 16, color: BRAND.colors.dark }}>Nueva publicación</span>
+        <a href="/" style={{ marginLeft: "auto", fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
       </header>
 
       <div className="max-w-6xl mx-auto p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* FORM */}
+
+        {/* ── FORM ── */}
         <div style={{ background: BRAND.colors.white, borderRadius: 16, padding: 32, boxShadow: "0 2px 16px rgba(0,0,0,0.06)" }}>
           <h2 style={{ fontSize: 22, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 24 }}>
             ¿Qué querés publicar?
           </h2>
 
           {/* Platform */}
-          <div className="mb-6">
-            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Plataforma</label>
-            <div className="flex gap-2 mt-2">
-              {(["instagram", "linkedin", "both"] as const).map((p) => (
-                <button
-                  key={p}
-                  onClick={() => setForm({ ...form, platform: p })}
-                  style={{
-                    padding: "8px 16px",
-                    borderRadius: 8,
-                    border: `2px solid ${form.platform === p ? BRAND.colors.primary : BRAND.colors.lightGray}`,
-                    background: form.platform === p ? BRAND.colors.primary : BRAND.colors.white,
-                    color: form.platform === p ? BRAND.colors.white : BRAND.colors.dark,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    fontSize: 13,
-                  }}
-                >
-                  {p === "instagram" ? "📸 Instagram" : p === "linkedin" ? "💼 LinkedIn" : "✨ Ambos"}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Field label="Plataforma">
+            <ToggleGroup
+              options={[
+                { value: "instagram", label: "📸 Instagram" },
+                { value: "linkedin",  label: "💼 LinkedIn"  },
+                { value: "both",      label: "✨ Ambos"      },
+              ]}
+              value={form.platform}
+              onChange={(v) => setForm({ ...form, platform: v as PostForm["platform"] })}
+              color={BRAND.colors.primary}
+            />
+          </Field>
 
           {/* Text */}
-          <div className="mb-6">
-            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Tu texto</label>
+          <Field label="Tu texto">
             <textarea
               value={form.text}
               onChange={(e) => setForm({ ...form, text: e.target.value })}
               placeholder="Escribí tu idea, borrador o texto completo. La IA lo mejora y lo estructura..."
               rows={6}
               style={{
-                width: "100%",
-                marginTop: 8,
-                padding: 16,
-                borderRadius: 12,
-                border: `2px solid ${BRAND.colors.lightGray}`,
-                fontSize: 15,
-                fontFamily: `${BRAND.fonts.body}, sans-serif`,
-                resize: "vertical",
-                outline: "none",
-                color: BRAND.colors.dark,
+                width: "100%", marginTop: 8, padding: 16, borderRadius: 12,
+                border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 15,
+                fontFamily: `${BRAND.fonts.body}, sans-serif`, resize: "vertical",
+                outline: "none", color: BRAND.colors.dark,
               }}
               onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
               onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)}
             />
-            <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 4 }}>{form.text.length} caracteres</div>
-          </div>
+            <div style={{ fontSize: 12, color: form.text.length < 10 ? "#EF4444" : BRAND.colors.gray, marginTop: 4 }}>
+              {form.text.length} caracteres{form.text.length < 10 ? " — mínimo 10" : ""}
+            </div>
+          </Field>
+
+          {/* Slide count */}
+          <Field label="Cantidad de slides">
+            <div style={{ display: "flex", alignItems: "center", gap: 16, marginTop: 8 }}>
+              <SlideCountInput
+                label="Mínimo"
+                value={form.slideCount.min}
+                min={3} max={form.slideCount.max}
+                onChange={(v) => setForm({ ...form, slideCount: { ...form.slideCount, min: v } })}
+              />
+              <span style={{ color: BRAND.colors.gray, fontSize: 18 }}>→</span>
+              <SlideCountInput
+                label="Máximo"
+                value={form.slideCount.max}
+                min={form.slideCount.min} max={15}
+                onChange={(v) => setForm({ ...form, slideCount: { ...form.slideCount, max: v } })}
+              />
+              <div style={{ fontSize: 13, color: BRAND.colors.gray, marginLeft: 8 }}>
+                slides
+              </div>
+            </div>
+            <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 6 }}>
+              La IA generará entre {form.slideCount.min} y {form.slideCount.max} slides según el contenido
+            </div>
+          </Field>
 
           {/* Objective */}
-          <div className="mb-6">
-            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Objetivo</label>
+          <Field label="Objetivo">
             <div className="grid grid-cols-2 gap-2 mt-2">
               {([
-                { value: "virality", label: "🚀 Viralidad" },
-                { value: "educational", label: "📚 Educativo" },
-                { value: "promotional", label: "💡 Promocional" },
-                { value: "inspirational", label: "✨ Inspiracional" },
+                { value: "virality",       label: "🚀 Viralidad"     },
+                { value: "educational",    label: "📚 Educativo"     },
+                { value: "promotional",    label: "💡 Promocional"   },
+                { value: "inspirational",  label: "✨ Inspiracional"  },
               ] as const).map(({ value, label }) => (
-                <button
-                  key={value}
-                  onClick={() => setForm({ ...form, objective: value })}
+                <button key={value} onClick={() => setForm({ ...form, objective: value })}
                   style={{
-                    padding: "10px 14px",
-                    borderRadius: 10,
+                    padding: "10px 14px", borderRadius: 10, textAlign: "left", cursor: "pointer",
                     border: `2px solid ${form.objective === value ? BRAND.colors.navy : BRAND.colors.lightGray}`,
                     background: form.objective === value ? BRAND.colors.navy : BRAND.colors.white,
                     color: form.objective === value ? BRAND.colors.white : BRAND.colors.dark,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    fontSize: 13,
-                    textAlign: "left",
-                  }}
-                >
+                    fontWeight: 600, fontSize: 13,
+                  }}>
                   {label}
                 </button>
               ))}
             </div>
-          </div>
+          </Field>
 
           {/* Tone */}
-          <div className="mb-6">
-            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Tono</label>
-            <div className="flex gap-2 mt-2">
-              {([
-                { value: "formal", label: "Formal" },
-                { value: "conversational", label: "Conversacional" },
-                { value: "motivational", label: "Motivacional" },
-              ] as const).map(({ value, label }) => (
-                <button
-                  key={value}
-                  onClick={() => setForm({ ...form, tone: value })}
-                  style={{
-                    padding: "8px 14px",
-                    borderRadius: 8,
-                    border: `2px solid ${form.tone === value ? BRAND.colors.primary : BRAND.colors.lightGray}`,
-                    background: form.tone === value ? `${BRAND.colors.primary}20` : BRAND.colors.white,
-                    color: form.tone === value ? BRAND.colors.primaryDark : BRAND.colors.dark,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    fontSize: 13,
-                  }}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <Field label="Tono">
+            <ToggleGroup
+              options={[
+                { value: "formal",          label: "Formal"          },
+                { value: "conversational",  label: "Conversacional"  },
+                { value: "motivational",    label: "Motivacional"    },
+              ]}
+              value={form.tone}
+              onChange={(v) => setForm({ ...form, tone: v as PostForm["tone"] })}
+              color={`${BRAND.colors.primary}30`}
+              activeTextColor={BRAND.colors.primaryDark}
+              activeBackground={`${BRAND.colors.primary}20`}
+              activeBorder={BRAND.colors.primary}
+            />
+          </Field>
 
           {/* Hashtags */}
-          <div className="mb-8">
-            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Hashtags</label>
-            <div className="flex gap-2 mt-2">
-              {(["auto", "manual"] as const).map((m) => (
-                <button
-                  key={m}
-                  onClick={() => setForm({ ...form, hashtagMode: m })}
-                  style={{
-                    padding: "8px 16px",
-                    borderRadius: 8,
-                    border: `2px solid ${form.hashtagMode === m ? BRAND.colors.primary : BRAND.colors.lightGray}`,
-                    background: form.hashtagMode === m ? BRAND.colors.primary : BRAND.colors.white,
-                    color: form.hashtagMode === m ? BRAND.colors.white : BRAND.colors.dark,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                    fontSize: 13,
-                  }}
-                >
-                  {m === "auto" ? "🤖 Auto IA" : "✍️ Manual"}
-                </button>
-              ))}
-            </div>
+          <Field label="Hashtags">
+            <ToggleGroup
+              options={[
+                { value: "auto",   label: "🤖 Auto IA" },
+                { value: "manual", label: "✍️ Manual"  },
+              ]}
+              value={form.hashtagMode}
+              onChange={(v) => setForm({ ...form, hashtagMode: v as PostForm["hashtagMode"] })}
+              color={BRAND.colors.primary}
+            />
             {form.hashtagMode === "manual" && (
               <input
                 value={form.manualHashtags}
                 onChange={(e) => setForm({ ...form, manualHashtags: e.target.value })}
                 placeholder="#ia #allaideas #inteligenciaartificial"
                 style={{
-                  width: "100%",
-                  marginTop: 8,
-                  padding: "10px 14px",
-                  borderRadius: 10,
-                  border: `2px solid ${BRAND.colors.lightGray}`,
-                  fontSize: 14,
-                  fontFamily: `${BRAND.fonts.body}, sans-serif`,
-                  outline: "none",
+                  width: "100%", marginTop: 8, padding: "10px 14px", borderRadius: 10,
+                  border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 14,
+                  fontFamily: `${BRAND.fonts.body}, sans-serif`, outline: "none",
                 }}
               />
             )}
-          </div>
+          </Field>
 
-          {/* Generate button */}
+          {/* Generate */}
           <button
-            onClick={handleGenerate}
-            disabled={loading || form.text.length < 10}
+            onClick={() => handleGenerate(false)}
+            disabled={!canGenerate}
             style={{
-              width: "100%",
-              padding: "16px 24px",
-              borderRadius: 12,
-              border: "none",
-              background: loading || form.text.length < 10
-                ? BRAND.colors.lightGray
-                : `linear-gradient(135deg, ${BRAND.colors.primaryDark} 0%, ${BRAND.colors.primary} 100%)`,
-              color: loading || form.text.length < 10 ? BRAND.colors.gray : BRAND.colors.white,
-              fontSize: 16,
-              fontWeight: 700,
-              cursor: loading || form.text.length < 10 ? "not-allowed" : "pointer",
-              transition: "all 0.2s",
+              width: "100%", padding: "16px 24px", borderRadius: 12, border: "none", marginTop: 8,
+              background: canGenerate
+                ? `linear-gradient(135deg, ${BRAND.colors.primaryDark} 0%, ${BRAND.colors.primary} 100%)`
+                : BRAND.colors.lightGray,
+              color: canGenerate ? BRAND.colors.white : BRAND.colors.gray,
+              fontSize: 16, fontWeight: 700,
+              cursor: canGenerate ? "pointer" : "not-allowed",
             }}
           >
-            {loading ? "⏳ Generando slides..." : "✨ Generar slides con IA"}
+            {loading ? "⏳ Generando..." : "✨ Generar slides con IA"}
           </button>
-
-          {error && (
-            <div style={{ marginTop: 12, padding: 12, borderRadius: 8, background: "#FFF0F0", color: "#CC0000", fontSize: 14 }}>
-              ❌ {error}
-            </div>
-          )}
         </div>
 
-        {/* PREVIEW */}
+        {/* ── PREVIEW ── */}
         <div>
-          {result ? (
+          {/* Stage progress — visible when loading or on error */}
+          {showStages && (
+            <StageProgress
+              stages={stages}
+              apiFailedStage={apiFailedStage}
+              apiDetail={apiDetail}
+            />
+          )}
+
+          {slides.length > 0 ? (
             <>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-                <h2 style={{ fontSize: 20, fontWeight: 700, color: BRAND.colors.navy }}>
-                  Preview — {result.slides.length} slides
+              {/* Toolbar */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+                <h2 style={{ fontSize: 18, fontWeight: 700, color: BRAND.colors.navy }}>
+                  {slides.length} slides
+                  {slides.filter((s) => s.status === "approved").length > 0 && (
+                    <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 400, color: "#22C55E" }}>
+                      · {slides.filter((s) => s.status === "approved").length} aprobados
+                    </span>
+                  )}
+                  {needsRevisionCount > 0 && (
+                    <span style={{ marginLeft: 8, fontSize: 13, fontWeight: 400, color: BRAND.colors.primary }}>
+                      · {needsRevisionCount} para revisar
+                    </span>
+                  )}
                 </h2>
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button
-                    onClick={() => handleExport("png")}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: 8,
-                      border: `2px solid ${BRAND.colors.primary}`,
-                      background: BRAND.colors.white,
-                      color: BRAND.colors.primary,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      fontSize: 13,
-                    }}
-                  >
-                    📸 PNG (IG)
+                  <button onClick={() => handleExport("png")}
+                    style={{ padding: "7px 14px", borderRadius: 8, border: `2px solid ${BRAND.colors.primary}`, background: BRAND.colors.white, color: BRAND.colors.primary, fontWeight: 600, cursor: "pointer", fontSize: 12 }}>
+                    📸 PNG
                   </button>
-                  <button
-                    onClick={() => handleExport("pdf")}
-                    style={{
-                      padding: "8px 16px",
-                      borderRadius: 8,
-                      border: "none",
-                      background: BRAND.colors.navy,
-                      color: BRAND.colors.white,
-                      fontWeight: 600,
-                      cursor: "pointer",
-                      fontSize: 13,
-                    }}
-                  >
-                    💼 PDF (LinkedIn)
+                  <button onClick={() => handleExport("pdf")}
+                    style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: BRAND.colors.navy, color: BRAND.colors.white, fontWeight: 600, cursor: "pointer", fontSize: 12 }}>
+                    💼 PDF
                   </button>
                 </div>
+              </div>
+
+              {/* Legend */}
+              <div style={{ display: "flex", gap: 16, marginBottom: 12, fontSize: 12, color: BRAND.colors.gray }}>
+                <span>✅ Aprobar slide</span>
+                <span>✏️ Necesita cambios</span>
+                <span style={{ color: BRAND.colors.gray }}>— sin marcar = pendiente</span>
               </div>
 
               {/* Slides grid */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-                {result.slides.map((slide, i) => (
-                  <SlideRenderer
-                    key={i}
-                    slide={slide}
-                    index={i}
-                    total={result.slides.length}
-                  />
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+                {slides.map((slide, i) => (
+                  <div key={i} style={{ position: "relative" }}>
+                    {/* Status border */}
+                    <div style={{
+                      position: "absolute", inset: -3, borderRadius: 20,
+                      border: `3px solid ${slide.status === "approved" ? "#22C55E" : slide.status === "needs-revision" ? BRAND.colors.primary : "transparent"}`,
+                      pointerEvents: "none", zIndex: 1,
+                    }} />
+
+                    <SlideRenderer slide={slide} index={i} total={slides.length} />
+
+                    {/* Action buttons */}
+                    <div style={{
+                      position: "absolute", bottom: -14, left: "50%", transform: "translateX(-50%)",
+                      display: "flex", gap: 4, zIndex: 2,
+                    }}>
+                      <button
+                        onClick={() => toggleSlideStatus(i, "approved")}
+                        title="Aprobar"
+                        style={{
+                          width: 28, height: 28, borderRadius: "50%", border: "2px solid #22C55E",
+                          background: slide.status === "approved" ? "#22C55E" : BRAND.colors.white,
+                          color: slide.status === "approved" ? BRAND.colors.white : "#22C55E",
+                          fontSize: 13, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                        }}>
+                        ✓
+                      </button>
+                      <button
+                        onClick={() => toggleSlideStatus(i, "needs-revision")}
+                        title="Necesita cambios"
+                        style={{
+                          width: 28, height: 28, borderRadius: "50%", border: `2px solid ${BRAND.colors.primary}`,
+                          background: slide.status === "needs-revision" ? BRAND.colors.primary : BRAND.colors.white,
+                          color: slide.status === "needs-revision" ? BRAND.colors.white : BRAND.colors.primary,
+                          fontSize: 13, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                        }}>
+                        ✏
+                      </button>
+                    </div>
+                  </div>
                 ))}
               </div>
 
-              {/* Caption */}
-              <div style={{ marginTop: 16, background: BRAND.colors.white, borderRadius: 12, padding: 20, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Caption</div>
-                <p style={{ fontSize: 14, color: BRAND.colors.dark, lineHeight: 1.6 }}>{result.caption}</p>
-                <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 6 }}>
-                  {result.hashtags.map((h, i) => (
-                    <span
-                      key={i}
-                      style={{
-                        padding: "4px 10px",
-                        borderRadius: 20,
-                        background: `${BRAND.colors.primary}15`,
-                        color: BRAND.colors.primaryDark,
-                        fontSize: 12,
-                        fontWeight: 600,
-                        cursor: "pointer",
-                      }}
-                      onClick={() => navigator.clipboard.writeText(h)}
-                    >
-                      {h}
-                    </span>
-                  ))}
+              {/* Regenerate marked */}
+              {needsRevisionCount > 0 && (
+                <button
+                  onClick={handleRegenerate}
+                  disabled={loading}
+                  style={{
+                    marginTop: 28, width: "100%", padding: "14px 24px", borderRadius: 12, border: `2px solid ${BRAND.colors.primary}`,
+                    background: loading ? BRAND.colors.lightGray : `${BRAND.colors.primary}15`,
+                    color: loading ? BRAND.colors.gray : BRAND.colors.primaryDark,
+                    fontSize: 15, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer",
+                  }}
+                >
+                  🔄 Regenerar {needsRevisionCount} slide{needsRevisionCount > 1 ? "s" : ""} marcado{needsRevisionCount > 1 ? "s" : ""}
+                  <span style={{ fontSize: 12, fontWeight: 400, marginLeft: 8, opacity: 0.7 }}>
+                    (los ✅ aprobados se mantienen)
+                  </span>
+                </button>
+              )}
+
+              {/* Caption + hashtags */}
+              {meta && (
+                <div style={{ marginTop: 28, background: BRAND.colors.white, borderRadius: 12, padding: 20, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Caption</div>
+                  <p style={{ fontSize: 14, color: BRAND.colors.dark, lineHeight: 1.6 }}>{meta.caption}</p>
+                  <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                    {meta.hashtags.map((h, i) => (
+                      <span key={i} onClick={() => navigator.clipboard.writeText(h)}
+                        style={{ padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                        {h}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </>
-          ) : (
-            <div style={{
-              height: 400,
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              background: BRAND.colors.white,
-              borderRadius: 16,
-              boxShadow: "0 2px 16px rgba(0,0,0,0.06)",
-              color: BRAND.colors.gray,
-            }}>
+          ) : !showStages ? (
+            <div style={{ height: 400, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: BRAND.colors.white, borderRadius: 16, boxShadow: "0 2px 16px rgba(0,0,0,0.06)", color: BRAND.colors.gray }}>
               <div style={{ fontSize: 48, marginBottom: 16 }}>✨</div>
               <div style={{ fontSize: 16, fontWeight: 600 }}>Los slides aparecen acá</div>
               <div style={{ fontSize: 14, marginTop: 4 }}>Completá el formulario y generá</div>
             </div>
-          )}
+          ) : null}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Small reusable components ────────────────────────────────────────────────
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="mb-6">
+      <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>{label}</label>
+      {children}
+    </div>
+  );
+}
+
+function ToggleGroup({
+  options, value, onChange, color,
+  activeTextColor, activeBackground, activeBorder,
+}: {
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (v: string) => void;
+  color: string;
+  activeTextColor?: string;
+  activeBackground?: string;
+  activeBorder?: string;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2 mt-2">
+      {options.map((o) => (
+        <button key={o.value} onClick={() => onChange(o.value)}
+          style={{
+            padding: "8px 16px", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: 600,
+            border: `2px solid ${value === o.value ? (activeBorder ?? color) : BRAND.colors.lightGray}`,
+            background: value === o.value ? (activeBackground ?? color) : BRAND.colors.white,
+            color: value === o.value ? (activeTextColor ?? BRAND.colors.white) : BRAND.colors.dark,
+          }}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SlideCountInput({
+  label, value, min, max, onChange,
+}: {
+  label: string; value: number; min: number; max: number; onChange: (v: number) => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
+      <span style={{ fontSize: 11, color: BRAND.colors.gray, fontWeight: 600 }}>{label}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: 0 }}>
+        <button
+          onClick={() => onChange(Math.max(min, value - 1))}
+          style={{ width: 28, height: 36, borderRadius: "8px 0 0 8px", border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.lightGray, cursor: "pointer", fontSize: 16, fontWeight: 700, color: BRAND.colors.dark }}>
+          −
+        </button>
+        <div style={{
+          width: 40, height: 36, display: "flex", alignItems: "center", justifyContent: "center",
+          border: `1px solid ${BRAND.colors.primary}`, borderLeft: "none", borderRight: "none",
+          fontSize: 16, fontWeight: 700, color: BRAND.colors.navy,
+        }}>
+          {value}
+        </div>
+        <button
+          onClick={() => onChange(Math.min(max, value + 1))}
+          style={{ width: 28, height: 36, borderRadius: "0 8px 8px 0", border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.lightGray, cursor: "pointer", fontSize: 16, fontWeight: 700, color: BRAND.colors.dark }}>
+          +
+        </button>
       </div>
     </div>
   );

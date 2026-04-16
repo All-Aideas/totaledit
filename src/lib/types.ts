@@ -5,12 +5,23 @@ export type HashtagMode = "auto" | "manual";
 
 export type SlideType = "hook" | "content" | "stat" | "quote" | "cta";
 
+export type SlideStatus = "pending" | "approved" | "needs-revision";
+
 export interface Slide {
   type: SlideType;
   title: string;
   body: string;
   emoji?: string;
-  highlight?: string; // for stat slides — the big number/data
+  highlight?: string;
+}
+
+export interface SlideWithStatus extends Slide {
+  status: SlideStatus;
+}
+
+export interface SlideCount {
+  min: number;
+  max: number;
 }
 
 export interface PostForm {
@@ -20,6 +31,7 @@ export interface PostForm {
   tone: Tone;
   hashtagMode: HashtagMode;
   manualHashtags?: string;
+  slideCount: SlideCount;
 }
 
 export interface GeneratedPost {
@@ -27,4 +39,29 @@ export interface GeneratedPost {
   slides: Slide[];
   hashtags: string[];
   caption: string;
+}
+
+// ─── Stage tracking ────────────────────────────────────────────────────────
+
+export type StageStatus = "pending" | "running" | "done" | "error";
+
+export interface Stage {
+  id: string;
+  label: string;
+  status: StageStatus;
+  error?: string;
+}
+
+export const GENERATION_STAGES: Stage[] = [
+  { id: "validate",  label: "Validando formulario",      status: "pending" },
+  { id: "api",       label: "Generando con Gemini AI",   status: "pending" },
+  { id: "parse",     label: "Procesando respuesta",      status: "pending" },
+  { id: "render",    label: "Preparando slides",         status: "pending" },
+];
+
+// Error from API includes which stage failed
+export interface ApiError {
+  error: string;
+  stage?: string;
+  detail?: string;
 }

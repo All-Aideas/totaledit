@@ -48,7 +48,7 @@ Devolvé ÚNICAMENTE un JSON válido con esta estructura exacta:
 Reglas para los slides:
 - Siempre empezar con type "hook" (la portada)
 - Siempre terminar con type "cta"
-- Entre 3 y 8 slides total
+- Generar entre ${form.slideCount.min} y ${form.slideCount.max} slides en total (respetá este rango)
 - Usar type "stat" cuando hay datos/cifras destacables (poner el dato en "highlight")
 - Usar type "quote" cuando hay una frase clave que va sola en grande
 - Los demás slides son type "content"
