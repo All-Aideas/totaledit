@@ -14,7 +14,7 @@ export function buildPostPrompt(form: PostForm): string {
     motivational: "energético, empoderador, que mueva a la acción",
   };
 
-  return `Sos el asistente de contenido de All Aideas, una consultora de IA argentina.
+  return `Sos el asistente de contenido de All Aideas, una consultora de IA en Argentina.
 El manual de marca de All Aideas define: tono ${toneMap[form.tone]}, valores Lovable, Scalable, Ethical, Honest.
 
 El usuario escribió este texto base:
@@ -38,7 +38,8 @@ Devolvé ÚNICAMENTE un JSON válido con esta estructura exacta:
       "type": "content",
       "title": "título de la slide",
       "body": "contenido principal (máx 40 palabras)",
-      "emoji": "emoji"
+      "emoji": "emoji",
+      "imageQuery": "2-4 keywords en inglés para buscar foto de fondo en Unsplash"
     }
   ],
   "hashtags": ["hashtag1", "hashtag2", "hashtag3", "hashtag4", "hashtag5"],
@@ -52,8 +53,10 @@ Reglas para los slides:
 - Usar type "stat" cuando hay datos/cifras destacables (poner el dato en "highlight")
 - Usar type "quote" cuando hay una frase clave que va sola en grande
 - Los demás slides son type "content"
+- En "imageQuery" de CADA slide: 2-4 palabras en inglés que describan una foto de fondo visual e impactante (ej: "argentina coast sunset", "team meeting office", "technology data visualization")
 - El foco es ${form.objective === "virality" ? "VIRALIDAD: primer slide que pare el scroll, datos que sorprendan" : form.objective}
 ${form.hashtagMode === "auto" ? "- Generar 5-8 hashtags relevantes en español e inglés mezclados" : "- El campo hashtags puede ser array vacío []"}
 
-Importante: el contenido tiene que sonar como All Aideas — no genérico, sino específico de IA aplicada a empresas.`;
+Importante: el contenido tiene que sonar como All Aideas — no genérico, sino específico de IA aplicada a empresas.
+${form.extraPrompt ? `\nInstrucción adicional del usuario: ${form.extraPrompt}` : ""}`;
 }

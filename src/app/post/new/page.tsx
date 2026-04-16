@@ -1,18 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { SlideRenderer } from "@/components/slides/SlideRenderer";
+import { Player } from "@remotion/player";
+import { SlideComposition } from "@/remotion/SlideComposition";
 import { StageProgress } from "@/components/StageProgress";
 import { BRAND } from "@/lib/brand";
 import type {
   PostForm, GeneratedPost, SlideWithStatus,
-  Stage, ApiError,
+  Stage, ApiError, ImageSource,
 } from "@/lib/types";
 import { GENERATION_STAGES } from "@/lib/types";
 
 const defaultForm: PostForm = {
   platform: "both",
   text: "",
+  extraPrompt: "",
   objective: "virality",
   tone: "conversational",
   hashtagMode: "auto",
@@ -37,12 +39,51 @@ export default function NewPostPage() {
   const [apiDetail, setApiDetail] = useState<string | undefined>();
   const [slides, setSlides] = useState<SlideWithStatus[]>([]);
   const [meta, setMeta] = useState<Omit<GeneratedPost, "slides"> | null>(null);
+  const [slidePrompts, setSlidePrompts] = useState<Record<number, string>>({});
+  const [activeSlide, setActiveSlide] = useState(0);
 
   const needsRevisionCount = slides.filter((s) => s.status === "needs-revision").length;
 
   // ─── Stage helpers ────────────────────────────────────────────────────────
   function updateStage(id: string, status: Stage["status"], error?: string) {
     setStages((prev) => setStage(prev, id, status, error));
+  }
+
+  // ─── Fetch image for a slide (Unsplash) ───────────────────────────────────
+  async function fetchUnsplashImage(index: number, query: string) {
+    setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageLoading: true } : s));
+    try {
+      const res = await fetch(`/api/image/unsplash?query=${encodeURIComponent(query)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageUrl: data.url, imageLoading: false } : s));
+    } catch {
+      setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageLoading: false } : s));
+    }
+  }
+
+  // ─── Generate image with AI (Imagen) ─────────────────────────────────────
+  async function fetchAiImage(index: number, prompt: string) {
+    setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageLoading: true, imageSource: "ai" } : s));
+    try {
+      const res = await fetch("/api/image/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageUrl: data.url, imageLoading: false } : s));
+    } catch {
+      setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageLoading: false } : s));
+    }
+  }
+
+  // ─── Auto-fetch images after generation ──────────────────────────────────
+  async function fetchAllImages(newSlides: SlideWithStatus[]) {
+    newSlides.forEach((slide, i) => {
+      if (slide.imageQuery) fetchUnsplashImage(i, slide.imageQuery);
+    });
   }
 
   // ─── Generate all slides ──────────────────────────────────────────────────
@@ -110,13 +151,15 @@ export default function NewPostPage() {
 
     const newSlides: SlideWithStatus[] = data.slides.map((slide, i) => {
       const existing = approvedSlides[i];
-      return existing ?? { ...slide, status: "pending" };
+      return existing ?? { ...slide, status: "pending", imageSource: "unsplash" };
     });
 
     setSlides(newSlides);
+    setActiveSlide(0);
     setMeta({ improvedText: data.improvedText, hashtags: data.hashtags, caption: data.caption });
     updateStage("render", "done");
     setLoading(false);
+    fetchAllImages(newSlides);
   }
 
   // ─── Regenerate only marked slides ────────────────────────────────────────
@@ -172,10 +215,75 @@ export default function NewPostPage() {
     const updated = [...slides];
     markedIndexes.forEach((slideIdx, newIdx) => {
       if (data.slides[newIdx]) {
-        updated[slideIdx] = { ...data.slides[newIdx], status: "pending" };
+        updated[slideIdx] = { ...data.slides[newIdx], status: "pending", imageSource: "unsplash" };
       }
     });
     setSlides(updated);
+    updateStage("render", "done");
+    setLoading(false);
+    markedIndexes.forEach((slideIdx, newIdx) => {
+      const q = data.slides[newIdx]?.imageQuery;
+      if (q) fetchUnsplashImage(slideIdx, q);
+    });
+  }
+
+  // ─── Regenerate single slide ──────────────────────────────────────────────
+  async function handleRegenerateOne(index: number) {
+    setLoading(true);
+    setShowStages(true);
+    setApiFailedStage(undefined);
+    setApiDetail(undefined);
+    setStages(initStages());
+
+    updateStage("validate", "running");
+    updateStage("validate", "done");
+    updateStage("api", "running");
+
+    const slidePrompt = slidePrompts[index] ?? "";
+    const current = slides[index];
+    const partialForm = {
+      ...form,
+      slideCount: { min: 1, max: 1 },
+      extraPrompt: slidePrompt
+        ? `Slide ${index + 1} de ${slides.length} — tipo actual: ${current.type}. Instrucción específica: ${slidePrompt}`
+        : `Regenerá el slide ${index + 1} de ${slides.length} (tipo: ${current.type}) con mejor contenido.`,
+    };
+
+    let data: GeneratedPost & ApiError;
+    try {
+      const res = await fetch("/api/generate-post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(partialForm),
+      });
+      data = await res.json();
+      if (!res.ok) {
+        updateStage("api", "error", data.error);
+        setApiFailedStage(data.stage);
+        setApiDetail(data.detail);
+        setLoading(false);
+        return;
+      }
+    } catch {
+      updateStage("api", "error", "Error de red");
+      setLoading(false);
+      return;
+    }
+
+    updateStage("api", "done");
+    updateStage("parse", "running");
+    updateStage("parse", "done");
+    updateStage("render", "running");
+
+    if (data.slides?.[0]) {
+      const newSlide = { ...data.slides[0], status: "pending" as const, imageSource: "unsplash" as ImageSource };
+      const updated = [...slides];
+      updated[index] = newSlide;
+      setSlides(updated);
+      setSlidePrompts((prev) => { const next = { ...prev }; delete next[index]; return next; });
+      if (newSlide.imageQuery) fetchUnsplashImage(index, newSlide.imageQuery);
+    }
+
     updateStage("render", "done");
     setLoading(false);
   }
@@ -260,6 +368,22 @@ export default function NewPostPage() {
             <div style={{ fontSize: 12, color: form.text.length < 10 ? "#EF4444" : BRAND.colors.gray, marginTop: 4 }}>
               {form.text.length} caracteres{form.text.length < 10 ? " — mínimo 10" : ""}
             </div>
+          </Field>
+
+          {/* Extra prompt */}
+          <Field label="Instrucciones adicionales (opcional)">
+            <input
+              value={form.extraPrompt ?? ""}
+              onChange={(e) => setForm({ ...form, extraPrompt: e.target.value })}
+              placeholder="Ej: más humor, enfocá en pymes, agregá datos de Argentina..."
+              style={{
+                width: "100%", marginTop: 8, padding: "10px 14px", borderRadius: 10,
+                border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 14,
+                fontFamily: `${BRAND.fonts.body}, sans-serif`, outline: "none", color: BRAND.colors.dark,
+              }}
+              onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
+              onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)}
+            />
           </Field>
 
           {/* Slide count */}
@@ -410,55 +534,83 @@ export default function NewPostPage() {
                 </div>
               </div>
 
-              {/* Legend */}
-              <div style={{ display: "flex", gap: 16, marginBottom: 12, fontSize: 12, color: BRAND.colors.gray }}>
-                <span>✅ Aprobar slide</span>
-                <span>✏️ Necesita cambios</span>
-                <span style={{ color: BRAND.colors.gray }}>— sin marcar = pendiente</span>
+              {/* Remotion Player — vista principal del slide activo */}
+              <div style={{ borderRadius: 16, overflow: "hidden", boxShadow: "0 4px 24px rgba(0,0,0,0.15)", position: "relative" }}>
+                {slides[activeSlide]?.imageLoading && (
+                  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.3)", zIndex: 10, color: BRAND.colors.white, fontSize: 14, fontWeight: 600 }}>
+                    🔍 Buscando imagen...
+                  </div>
+                )}
+                <Player
+                  component={SlideComposition}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length }}
+                  durationInFrames={1}
+                  fps={30}
+                  compositionWidth={1080}
+                  compositionHeight={1080}
+                  style={{ width: "100%", aspectRatio: "1/1" }}
+                />
               </div>
 
-              {/* Slides grid */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
+              {/* Controles del slide activo */}
+              <div style={{ marginTop: 12, background: BRAND.colors.white, borderRadius: 12, padding: 14, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                {/* Imagen source */}
+                <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 10 }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: BRAND.colors.gray }}>IMAGEN</span>
+                  <button
+                    onClick={() => slides[activeSlide]?.imageQuery && fetchUnsplashImage(activeSlide, slides[activeSlide].imageQuery!)}
+                    disabled={slides[activeSlide]?.imageLoading || loading}
+                    style={{ padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${BRAND.colors.lightGray}`, background: slides[activeSlide]?.imageSource === "unsplash" ? BRAND.colors.lightGray : BRAND.colors.white, cursor: "pointer" }}>
+                    📷 Nueva Unsplash
+                  </button>
+                  <button
+                    onClick={() => fetchAiImage(activeSlide, slidePrompts[activeSlide] || slides[activeSlide]?.imageQuery || slides[activeSlide]?.title || "")}
+                    disabled={slides[activeSlide]?.imageLoading || loading}
+                    style={{ padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.imageSource === "ai" ? `${BRAND.colors.primary}20` : BRAND.colors.white, color: BRAND.colors.primaryDark, cursor: "pointer" }}>
+                    ✨ Generar con IA
+                  </button>
+                  <input
+                    value={slidePrompts[activeSlide] ?? ""}
+                    onChange={(e) => setSlidePrompts((prev) => ({ ...prev, [activeSlide]: e.target.value }))}
+                    placeholder={`Prompt imagen: ${slides[activeSlide]?.imageQuery ?? "descripción..."}`}
+                    style={{ flex: 1, padding: "5px 10px", borderRadius: 8, fontSize: 12, border: `1px solid ${BRAND.colors.lightGray}`, outline: "none", fontFamily: `${BRAND.fonts.body}, sans-serif` }}
+                  />
+                </div>
+
+                {/* Texto / revisión */}
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <button onClick={() => toggleSlideStatus(activeSlide, "approved")}
+                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: "2px solid #22C55E", background: slides[activeSlide]?.status === "approved" ? "#22C55E" : BRAND.colors.white, color: slides[activeSlide]?.status === "approved" ? BRAND.colors.white : "#22C55E", cursor: "pointer" }}>
+                    ✓ Aprobar
+                  </button>
+                  <button onClick={() => toggleSlideStatus(activeSlide, "needs-revision")}
+                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `2px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.primary : BRAND.colors.white, color: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.white : BRAND.colors.primary, cursor: "pointer" }}>
+                    ✏ Revisión
+                  </button>
+                  <button onClick={() => handleRegenerateOne(activeSlide)} disabled={loading}
+                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `1px solid ${BRAND.colors.primary}`, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, cursor: loading ? "not-allowed" : "pointer" }}>
+                    ↻ Retocar texto
+                  </button>
+                </div>
+              </div>
+
+              {/* Thumbnail strip */}
+              <div style={{ display: "flex", gap: 8, marginTop: 12, overflowX: "auto", paddingBottom: 4 }}>
                 {slides.map((slide, i) => (
-                  <div key={i} style={{ position: "relative" }}>
-                    {/* Status border */}
-                    <div style={{
-                      position: "absolute", inset: -3, borderRadius: 20,
-                      border: `3px solid ${slide.status === "approved" ? "#22C55E" : slide.status === "needs-revision" ? BRAND.colors.primary : "transparent"}`,
-                      pointerEvents: "none", zIndex: 1,
-                    }} />
-
-                    <SlideRenderer slide={slide} index={i} total={slides.length} />
-
-                    {/* Action buttons */}
-                    <div style={{
-                      position: "absolute", bottom: -14, left: "50%", transform: "translateX(-50%)",
-                      display: "flex", gap: 4, zIndex: 2,
+                  <button key={i} onClick={() => setActiveSlide(i)}
+                    style={{
+                      flexShrink: 0, width: 64, height: 64, borderRadius: 8, overflow: "hidden", padding: 0,
+                      border: `3px solid ${i === activeSlide ? BRAND.colors.primary : slide.status === "approved" ? "#22C55E" : slide.status === "needs-revision" ? BRAND.colors.primaryDark : BRAND.colors.lightGray}`,
+                      cursor: "pointer", position: "relative", background: BRAND.colors.navy,
                     }}>
-                      <button
-                        onClick={() => toggleSlideStatus(i, "approved")}
-                        title="Aprobar"
-                        style={{
-                          width: 28, height: 28, borderRadius: "50%", border: "2px solid #22C55E",
-                          background: slide.status === "approved" ? "#22C55E" : BRAND.colors.white,
-                          color: slide.status === "approved" ? BRAND.colors.white : "#22C55E",
-                          fontSize: 13, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
-                        }}>
-                        ✓
-                      </button>
-                      <button
-                        onClick={() => toggleSlideStatus(i, "needs-revision")}
-                        title="Necesita cambios"
-                        style={{
-                          width: 28, height: 28, borderRadius: "50%", border: `2px solid ${BRAND.colors.primary}`,
-                          background: slide.status === "needs-revision" ? BRAND.colors.primary : BRAND.colors.white,
-                          color: slide.status === "needs-revision" ? BRAND.colors.white : BRAND.colors.primary,
-                          fontSize: 13, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
-                        }}>
-                        ✏
-                      </button>
+                    {slide.imageUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={slide.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.7 }} />
+                    ) : null}
+                    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, color: BRAND.colors.white }}>
+                      {slide.imageLoading ? "⏳" : `${i + 1}`}
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
 

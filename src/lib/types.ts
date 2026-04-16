@@ -13,10 +13,16 @@ export interface Slide {
   body: string;
   emoji?: string;
   highlight?: string;
+  imageQuery?: string; // keywords para buscar imagen de fondo
 }
+
+export type ImageSource = "unsplash" | "ai";
 
 export interface SlideWithStatus extends Slide {
   status: SlideStatus;
+  imageSource: ImageSource;
+  imageUrl?: string;       // URL resuelta (Unsplash o data URL de Imagen)
+  imageLoading?: boolean;
 }
 
 export interface SlideCount {
@@ -27,6 +33,7 @@ export interface SlideCount {
 export interface PostForm {
   platform: Platform;
   text: string;
+  extraPrompt?: string;
   objective: Objective;
   tone: Tone;
   hashtagMode: HashtagMode;
