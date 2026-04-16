@@ -64,39 +64,42 @@ export default function Home() {
           </div>
         </Link>
 
-        {/* Feature 2 — Coming soon */}
-        <div
-          style={{
-            width: 280,
-            padding: 32,
-            borderRadius: 20,
-            background: BRAND.colors.white,
-            boxShadow: "0 4px 24px rgba(0,0,0,0.08)",
-            opacity: 0.6,
-            borderTop: `4px solid ${BRAND.colors.navy}`,
-          }}
-        >
-          <div style={{ fontSize: 40, marginBottom: 16 }}>🎬</div>
-          <h2 style={{ fontSize: 20, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 8 }}>
-            Editar video
-          </h2>
-          <p style={{ fontSize: 14, color: BRAND.colors.gray, lineHeight: 1.6, marginBottom: 16 }}>
-            Subtítulos automáticos, split-screen, efectos y transiciones con Remotion. Pronto disponible.
-          </p>
+        {/* Feature 2 — Video */}
+        <Link href="/video/new" style={{ textDecoration: "none" }}>
           <div
             style={{
-              display: "inline-block",
-              padding: "8px 16px",
-              borderRadius: 8,
-              background: BRAND.colors.lightGray,
-              color: BRAND.colors.gray,
-              fontSize: 13,
-              fontWeight: 700,
+              width: 280,
+              padding: 32,
+              borderRadius: 20,
+              background: BRAND.colors.white,
+              boxShadow: "0 4px 24px rgba(0,0,0,0.08)",
+              cursor: "pointer",
+              borderTop: `4px solid ${BRAND.colors.navy}`,
+              transition: "transform 0.2s",
             }}
           >
-            Próximamente
+            <div style={{ fontSize: 40, marginBottom: 16 }}>🎬</div>
+            <h2 style={{ fontSize: 20, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 8 }}>
+              Editar video
+            </h2>
+            <p style={{ fontSize: 14, color: BRAND.colors.gray, lineHeight: 1.6, marginBottom: 16 }}>
+              Subtítulos automáticos con Whisper, split-screen, zoom dinámico y efectos visuales con Remotion.
+            </p>
+            <div
+              style={{
+                display: "inline-block",
+                padding: "8px 16px",
+                borderRadius: 8,
+                background: `linear-gradient(135deg, ${BRAND.colors.navy} 0%, #1a1e5e 100%)`,
+                color: BRAND.colors.white,
+                fontSize: 13,
+                fontWeight: 700,
+              }}
+            >
+              Nuevo video →
+            </div>
           </div>
-        </div>
+        </Link>
       </div>
     </div>
   );
