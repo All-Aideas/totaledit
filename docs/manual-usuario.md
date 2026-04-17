@@ -1,0 +1,179 @@
+# Manual de Usuario — Total Edit
+
+**Herramienta de All Aideas para crear contenido de redes sociales con IA**
+Sin conocimientos técnicos requeridos.
+
+---
+
+## ¿Qué es Total Edit?
+
+Total Edit convierte texto en contenido listo para publicar:
+- **Carruseles** de Instagram (imágenes) y **presentaciones** de LinkedIn (PDF)
+- **Videos editados** con subtítulos animados y efectos automáticos
+
+---
+
+## Feature 1 — Crear un carrusel a partir de texto
+
+### Paso 1: Abrir la herramienta
+
+1. Abrí el navegador y entrá a `http://localhost:3000`
+2. Hacé clic en **"Crear Carrusel"** (o ir a `/post/new`)
+
+---
+
+### Paso 2: Completar el formulario
+
+Vas a ver un formulario con los siguientes campos:
+
+| Campo | Qué poner |
+|---|---|
+| **Texto** | Pegá el texto que querés convertir (artículo, nota, idea, etc.) |
+| **Plataforma** | Elegí Instagram o LinkedIn |
+| **Objetivo** | ¿Qué querés lograr? (educar, inspirar, vender, etc.) |
+| **Tono** | ¿Cómo querés sonar? (profesional, cercano, motivador) |
+| **Cantidad de slides** | Cuántas diapositivas querés (mínimo 3, máximo 15) |
+| **Prompt global** *(opcional)* | Instrucción extra para toda la IA. Ej: "Usá lenguaje inclusivo" o "Enfocate en el público joven" |
+
+---
+
+### Paso 3: Generar
+
+1. Hacé clic en **"Generar Carrusel"**
+2. Vas a ver una barra de progreso con 4 etapas:
+   - **Valida** → revisa que el texto esté bien
+   - **Gemini API** → la IA procesa y arma los slides
+   - **Procesa respuesta** → convierte el resultado en slides
+   - **Renderiza** → muestra la vista previa
+3. Esperá unos segundos — cuando termine, aparece el carrusel en pantalla
+
+> **Si tarda mucho o da error**: la IA tiene picos de demanda. La herramienta prueba automáticamente con otro modelo. Si sigue sin funcionar, esperá 1 minuto y volvé a intentar.
+
+---
+
+### Paso 4: Revisar y editar cada slide
+
+Una vez generado, vas a ver:
+- **Preview** del slide activo (grande, a la derecha)
+- **Tira de miniaturas** abajo para navegar entre slides
+- **Controles por slide** a la izquierda
+
+#### Qué podés hacer con cada slide:
+
+**✓ Aprobar** — el slide está bien, no se va a regenerar
+**✏ Marcar** — el slide necesita cambios, se va a regenerar
+
+**Retocar un slide individual:**
+1. Escribí una instrucción en el campo de texto debajo del slide. Ej: "Hacé el título más impactante" o "Acortá el texto a 2 líneas"
+2. Hacé clic en **↻ Retocar** — solo ese slide se regenera, los demás no cambian
+
+**Cambiar la imagen de fondo:**
+- **📷 Nueva Unsplash** → busca una foto real relacionada al tema del slide
+- **✨ Generar con IA** → la IA crea una imagen original. Podés escribir qué querés que tenga la imagen antes de hacer clic.
+
+---
+
+### Paso 5: Regenerar slides marcados
+
+Si marcaste varios slides como "a mejorar":
+1. Hacé clic en **"Regenerar N slides marcados"**
+2. Los slides aprobados se mantienen intactos
+3. Solo los marcados se regeneran
+
+---
+
+### Paso 6: Exportar
+
+Cuando estés conforme con todos los slides:
+
+- **Descargar PNG (ZIP)** → descarga todas las imágenes en un archivo comprimido. Listo para subir a Instagram.
+- **Descargar PDF** → descarga un PDF multipágina. Listo para subir a LinkedIn como documento.
+
+> La descarga puede tardar 10–30 segundos dependiendo de la cantidad de slides.
+
+---
+
+## Feature 2 — Editar un video
+
+### Paso 1: Abrir el editor de video
+
+1. En `http://localhost:3000`, hacé clic en **"Editar Video"** (o ir a `/video/new`)
+
+---
+
+### Paso 2: Configurar el servidor de transcripción
+
+Antes de subir el video, necesitás tener corriendo el servidor de Whisper en Google Colab:
+
+1. Abrí `colab/whisper_server.ipynb` en Google Colab
+2. En el menú: **Entorno de ejecución → Cambiar tipo → GPU**
+3. Ejecutá todas las celdas (▶ botón Play en cada una, de arriba hacia abajo)
+4. La última celda te va a dar una URL tipo `https://abc123.ngrok-free.app`
+5. Copiá esa URL y pegála en el campo **"URL de Colab/Whisper"** en Total Edit
+
+> ¿Por qué Colab? Whisper necesita GPU para transcribir rápido. Colab da una GPU gratis.
+
+---
+
+### Paso 3: Subir el video
+
+1. Arrastrá tu archivo de video al área punteada (o hacé clic para elegir un archivo)
+2. Formatos soportados: **MP4, MOV, WebM**
+3. Elegí las opciones:
+   - **Objetivo**: ¿Para qué es el video? (viral, educativo, promocional)
+   - **Tono**: Cómo querés que suene
+   - **Formato de exportación**: 9:16 vertical (Reels/TikTok) o 16:9 horizontal (YouTube)
+   - **Estilo de subtítulos**: Cómo se ven las palabras animadas
+   - **Efectos**: Qué efectos querés activar (zoom, blanco y negro, highlight naranja)
+
+---
+
+### Paso 4: Procesar
+
+Hacé clic en **"Procesar Video"**. El proceso tiene varias etapas:
+
+| Etapa | Qué pasa |
+|---|---|
+| **Subiendo** | El video se manda al servidor Colab |
+| **Transcribiendo** | Whisper convierte el audio a texto con timestamps por palabra |
+| **Analizando** | Gemini lee la transcripción y decide dónde poner zoom, B&W, etc. |
+| **Listo** | Aparece la vista previa con todos los efectos |
+
+> El proceso puede tomar 1–5 minutos dependiendo de la duración del video.
+
+---
+
+### Paso 5: Revisar la vista previa
+
+Cuando el video esté listo vas a ver:
+- **Player de video** con subtítulos animados palabra a palabra
+- Los efectos aplicados automáticamente
+- El **caption** y **hashtags** generados por la IA
+
+---
+
+### Paso 6: Exportar
+
+- Hacé clic en **"Exportar MP4"** para descargar el video final
+
+> ⚠️ El export de video está en construcción. Por ahora podés usar la vista previa para revisar el resultado.
+
+---
+
+## Problemas frecuentes
+
+| Problema | Solución |
+|---|---|
+| "Error 503 / servicio no disponible" | La IA está con mucha demanda. Esperá 1 minuto y reintentá. |
+| "Error 429 / cuota agotada" | Se acabaron los créditos de la API. Renovar la API key en Google AI Studio. |
+| La descarga no arranca | Verificá que los slides estén generados. Si no pasa nada, recargá la página e intentá de nuevo. |
+| El video tarda mucho en transcribir | Es normal para videos largos. Whisper procesa en tiempo real + algo de overhead de red. |
+| La URL de Colab no conecta | La URL de ngrok cambia cada vez que se reinicia Colab. Copiá la nueva URL de la última celda ejecutada. |
+| El servidor dice "offline" | Volvé a Colab y asegurate de que todas las celdas estén ejecutadas y sin error. |
+
+---
+
+## Contacto
+
+Esta herramienta es de uso interno de **All Aideas**.
+Si tenés dudas o encontrás un bug, avisale a Mara.

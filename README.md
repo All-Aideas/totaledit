@@ -156,15 +156,58 @@ Export → ZIP PNGs o PDF (Puppeteer 1080×1080)
 ## 🎬 Flujo Feature 2
 
 ```
-Upload video
-      ↓
-Colab/Whisper → transcripción word-level timestamps
-      ↓
-Gemini analiza → sugiere efectos (zoom/B&W/highlight/split) por timestamp
-      ↓
-Remotion Player → video + subtítulos animados + efectos
-      ↓
-Export MP4 9:16 / 16:9
+  [Usuario sube MP4 / MOV / WebM]
+          │
+          ▼
+  POST /api/video/transcribe
+          │  (proxy)
+          ▼
+  Colab Flask /transcribe  ◄── GPU gratis Google Colab
+          │
+          ▼
+  Whisper → word-level timestamps
+  { word: "hola", start: 0.1, end: 0.4 }[]
+          │
+          ├──────────────────────────────────────┐
+          ▼                                      ▼
+  POST /api/video/analyze              [Texto completo para
+  (Gemini analiza el texto)             caption / hashtags]
+          │
+          ▼
+  Effect timestamps JSON
+  { type: "zoom", startSec: 2, endSec: 4 }[]
+          │
+          ▼
+  ┌─────────────────────────────────────┐
+  │    Remotion <VideoComposition>      │
+  │  ┌─────────────────────────────┐    │
+  │  │ <EffectsLayer>              │    │
+  │  │  grayscale / zoom / scale   │    │
+  │  ├─────────────────────────────┤    │
+  │  │ <SubtitlesLayer>            │    │
+  │  │  spring animation word/word │    │
+  │  │  palabra activa en naranja  │    │
+  │  ├─────────────────────────────┤    │
+  │  │ <HighlightLayer>            │    │
+  │  │  orange flash en momentos   │    │
+  │  │  clave                      │    │
+  │  ├─────────────────────────────┤    │
+  │  │ <BrandingLayer>             │    │
+  │  │  logo + ALL AIDEAS fade-in  │    │
+  │  └─────────────────────────────┘    │
+  └─────────────────────────────────────┘
+          │
+          ▼
+  Preview en tiempo real (Remotion Player)
+          │
+          ▼
+  [Export MP4 — renderMedia]  ← en construcción
+          │
+          ├── 9:16 vertical  (Reels / TikTok)
+          └── 16:9 horizontal (YouTube / LinkedIn)
+
+  Nota: los subtítulos de TikTok son overlay de plataforma.
+  Los de Total Edit son burned-in en el MP4 → visibles en cualquier red.
 ```
 
 ---
@@ -175,6 +218,12 @@ Export MP4 9:16 / 16:9
 // gemini.ts — intenta en orden ante 503/429
 ["gemini-2.5-flash", "gemini-2.0-flash"]
 ```
+
+---
+
+## 📖 Manual de Usuario
+
+Para usar la herramienta sin conocimientos técnicos: [`docs/manual-usuario.md`](docs/manual-usuario.md)
 
 ---
 
