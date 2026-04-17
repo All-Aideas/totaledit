@@ -44,13 +44,19 @@ export default function NewPostPage() {
 
   const needsRevisionCount = slides.filter((s) => s.status === "needs-revision").length;
 
-  // ─── Design feedback state ─────────────────────────────────────────────────
+  // ─── Export loading + error ───────────────────────────────────────────────
+  const [exportLoading, setExportLoading] = useState<"png" | "pdf" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  // ─── Design feedback state ────────────────────────────────────────────────
   const [designFeedback, setDesignFeedback] = useState<string[] | null>(null);
   const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
-  // ─── Copy hints per slide ──────────────────────────────────────────────────
+  // ─── Copy hints per slide ─────────────────────────────────────────────────
   const [copyHints, setCopyHints] = useState<Record<number, { suggestion: string; title: string; body: string }>>({});
   const [copyHintLoading, setCopyHintLoading] = useState<Record<number, boolean>>({});
+  const [copyHintErrors, setCopyHintErrors] = useState<Record<number, string>>({});
 
   // ─── Stage helpers ────────────────────────────────────────────────────────
   function updateStage(id: string, status: Stage["status"], error?: string) {
@@ -306,7 +312,8 @@ export default function NewPostPage() {
   }
 
   async function handleExport(type: "png" | "pdf") {
-    setLoading(true);
+    setExportLoading(type);
+    setExportError(null);
     try {
       const res = await fetch(`/api/export/${type}`, {
         method: "POST",
@@ -315,7 +322,7 @@ export default function NewPostPage() {
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: `Error ${res.status}` }));
-        alert(`Error al exportar: ${err.error ?? err.detail ?? res.status}`);
+        setExportError(`Error al exportar ${type.toUpperCase()}: ${err.error ?? err.detail ?? res.status}`);
         return;
       }
       const blob = await res.blob();
@@ -328,9 +335,9 @@ export default function NewPostPage() {
       document.body.removeChild(a);
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) {
-      alert(`Error de red al exportar: ${String(e)}`);
+      setExportError(`Error de red al exportar: ${String(e)}`);
     } finally {
-      setLoading(false);
+      setExportLoading(null);
     }
   }
 
@@ -338,6 +345,7 @@ export default function NewPostPage() {
   async function handleDesignFeedback() {
     setFeedbackLoading(true);
     setDesignFeedback(null);
+    setFeedbackError(null);
     try {
       const res = await fetch("/api/slide-review", {
         method: "POST",
@@ -347,10 +355,15 @@ export default function NewPostPage() {
           slides: slides.map((s) => ({ type: s.type, title: s.title, body: s.body })),
         }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setFeedbackError(`Error ${res.status}: ${err.error ?? "no se pudo revisar el diseño"}`);
+        return;
+      }
       const data = await res.json();
       setDesignFeedback(data.feedback ?? ["Sin sugerencias"]);
-    } catch {
-      setDesignFeedback(["Error al conectar con la IA"]);
+    } catch (e) {
+      setFeedbackError(`Error de red: ${String(e)}`);
     } finally {
       setFeedbackLoading(false);
     }
@@ -359,6 +372,7 @@ export default function NewPostPage() {
   // ─── Copy review per slide ────────────────────────────────────────────────
   async function handleCopyReview(index: number) {
     setCopyHintLoading((prev) => ({ ...prev, [index]: true }));
+    setCopyHintErrors((prev) => { const n = { ...prev }; delete n[index]; return n; });
     try {
       const slide = slides[index];
       const res = await fetch("/api/slide-review", {
@@ -366,10 +380,15 @@ export default function NewPostPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: "copy", slide: { type: slide.type, title: slide.title, body: slide.body } }),
       });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setCopyHintErrors((prev) => ({ ...prev, [index]: `Error ${res.status}: ${err.error ?? "no se pudo revisar el copy"}` }));
+        return;
+      }
       const data = await res.json();
       setCopyHints((prev) => ({ ...prev, [index]: data }));
-    } catch {
-      setCopyHints((prev) => ({ ...prev, [index]: { suggestion: "Error al conectar con la IA", title: "", body: "" } }));
+    } catch (e) {
+      setCopyHintErrors((prev) => ({ ...prev, [index]: `Error de red: ${String(e)}` }));
     } finally {
       setCopyHintLoading((prev) => ({ ...prev, [index]: false }));
     }
@@ -602,23 +621,64 @@ export default function NewPostPage() {
                 <div style={{ display: "flex", gap: 8 }}>
                   <button
                     onClick={handleDesignFeedback}
-                    disabled={feedbackLoading || loading}
+                    disabled={feedbackLoading || loading || !!exportLoading}
                     title="La IA revisa todos los slides y te dice qué mejorar en el diseño y el copy"
-                    style={{ padding: "7px 14px", borderRadius: 8, border: `2px solid ${BRAND.colors.navy}`, background: feedbackLoading ? BRAND.colors.lightGray : `${BRAND.colors.navy}15`, color: BRAND.colors.navy, fontWeight: 600, cursor: feedbackLoading ? "not-allowed" : "pointer", fontSize: 12 }}>
+                    style={{ padding: "9px 16px", borderRadius: 8, border: `2px solid ${BRAND.colors.navy}`, background: feedbackLoading ? BRAND.colors.lightGray : `${BRAND.colors.navy}15`, color: BRAND.colors.navy, fontWeight: 600, cursor: feedbackLoading ? "not-allowed" : "pointer", fontSize: 13 }}>
                     {feedbackLoading ? "⏳ Revisando..." : "🎨 Revisar diseño"}
                   </button>
-                  <button onClick={() => handleExport("png")} disabled={loading}
+                  <button
+                    onClick={() => handleExport("png")}
+                    disabled={!!exportLoading || loading}
                     title="Descarga todos los slides como imágenes PNG 1080×1080 en un ZIP. Listo para subir a Instagram."
-                    style={{ padding: "7px 14px", borderRadius: 8, border: `2px solid ${BRAND.colors.primary}`, background: BRAND.colors.white, color: BRAND.colors.primary, fontWeight: 600, cursor: "pointer", fontSize: 12 }}>
-                    📸 PNG
+                    style={{ padding: "9px 16px", borderRadius: 8, border: `2px solid ${BRAND.colors.primary}`, background: BRAND.colors.white, color: BRAND.colors.primary, fontWeight: 600, cursor: exportLoading ? "not-allowed" : "pointer", fontSize: 13, opacity: exportLoading === "pdf" ? 0.5 : 1 }}>
+                    {exportLoading === "png" ? "⏳ Exportando..." : "📸 PNG"}
                   </button>
-                  <button onClick={() => handleExport("pdf")} disabled={loading}
+                  <button
+                    onClick={() => handleExport("pdf")}
+                    disabled={!!exportLoading || loading}
                     title="Descarga todos los slides como PDF multipágina. Listo para subir a LinkedIn como documento."
-                    style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: BRAND.colors.navy, color: BRAND.colors.white, fontWeight: 600, cursor: "pointer", fontSize: 12 }}>
-                    💼 PDF
+                    style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: exportLoading === "pdf" ? BRAND.colors.gray : BRAND.colors.navy, color: BRAND.colors.white, fontWeight: 600, cursor: exportLoading ? "not-allowed" : "pointer", fontSize: 13, opacity: exportLoading === "png" ? 0.5 : 1 }}>
+                    {exportLoading === "pdf" ? "⏳ Exportando..." : "💼 PDF"}
                   </button>
                 </div>
               </div>
+
+              {/* Export loading banner */}
+              {exportLoading && (
+                <div style={{ marginBottom: 12, padding: "12px 16px", borderRadius: 10, background: `${BRAND.colors.navy}10`, border: `1px solid ${BRAND.colors.navy}30`, display: "flex", alignItems: "center", gap: 10 }}>
+                  <span style={{ fontSize: 18 }}>⏳</span>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.navy }}>
+                      Exportando {exportLoading.toUpperCase()}...
+                    </div>
+                    <div style={{ fontSize: 12, color: BRAND.colors.gray }}>
+                      Puppeteer está renderizando {slides.length} slide{slides.length > 1 ? "s" : ""}. Puede tomar hasta 30 segundos.
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Export error flag */}
+              {exportError && (
+                <div style={{ marginBottom: 12, padding: "12px 16px", borderRadius: 10, background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: 16 }}>❌</span>
+                    <span style={{ fontSize: 13, color: "#DC2626", fontWeight: 600 }}>{exportError}</span>
+                  </div>
+                  <button onClick={() => setExportError(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 16, color: "#DC2626" }}>×</button>
+                </div>
+              )}
+
+              {/* Feedback error flag */}
+              {feedbackError && (
+                <div style={{ marginBottom: 12, padding: "12px 16px", borderRadius: 10, background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontSize: 16 }}>❌</span>
+                    <span style={{ fontSize: 13, color: "#DC2626", fontWeight: 600 }}>Revisar diseño: {feedbackError}</span>
+                  </div>
+                  <button onClick={() => setFeedbackError(null)} style={{ background: "none", border: "none", cursor: "pointer", fontSize: 16, color: "#DC2626" }}>×</button>
+                </div>
+              )}
 
               {/* Design feedback panel */}
               {designFeedback && (
@@ -668,14 +728,14 @@ export default function NewPostPage() {
                     onClick={() => slides[activeSlide]?.imageQuery && fetchUnsplashImage(activeSlide, slides[activeSlide].imageQuery!)}
                     disabled={slides[activeSlide]?.imageLoading || loading}
                     title="Busca una nueva foto de stock gratuita (Unsplash) relacionada al tema de este slide"
-                    style={{ padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${BRAND.colors.lightGray}`, background: slides[activeSlide]?.imageSource === "unsplash" ? BRAND.colors.lightGray : BRAND.colors.white, cursor: "pointer" }}>
+                    style={{ padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600, border: `1px solid ${BRAND.colors.lightGray}`, background: slides[activeSlide]?.imageSource === "unsplash" ? BRAND.colors.lightGray : BRAND.colors.white, cursor: "pointer" }}>
                     📷 Nueva Unsplash
                   </button>
                   <button
                     onClick={() => fetchAiImage(activeSlide, slidePrompts[activeSlide] || slides[activeSlide]?.imageQuery || slides[activeSlide]?.title || "")}
                     disabled={slides[activeSlide]?.imageLoading || loading}
                     title="Genera una imagen original con IA (Imagen 3 de Google). Podés escribir un prompt en el campo de texto para personalizar la imagen."
-                    style={{ padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.imageSource === "ai" ? `${BRAND.colors.primary}20` : BRAND.colors.white, color: BRAND.colors.primaryDark, cursor: "pointer" }}>
+                    style={{ padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600, border: `1px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.imageSource === "ai" ? `${BRAND.colors.primary}20` : BRAND.colors.white, color: BRAND.colors.primaryDark, cursor: "pointer" }}>
                     ✨ Generar con IA
                   </button>
                   <input
@@ -691,27 +751,35 @@ export default function NewPostPage() {
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <button onClick={() => toggleSlideStatus(activeSlide, "approved")}
                     title="Marca este slide como aprobado. Los slides aprobados no se regeneran cuando usás 'Regenerar marcados'."
-                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: "2px solid #22C55E", background: slides[activeSlide]?.status === "approved" ? "#22C55E" : BRAND.colors.white, color: slides[activeSlide]?.status === "approved" ? BRAND.colors.white : "#22C55E", cursor: "pointer" }}>
+                    style={{ padding: "9px 18px", borderRadius: 8, fontSize: 13, fontWeight: 700, border: "2px solid #22C55E", background: slides[activeSlide]?.status === "approved" ? "#22C55E" : BRAND.colors.white, color: slides[activeSlide]?.status === "approved" ? BRAND.colors.white : "#22C55E", cursor: "pointer" }}>
                     ✓ Aprobar
                   </button>
                   <button onClick={() => toggleSlideStatus(activeSlide, "needs-revision")}
                     title="Marca este slide para revisión. Cuando hagas 'Regenerar marcados', solo se regeneran los slides marcados."
-                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `2px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.primary : BRAND.colors.white, color: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.white : BRAND.colors.primary, cursor: "pointer" }}>
+                    style={{ padding: "9px 18px", borderRadius: 8, fontSize: 13, fontWeight: 700, border: `2px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.primary : BRAND.colors.white, color: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.white : BRAND.colors.primary, cursor: "pointer" }}>
                     ✏ Revisión
                   </button>
                   <button onClick={() => handleRegenerateOne(activeSlide)} disabled={loading}
                     title="Regenera el texto de este slide con IA. Podés escribir instrucciones específicas en el campo de prompt antes de hacer clic."
-                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `1px solid ${BRAND.colors.primary}`, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, cursor: loading ? "not-allowed" : "pointer" }}>
+                    style={{ padding: "9px 18px", borderRadius: 8, fontSize: 13, fontWeight: 700, border: `1px solid ${BRAND.colors.primary}`, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, cursor: loading ? "not-allowed" : "pointer" }}>
                     ↻ Retocar texto
                   </button>
                   <button
                     onClick={() => handleCopyReview(activeSlide)}
                     disabled={copyHintLoading[activeSlide] || loading}
                     title="La IA analiza el copy de este slide y te sugiere cómo mejorarlo. Podés aplicar la sugerencia con un clic."
-                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `1px solid ${BRAND.colors.navy}`, background: `${BRAND.colors.navy}10`, color: BRAND.colors.navy, cursor: copyHintLoading[activeSlide] ? "not-allowed" : "pointer" }}>
-                    {copyHintLoading[activeSlide] ? "⏳..." : "💬 Mejorar copy"}
+                    style={{ padding: "9px 18px", borderRadius: 8, fontSize: 13, fontWeight: 700, border: `1px solid ${BRAND.colors.navy}`, background: `${BRAND.colors.navy}10`, color: BRAND.colors.navy, cursor: copyHintLoading[activeSlide] ? "not-allowed" : "pointer" }}>
+                    {copyHintLoading[activeSlide] ? "⏳ Revisando..." : "💬 Mejorar copy"}
                   </button>
                 </div>
+
+                {/* Copy hint error flag */}
+                {copyHintErrors[activeSlide] && (
+                  <div style={{ marginTop: 8, padding: "8px 12px", borderRadius: 8, background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span style={{ fontSize: 12, color: "#DC2626" }}>❌ Mejorar copy: {copyHintErrors[activeSlide]}</span>
+                    <button onClick={() => setCopyHintErrors((prev) => { const n = { ...prev }; delete n[activeSlide]; return n; })} style={{ background: "none", border: "none", cursor: "pointer", color: "#DC2626", fontSize: 14 }}>×</button>
+                  </div>
+                )}
 
                 {/* Copy hint */}
                 {copyHints[activeSlide] && (
