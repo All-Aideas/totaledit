@@ -1,30 +1,42 @@
 # Total Edit — Content Studio con IA
 
 Herramienta personal de **All Aideas** para crear contenido de redes sociales con inteligencia artificial.
-Transforma texto en carruseles de Instagram y PDFs de LinkedIn con identidad de marca, en segundos.
+Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con efectos automáticos.
 
 ---
 
 ## ✨ Features
 
-### Sprint 1 — Text → Carousel (disponible)
-- **Genera carruseles** de Instagram (PNG 1080×1080) y LinkedIn (PDF multipágina)
-- **Gemini AI** reestructura y mejora el texto, decide la arquitectura de slides (hook, contenido, estadística, cita, CTA)
-- **Identidad de marca All Aideas** aplicada automáticamente: tipografía Roboto, paleta naranja/navy, watermark
-- **Selector de cantidad de slides** con control min/max (rango 3–15)
-- **Revisión iterativa**: aprobá slides individuales y regenerá solo los marcados
-- **Tracking de etapas** con feedback visual de qué stage falló y por qué
-- **Exportar ZIP** con todos los PNGs o PDF multipágina listo para publicar
+### Feature 1 — Text → Carrusel ✅ Listo
 
-### Sprint 2 — En progreso
+- **Genera carruseles** de Instagram (PNG 1080×1080) y LinkedIn (PDF multipágina)
+- **Gemini AI** con fallback automático (2.5-flash → 2.0-flash) ante errores 503/429
+- **Imágenes de fondo reales** por slide: Unsplash (default) o generadas con Imagen 3 (Google AI)
+- **Remotion Player** renderiza los slides con imagen + overlay de color + tipografía de marca
+- **Identidad de marca All Aideas**: Roboto, naranja #FF931E, navy #2E3192, watermark
+- **Selector de cantidad de slides** min/max (rango 3–15)
+- **Prompt global opcional** para instrucciones adicionales a la IA
+- **Prompt por slide**: instrucción específica + botón ↻ para retocar slide individual
+- **Revisión iterativa**: ✓ aprobar / ✏ marcar — "Regenerar N slides" preserva los aprobados
+- **Tracking de etapas** con flags de error: valida → API → parse → render
+- **Export PNG** → ZIP con todos los slides a 1080×1080 (Puppeteer)
+- **Export PDF** → PDF multipágina listo para LinkedIn (Puppeteer)
+- **Strip de thumbnails** para navegar entre slides
+
+### Feature 2 — Editor de Video ✅ Listo (base)
+
+- **Upload de video** drag & drop (MP4, MOV, WebM)
+- **Transcripción automática** con Whisper (Google Colab + ngrok, GPU gratis)
+- **Análisis con Gemini**: detecta timestamps para zoom, B&W, highlight, split-screen
+- **Remotion VideoComposition**: subtítulos palabra a palabra con spring animation, zoom dinámico, filtro B&W, flash highlight naranja, branding All Aideas
+- **Preview en tiempo real** con Remotion Player + controls
+- **Caption y hashtags** generados automáticamente
+- **Formatos**: 9:16 vertical / 16:9 horizontal / ambos
+
+### En progreso
+- Export de video MP4 (renderMedia)
 - Preview editable inline por slide
 - Generador de hashtags avanzado
-
-### Sprint 3 — Roadmap
-- Edición de video con Remotion
-- Subtítulos automáticos vía Whisper (Google Colab + ngrok)
-- Split-screen, filtros B&W, zoom, efectos de sonido
-- Export 9:16 y 16:9
 
 ---
 
@@ -34,9 +46,13 @@ Transforma texto en carruseles de Instagram y PDFs de LinkedIn con identidad de 
 |---|---|
 | Framework | Next.js 15 + TypeScript + App Router |
 | Estilos | Tailwind CSS |
-| IA | Google Gemini 1.5 Flash (`application/json` response) |
-| Renderizado | Puppeteer (headless Chrome → PNG/PDF) |
-| Export | JSZip (bundle PNGs) |
+| IA texto | Google Gemini 2.5-flash / 2.0-flash (fallback automático) |
+| IA imágenes | Google Imagen 3 (`imagen-3.0-generate-002`) |
+| Fotos stock | Unsplash API |
+| Renderizado slides | Remotion `@remotion/player` + Puppeteer (export) |
+| Renderizado video | Remotion `VideoComposition` con efectos |
+| Transcripción | Whisper (Google Colab GPU + ngrok) |
+| Export | JSZip (PNGs) + Puppeteer PDF |
 | Runtime | Node.js 20+ |
 
 ---
@@ -52,7 +68,8 @@ cd totaledit
 npm install
 
 # 3. Variables de entorno
-echo "GEMINI_API_KEY=tu_api_key_aqui" > .env.local
+cp .env.local.example .env.local
+# Completar con tus keys
 
 # 4. Dev server
 npm run dev
@@ -62,10 +79,14 @@ npm run dev
 ### Variables de entorno
 
 ```env
-GEMINI_API_KEY=tu_api_key_aqui
+GEMINI_API_KEY=           # Google AI Studio — gemini-2.5-flash
+UNSPLASH_ACCESS_KEY=      # Unsplash Developers — fotos de fondo
+COLAB_WHISPER_URL=        # ngrok URL del notebook de Colab (Feature 2)
 ```
 
-Obtené tu API key en [Google AI Studio](https://aistudio.google.com/app/apikey).
+- Gemini: https://aistudio.google.com/app/apikey
+- Unsplash: https://unsplash.com/developers
+- Colab: abrir `colab/whisper_server.ipynb` en Google Colab con GPU
 
 ---
 
@@ -74,49 +95,86 @@ Obtené tu API key en [Google AI Studio](https://aistudio.google.com/app/apikey)
 ```
 src/
 ├── app/
-│   ├── page.tsx                    # Home / selector de herramientas
-│   ├── post/new/page.tsx           # Formulario principal + resultados
+│   ├── page.tsx                      # Home
+│   ├── post/new/page.tsx             # Feature 1: form + Remotion Player + export
+│   ├── video/new/page.tsx            # Feature 2: upload + preview video
 │   └── api/
-│       ├── generate-post/route.ts  # Gemini → slides JSON
-│       └── export/png/route.ts     # Puppeteer → ZIP de PNGs
+│       ├── generate-post/route.ts    # Gemini → JSON de slides
+│       ├── export/png/route.ts       # Puppeteer → ZIP PNGs
+│       ├── export/pdf/route.ts       # Puppeteer → PDF multipágina
+│       ├── image/unsplash/route.ts   # Unsplash foto por keyword
+│       ├── image/ai/route.ts         # Imagen 3 → foto generada por IA
+│       └── video/
+│           ├── transcribe/route.ts   # Proxy → Colab/Whisper
+│           └── analyze/route.ts      # Gemini → timestamps de efectos
+├── remotion/
+│   ├── SlideComposition.tsx          # Slide con imagen + overlay + brand
+│   └── video/VideoComposition.tsx    # Video con subtítulos + efectos
 ├── components/
-│   ├── slides/SlideRenderer.tsx    # 5 tipos de slide con brand styling
-│   └── StageProgress.tsx           # Progress tracker con flags de error
+│   └── StageProgress.tsx             # Progress tracker con flags de error
 └── lib/
-    ├── brand.ts                    # Brand guide All Aideas
-    ├── gemini.ts                   # Cliente Gemini AI
-    ├── prompts.ts                  # Prompt engineering para slides
-    └── types.ts                    # TypeScript types
+    ├── brand.ts                      # Brand guide All Aideas
+    ├── gemini.ts                     # Cliente Gemini con fallback chain
+    ├── prompts.ts                    # Prompt engineering
+    ├── slide-html.ts                 # HTML de slides para Puppeteer
+    ├── types.ts                      # Types Feature 1
+    └── video-types.ts                # Types Feature 2
+colab/
+└── whisper_server.ipynb              # Notebook Colab: Whisper + Flask + ngrok
 ```
 
 ---
 
 ## 🎨 Tipos de slides
 
-| Tipo | Descripción | Estilo |
+| Tipo | Descripción | Overlay |
 |---|---|---|
-| `hook` | Slide de apertura que engancha | Gradiente naranja |
-| `content` | Desarrollo del contenido | Blanco + acento navy |
-| `stat` | Estadística o dato impactante | Fondo navy + naranja |
-| `quote` | Cita o frase destacada | Gris claro + itálica |
-| `cta` | Call to action de cierre | Gradiente navy |
+| `hook` | Apertura que engancha | Naranja 72% |
+| `content` | Desarrollo del contenido | Navy 68% |
+| `stat` | Estadística o dato impactante | Navy 80% |
+| `quote` | Frase destacada en itálica | Negro 62% |
+| `cta` | Call to action de cierre | Navy 85% |
 
 ---
 
-## 🔄 Flujo de generación
+## 🔄 Flujo Feature 1
 
 ```
-Formulario → validate → build_prompt → gemini_call → parse_response → process_hashtags
-                ↓              ↓              ↓               ↓                ↓
-           [Stage flags con error detail en cada etapa — visible en UI]
+Texto + config
+      ↓
+validate → build_prompt → gemini_call → parse_response → process_hashtags
+      ↓                        ↓
+  [Stage flags]          Fallback 2.5→2.0 en 503/429
+      ↓
+Remotion Player (imagen Unsplash + overlay + texto)
+      ↓
+Por slide: aprobar / marcar / retocar / cambiar imagen / generar con IA
+      ↓
+Export → ZIP PNGs o PDF (Puppeteer 1080×1080)
 ```
 
-1. El usuario ingresa texto + configura opciones (plataforma, objetivo, tono, hashtags, rango de slides)
-2. Gemini AI mejora el texto y genera la estructura JSON de slides
-3. El frontend renderiza los slides con brand guide aplicado
-4. Por slide: ✓ Aprobar / ✏️ Marcar para revisión
-5. "Regenerar N slides" → solo regenera los marcados, preserva los aprobados
-6. Exportar ZIP (PNGs) o PDF
+## 🎬 Flujo Feature 2
+
+```
+Upload video
+      ↓
+Colab/Whisper → transcripción word-level timestamps
+      ↓
+Gemini analiza → sugiere efectos (zoom/B&W/highlight/split) por timestamp
+      ↓
+Remotion Player → video + subtítulos animados + efectos
+      ↓
+Export MP4 9:16 / 16:9
+```
+
+---
+
+## 🤖 Gemini fallback chain
+
+```typescript
+// gemini.ts — intenta en orden ante 503/429
+["gemini-2.5-flash", "gemini-2.0-flash"]
+```
 
 ---
 
