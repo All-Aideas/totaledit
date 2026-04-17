@@ -44,6 +44,14 @@ export default function NewPostPage() {
 
   const needsRevisionCount = slides.filter((s) => s.status === "needs-revision").length;
 
+  // ─── Design feedback state ─────────────────────────────────────────────────
+  const [designFeedback, setDesignFeedback] = useState<string[] | null>(null);
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+
+  // ─── Copy hints per slide ──────────────────────────────────────────────────
+  const [copyHints, setCopyHints] = useState<Record<number, { suggestion: string; title: string; body: string }>>({});
+  const [copyHintLoading, setCopyHintLoading] = useState<Record<number, boolean>>({});
+
   // ─── Stage helpers ────────────────────────────────────────────────────────
   function updateStage(id: string, status: Stage["status"], error?: string) {
     setStages((prev) => setStage(prev, id, status, error));
@@ -298,18 +306,82 @@ export default function NewPostPage() {
   }
 
   async function handleExport(type: "png" | "pdf") {
-    const res = await fetch(`/api/export/${type}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ slides }),
-    });
-    if (!res.ok) { alert("Error al exportar"); return; }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = type === "png" ? "slides.zip" : "slides.pdf";
-    a.click();
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/export/${type}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slides }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `Error ${res.status}` }));
+        alert(`Error al exportar: ${err.error ?? err.detail ?? res.status}`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = type === "png" ? "slides.zip" : "slides.pdf";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      alert(`Error de red al exportar: ${String(e)}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ─── Design feedback ──────────────────────────────────────────────────────
+  async function handleDesignFeedback() {
+    setFeedbackLoading(true);
+    setDesignFeedback(null);
+    try {
+      const res = await fetch("/api/slide-review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode: "design",
+          slides: slides.map((s) => ({ type: s.type, title: s.title, body: s.body })),
+        }),
+      });
+      const data = await res.json();
+      setDesignFeedback(data.feedback ?? ["Sin sugerencias"]);
+    } catch {
+      setDesignFeedback(["Error al conectar con la IA"]);
+    } finally {
+      setFeedbackLoading(false);
+    }
+  }
+
+  // ─── Copy review per slide ────────────────────────────────────────────────
+  async function handleCopyReview(index: number) {
+    setCopyHintLoading((prev) => ({ ...prev, [index]: true }));
+    try {
+      const slide = slides[index];
+      const res = await fetch("/api/slide-review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "copy", slide: { type: slide.type, title: slide.title, body: slide.body } }),
+      });
+      const data = await res.json();
+      setCopyHints((prev) => ({ ...prev, [index]: data }));
+    } catch {
+      setCopyHints((prev) => ({ ...prev, [index]: { suggestion: "Error al conectar con la IA", title: "", body: "" } }));
+    } finally {
+      setCopyHintLoading((prev) => ({ ...prev, [index]: false }));
+    }
+  }
+
+  function applyCopyHint(index: number) {
+    const hint = copyHints[index];
+    if (!hint) return;
+    setSlides((prev) => prev.map((s, i) =>
+      i === index ? { ...s, title: hint.title || s.title, body: hint.body || s.body } : s
+    ));
+    setCopyHints((prev) => { const next = { ...prev }; delete next[index]; return next; });
   }
 
   const canGenerate = !loading && form.text.length >= 10;
@@ -415,12 +487,12 @@ export default function NewPostPage() {
           <Field label="Objetivo">
             <div className="grid grid-cols-2 gap-2 mt-2">
               {([
-                { value: "virality",       label: "🚀 Viralidad"     },
-                { value: "educational",    label: "📚 Educativo"     },
-                { value: "promotional",    label: "💡 Promocional"   },
-                { value: "inspirational",  label: "✨ Inspiracional"  },
-              ] as const).map(({ value, label }) => (
-                <button key={value} onClick={() => setForm({ ...form, objective: value })}
+                { value: "virality",       label: "🚀 Viralidad",    tip: "Slides diseñados para generar más shares y alcance orgánico" },
+                { value: "educational",    label: "📚 Educativo",    tip: "Contenido que enseña algo concreto y accionable" },
+                { value: "promotional",    label: "💡 Promocional",  tip: "Presenta un servicio, producto o propuesta de valor" },
+                { value: "inspirational",  label: "✨ Inspiracional", tip: "Genera emoción, motivación o identificación en el lector" },
+              ] as const).map(({ value, label, tip }) => (
+                <button key={value} onClick={() => setForm({ ...form, objective: value })} title={tip}
                   style={{
                     padding: "10px 14px", borderRadius: 10, textAlign: "left", cursor: "pointer",
                     border: `2px solid ${form.objective === value ? BRAND.colors.navy : BRAND.colors.lightGray}`,
@@ -492,6 +564,11 @@ export default function NewPostPage() {
           >
             {loading ? "⏳ Generando..." : "✨ Generar slides con IA"}
           </button>
+          {!canGenerate && form.text.length < 10 && (
+            <div style={{ marginTop: 6, fontSize: 12, color: BRAND.colors.gray, textAlign: "center" }}>
+              Escribí al menos 10 caracteres para habilitar el botón
+            </div>
+          )}
         </div>
 
         {/* ── PREVIEW ── */}
@@ -523,16 +600,46 @@ export default function NewPostPage() {
                   )}
                 </h2>
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button onClick={() => handleExport("png")}
+                  <button
+                    onClick={handleDesignFeedback}
+                    disabled={feedbackLoading || loading}
+                    title="La IA revisa todos los slides y te dice qué mejorar en el diseño y el copy"
+                    style={{ padding: "7px 14px", borderRadius: 8, border: `2px solid ${BRAND.colors.navy}`, background: feedbackLoading ? BRAND.colors.lightGray : `${BRAND.colors.navy}15`, color: BRAND.colors.navy, fontWeight: 600, cursor: feedbackLoading ? "not-allowed" : "pointer", fontSize: 12 }}>
+                    {feedbackLoading ? "⏳ Revisando..." : "🎨 Revisar diseño"}
+                  </button>
+                  <button onClick={() => handleExport("png")} disabled={loading}
+                    title="Descarga todos los slides como imágenes PNG 1080×1080 en un ZIP. Listo para subir a Instagram."
                     style={{ padding: "7px 14px", borderRadius: 8, border: `2px solid ${BRAND.colors.primary}`, background: BRAND.colors.white, color: BRAND.colors.primary, fontWeight: 600, cursor: "pointer", fontSize: 12 }}>
                     📸 PNG
                   </button>
-                  <button onClick={() => handleExport("pdf")}
+                  <button onClick={() => handleExport("pdf")} disabled={loading}
+                    title="Descarga todos los slides como PDF multipágina. Listo para subir a LinkedIn como documento."
                     style={{ padding: "7px 14px", borderRadius: 8, border: "none", background: BRAND.colors.navy, color: BRAND.colors.white, fontWeight: 600, cursor: "pointer", fontSize: 12 }}>
                     💼 PDF
                   </button>
                 </div>
               </div>
+
+              {/* Design feedback panel */}
+              {designFeedback && (
+                <div style={{ marginBottom: 12, padding: "14px 16px", borderRadius: 12, background: `${BRAND.colors.primary}08`, border: `1px solid ${BRAND.colors.primary}30` }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <span style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.navy }}>🎨 Feedback de diseño IA</span>
+                    <button
+                      onClick={() => setDesignFeedback(null)}
+                      style={{ background: "none", border: "none", cursor: "pointer", fontSize: 16, color: BRAND.colors.gray, lineHeight: 1 }}>
+                      ×
+                    </button>
+                  </div>
+                  <ul style={{ margin: 0, paddingLeft: 18 }}>
+                    {designFeedback.map((item, i) => (
+                      <li key={i} style={{ fontSize: 13, color: BRAND.colors.dark, marginBottom: 4, lineHeight: 1.5 }}>
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               {/* Remotion Player — vista principal del slide activo */}
               <div style={{ borderRadius: 16, overflow: "hidden", boxShadow: "0 4px 24px rgba(0,0,0,0.15)", position: "relative" }}>
@@ -560,38 +667,85 @@ export default function NewPostPage() {
                   <button
                     onClick={() => slides[activeSlide]?.imageQuery && fetchUnsplashImage(activeSlide, slides[activeSlide].imageQuery!)}
                     disabled={slides[activeSlide]?.imageLoading || loading}
+                    title="Busca una nueva foto de stock gratuita (Unsplash) relacionada al tema de este slide"
                     style={{ padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${BRAND.colors.lightGray}`, background: slides[activeSlide]?.imageSource === "unsplash" ? BRAND.colors.lightGray : BRAND.colors.white, cursor: "pointer" }}>
                     📷 Nueva Unsplash
                   </button>
                   <button
                     onClick={() => fetchAiImage(activeSlide, slidePrompts[activeSlide] || slides[activeSlide]?.imageQuery || slides[activeSlide]?.title || "")}
                     disabled={slides[activeSlide]?.imageLoading || loading}
+                    title="Genera una imagen original con IA (Imagen 3 de Google). Podés escribir un prompt en el campo de texto para personalizar la imagen."
                     style={{ padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.imageSource === "ai" ? `${BRAND.colors.primary}20` : BRAND.colors.white, color: BRAND.colors.primaryDark, cursor: "pointer" }}>
                     ✨ Generar con IA
                   </button>
                   <input
                     value={slidePrompts[activeSlide] ?? ""}
                     onChange={(e) => setSlidePrompts((prev) => ({ ...prev, [activeSlide]: e.target.value }))}
-                    placeholder={`Prompt imagen: ${slides[activeSlide]?.imageQuery ?? "descripción..."}`}
+                    placeholder={`Prompt imagen o texto: ${slides[activeSlide]?.imageQuery ?? "descripción..."}`}
+                    title="Escribí aquí una descripción para la imagen generada con IA, o una instrucción para retocar el texto de este slide"
                     style={{ flex: 1, padding: "5px 10px", borderRadius: 8, fontSize: 12, border: `1px solid ${BRAND.colors.lightGray}`, outline: "none", fontFamily: `${BRAND.fonts.body}, sans-serif` }}
                   />
                 </div>
 
                 {/* Texto / revisión */}
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <button onClick={() => toggleSlideStatus(activeSlide, "approved")}
+                    title="Marca este slide como aprobado. Los slides aprobados no se regeneran cuando usás 'Regenerar marcados'."
                     style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: "2px solid #22C55E", background: slides[activeSlide]?.status === "approved" ? "#22C55E" : BRAND.colors.white, color: slides[activeSlide]?.status === "approved" ? BRAND.colors.white : "#22C55E", cursor: "pointer" }}>
                     ✓ Aprobar
                   </button>
                   <button onClick={() => toggleSlideStatus(activeSlide, "needs-revision")}
+                    title="Marca este slide para revisión. Cuando hagas 'Regenerar marcados', solo se regeneran los slides marcados."
                     style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `2px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.primary : BRAND.colors.white, color: slides[activeSlide]?.status === "needs-revision" ? BRAND.colors.white : BRAND.colors.primary, cursor: "pointer" }}>
                     ✏ Revisión
                   </button>
                   <button onClick={() => handleRegenerateOne(activeSlide)} disabled={loading}
+                    title="Regenera el texto de este slide con IA. Podés escribir instrucciones específicas en el campo de prompt antes de hacer clic."
                     style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `1px solid ${BRAND.colors.primary}`, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, cursor: loading ? "not-allowed" : "pointer" }}>
                     ↻ Retocar texto
                   </button>
+                  <button
+                    onClick={() => handleCopyReview(activeSlide)}
+                    disabled={copyHintLoading[activeSlide] || loading}
+                    title="La IA analiza el copy de este slide y te sugiere cómo mejorarlo. Podés aplicar la sugerencia con un clic."
+                    style={{ padding: "5px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `1px solid ${BRAND.colors.navy}`, background: `${BRAND.colors.navy}10`, color: BRAND.colors.navy, cursor: copyHintLoading[activeSlide] ? "not-allowed" : "pointer" }}>
+                    {copyHintLoading[activeSlide] ? "⏳..." : "💬 Mejorar copy"}
+                  </button>
                 </div>
+
+                {/* Copy hint */}
+                {copyHints[activeSlide] && (
+                  <div style={{ marginTop: 10, padding: "10px 14px", borderRadius: 10, background: `${BRAND.colors.navy}08`, border: `1px solid ${BRAND.colors.navy}25` }}>
+                    <div style={{ fontSize: 12, color: BRAND.colors.navy, fontWeight: 600, marginBottom: 6 }}>
+                      💡 Sugerencia IA
+                    </div>
+                    <p style={{ fontSize: 12, color: BRAND.colors.dark, marginBottom: 6, lineHeight: 1.5 }}>
+                      {copyHints[activeSlide].suggestion}
+                    </p>
+                    {copyHints[activeSlide].title && (
+                      <div style={{ fontSize: 11, color: BRAND.colors.gray, marginBottom: 2 }}>
+                        <strong>Título:</strong> {copyHints[activeSlide].title}
+                      </div>
+                    )}
+                    {copyHints[activeSlide].body && (
+                      <div style={{ fontSize: 11, color: BRAND.colors.gray, marginBottom: 8 }}>
+                        <strong>Cuerpo:</strong> {copyHints[activeSlide].body}
+                      </div>
+                    )}
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        onClick={() => applyCopyHint(activeSlide)}
+                        style={{ padding: "4px 12px", borderRadius: 7, fontSize: 11, fontWeight: 700, border: "none", background: BRAND.colors.navy, color: BRAND.colors.white, cursor: "pointer" }}>
+                        ✓ Aplicar
+                      </button>
+                      <button
+                        onClick={() => setCopyHints((prev) => { const next = { ...prev }; delete next[activeSlide]; return next; })}
+                        style={{ padding: "4px 12px", borderRadius: 7, fontSize: 11, fontWeight: 600, border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.gray, cursor: "pointer" }}>
+                        Descartar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Thumbnail strip */}
@@ -619,6 +773,7 @@ export default function NewPostPage() {
                 <button
                   onClick={handleRegenerate}
                   disabled={loading}
+                  title="Regenera solo los slides marcados con ✏. Los slides con ✓ aprobado se mantienen intactos."
                   style={{
                     marginTop: 28, width: "100%", padding: "14px 24px", borderRadius: 12, border: `2px solid ${BRAND.colors.primary}`,
                     background: loading ? BRAND.colors.lightGray : `${BRAND.colors.primary}15`,
@@ -640,7 +795,7 @@ export default function NewPostPage() {
                   <p style={{ fontSize: 14, color: BRAND.colors.dark, lineHeight: 1.6 }}>{meta.caption}</p>
                   <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {meta.hashtags.map((h, i) => (
-                      <span key={i} onClick={() => navigator.clipboard.writeText(h)}
+                      <span key={i} onClick={() => navigator.clipboard.writeText(h)} title="Clic para copiar este hashtag al portapapeles"
                         style={{ padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
                         {h}
                       </span>
