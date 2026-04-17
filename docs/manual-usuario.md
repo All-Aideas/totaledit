@@ -33,7 +33,20 @@ Vas a ver un formulario con los siguientes campos:
 | **Objetivo** | ¿Qué querés lograr? (educar, inspirar, vender, etc.) |
 | **Tono** | ¿Cómo querés sonar? (profesional, cercano, motivador) |
 | **Cantidad de slides** | Cuántas diapositivas querés (mínimo 3, máximo 15) |
+| **Tema visual** | El estilo de color de los slides (ver abajo) |
 | **Prompt global** *(opcional)* | Instrucción extra para toda la IA. Ej: "Usá lenguaje inclusivo" o "Enfocate en el público joven" |
+
+#### Temas visuales disponibles
+
+| Tema | Estilo | Cuándo usarlo |
+|---|---|---|
+| 🟠 **All Aideas** | Naranja y azul marino | Contenido de marca All Aideas |
+| 🟣 **Dark** | Violeta oscuro premium | Contenido tech, nocturno o impactante |
+| 🔵 **Light** | Azul cielo limpio | Contenido corporativo o educativo |
+| 🟢 **Bold** | Verde esmeralda vibrante | Contenido de salud, sustentabilidad o energía |
+| ⚫ **Minimal** | Blanco y negro clásico | Cuando el texto es el protagonista |
+
+El tema afecta la vista previa, el export PNG, el PDF y el PPTX.
 
 ---
 
@@ -71,6 +84,16 @@ Una vez generado, vas a ver:
 - **📷 Nueva Unsplash** → busca una foto real relacionada al tema del slide
 - **✨ Generar con IA** → la IA crea una imagen original. Podés escribir qué querés que tenga la imagen antes de hacer clic.
 
+**Herramientas de IA por slide:**
+- **💬 Mejorar copy** → la IA analiza el texto del slide y sugiere una versión mejorada. Aparece con botón "✓ Aplicar" para reemplazar el texto con un clic.
+- **🎨 Revisar diseño** (en el toolbar arriba) → la IA revisa todos los slides juntos y da sugerencias de mejora globales.
+
+**Caption visual:**
+- En el panel de caption (abajo del carrusel) hay un botón **🖼 Caption visual**
+- La IA analiza las imágenes reales de los slides y genera un caption que describe lo que se ve visualmente
+- Más específico y natural que el caption generado solo desde el texto
+- Podés usar "✓ Usar este" para reemplazar el caption original
+
 ---
 
 ### Paso 5: Regenerar slides marcados
@@ -86,10 +109,11 @@ Si marcaste varios slides como "a mejorar":
 
 Cuando estés conforme con todos los slides:
 
-- **Descargar PNG (ZIP)** → descarga todas las imágenes en un archivo comprimido. Listo para subir a Instagram.
-- **Descargar PDF** → descarga un PDF multipágina. Listo para subir a LinkedIn como documento.
+- **📸 PNG (ZIP)** → descarga todas las imágenes en un archivo comprimido. Listo para subir a Instagram.
+- **💼 PDF** → descarga un PDF multipágina. Listo para subir a LinkedIn como documento.
+- **📊 PPTX** → descarga una presentación de PowerPoint editable. Podés abrirla en PowerPoint o Google Slides para modificar texto y colores.
 
-> La descarga puede tardar 10–30 segundos dependiendo de la cantidad de slides.
+> La descarga puede tardar 10–30 segundos dependiendo de la cantidad de slides. Mientras descarga aparece un banner azul de progreso.
 
 ---
 

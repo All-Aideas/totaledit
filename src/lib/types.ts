@@ -1,4 +1,5 @@
 export type Platform = "instagram" | "linkedin" | "both";
+export type { ThemeId } from "./themes";
 export type Objective = "virality" | "educational" | "promotional" | "inspirational";
 export type Tone = "formal" | "conversational" | "motivational";
 export type HashtagMode = "auto" | "manual";
@@ -39,6 +40,7 @@ export interface PostForm {
   hashtagMode: HashtagMode;
   manualHashtags?: string;
   slideCount: SlideCount;
+  themeId: import("./themes").ThemeId;
 }
 
 export interface GeneratedPost {

@@ -137,6 +137,23 @@ colab/
 
 ---
 
+## 🖼 Temas visuales
+
+Se elige antes de generar. Afecta colores de overlays, barras, tipografía de acento y fondos.
+El export PNG, PDF y PPTX respetan el tema seleccionado.
+
+| Tema | Descripción | Accent |
+|---|---|---|
+| 🟠 **All Aideas** | Brand original — naranja y navy | `#FF931E` |
+| 🟣 **Dark** | Oscuro premium — violeta y negro | `#A78BFA` |
+| 🔵 **Light** | Clean profesional — azul cielo | `#0EA5E9` |
+| 🟢 **Bold** | Vibrante y atrevido — verde esmeralda | `#10B981` |
+| ⚫ **Minimal** | Ultra limpio — blanco y negro | `#FFFFFF` |
+
+Definidos en `src/lib/themes.ts` como `ThemeConfig`. Para agregar un tema nuevo, crear una entrada en `THEMES`.
+
+---
+
 ## 🔄 Flujo Feature 1
 
 ```

@@ -10,6 +10,7 @@ import type {
   Stage, ApiError, ImageSource,
 } from "@/lib/types";
 import { GENERATION_STAGES } from "@/lib/types";
+import { THEME_LIST, DEFAULT_THEME } from "@/lib/themes";
 
 const defaultForm: PostForm = {
   platform: "both",
@@ -20,6 +21,7 @@ const defaultForm: PostForm = {
   hashtagMode: "auto",
   manualHashtags: "",
   slideCount: { min: 5, max: 8 },
+  themeId: DEFAULT_THEME,
 };
 
 function initStages(): Stage[] {
@@ -323,7 +325,7 @@ export default function NewPostPage() {
       const res = await fetch(`/api/export/${type}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slides }),
+        body: JSON.stringify({ slides, themeId: form.themeId }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: `Error ${res.status}` }));
@@ -600,6 +602,42 @@ export default function NewPostPage() {
             )}
           </Field>
 
+          {/* Theme selector */}
+          <Field label="Tema visual">
+            <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+              {THEME_LIST.map((theme) => {
+                const isActive = form.themeId === theme.id;
+                return (
+                  <button
+                    key={theme.id}
+                    onClick={() => setForm({ ...form, themeId: theme.id })}
+                    title={theme.description}
+                    style={{
+                      display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
+                      padding: "10px 14px", borderRadius: 12, cursor: "pointer",
+                      border: `2px solid ${isActive ? BRAND.colors.navy : BRAND.colors.lightGray}`,
+                      background: isActive ? `${BRAND.colors.navy}10` : BRAND.colors.white,
+                      minWidth: 80,
+                    }}>
+                    {/* Mini preview */}
+                    <div style={{
+                      width: 48, height: 48, borderRadius: 8,
+                      background: theme.previewGradient,
+                      border: `2px solid ${isActive ? BRAND.colors.navy : "transparent"}`,
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      fontSize: 18,
+                    }}>
+                      {theme.emoji}
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: isActive ? 700 : 500, color: isActive ? BRAND.colors.navy : BRAND.colors.dark }}>
+                      {theme.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Field>
+
           {/* Generate */}
           <button
             onClick={() => handleGenerate(false)}
@@ -750,7 +788,7 @@ export default function NewPostPage() {
                 )}
                 <Player
                   component={SlideComposition}
-                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length }}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId }}
                   durationInFrames={1}
                   fps={30}
                   compositionWidth={1080}

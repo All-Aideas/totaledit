@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+
+export const maxDuration = 120;
 import puppeteer from "puppeteer";
 import { buildSlideHTML } from "@/lib/slide-html";
-import type { SlideWithStatus } from "@/lib/types";
+import type { SlideWithStatus, ThemeId } from "@/lib/types";
 
 export async function POST(req: NextRequest) {
-  const { slides }: { slides: SlideWithStatus[] } = await req.json();
+  const { slides, themeId }: { slides: SlideWithStatus[]; themeId?: ThemeId } = await req.json();
   if (!slides?.length) return NextResponse.json({ error: "No hay slides" }, { status: 400 });
 
   let browser;
@@ -16,7 +18,7 @@ export async function POST(req: NextRequest) {
     for (let i = 0; i < slides.length; i++) {
       const page = await browser.newPage();
       await page.setViewport({ width: 1080, height: 1080, deviceScaleFactor: 1 });
-      await page.setContent(buildSlideHTML(slides[i], i, slides.length), { waitUntil: "networkidle0" });
+      await page.setContent(buildSlideHTML(slides[i], i, slides.length, themeId), { waitUntil: "networkidle0" });
       const png = await page.screenshot({ type: "png" }) as Buffer;
       pngs.push(png);
       await page.close();
