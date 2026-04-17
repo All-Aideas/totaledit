@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenerativeAI, type Part } from "@google/generative-ai";
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
@@ -43,5 +43,24 @@ export async function generateText(prompt: string): Promise<string> {
     const m = genAI.getGenerativeModel({ model: modelName });
     const result = await m.generateContent(prompt);
     return result.response.text();
+  });
+}
+
+// Multimodal: texto + imágenes (base64)
+export async function generateWithImages<T>(
+  prompt: string,
+  images: { base64: string; mimeType: string }[],
+): Promise<T> {
+  return callWithFallback(async (modelName) => {
+    const m = genAI.getGenerativeModel({ model: modelName });
+    const parts: Part[] = [
+      ...images.map((img): Part => ({ inlineData: { mimeType: img.mimeType as "image/jpeg" | "image/png" | "image/webp", data: img.base64 } })),
+      { text: prompt },
+    ];
+    const result = await m.generateContent({
+      contents: [{ role: "user", parts }],
+      generationConfig: { responseMimeType: "application/json" },
+    });
+    return JSON.parse(result.response.text()) as T;
   });
 }

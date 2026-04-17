@@ -45,7 +45,7 @@ export default function NewPostPage() {
   const needsRevisionCount = slides.filter((s) => s.status === "needs-revision").length;
 
   // ─── Export loading + error ───────────────────────────────────────────────
-  const [exportLoading, setExportLoading] = useState<"png" | "pdf" | null>(null);
+  const [exportLoading, setExportLoading] = useState<"png" | "pdf" | "pptx" | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   // ─── Design feedback state ────────────────────────────────────────────────
@@ -57,6 +57,11 @@ export default function NewPostPage() {
   const [copyHints, setCopyHints] = useState<Record<number, { suggestion: string; title: string; body: string }>>({});
   const [copyHintLoading, setCopyHintLoading] = useState<Record<number, boolean>>({});
   const [copyHintErrors, setCopyHintErrors] = useState<Record<number, string>>({});
+
+  // ─── Visual caption ────────────────────────────────────────────────────────
+  const [visualCaption, setVisualCaption] = useState<{ caption: string; hook: string } | null>(null);
+  const [visualCaptionLoading, setVisualCaptionLoading] = useState(false);
+  const [visualCaptionError, setVisualCaptionError] = useState<string | null>(null);
 
   // ─── Stage helpers ────────────────────────────────────────────────────────
   function updateStage(id: string, status: Stage["status"], error?: string) {
@@ -311,7 +316,7 @@ export default function NewPostPage() {
     );
   }
 
-  async function handleExport(type: "png" | "pdf") {
+  async function handleExport(type: "png" | "pdf" | "pptx") {
     setExportLoading(type);
     setExportError(null);
     try {
@@ -329,7 +334,7 @@ export default function NewPostPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = type === "png" ? "slides.zip" : "slides.pdf";
+      a.download = type === "png" ? "slides.zip" : type === "pdf" ? "slides.pdf" : "slides.pptx";
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -391,6 +396,34 @@ export default function NewPostPage() {
       setCopyHintErrors((prev) => ({ ...prev, [index]: `Error de red: ${String(e)}` }));
     } finally {
       setCopyHintLoading((prev) => ({ ...prev, [index]: false }));
+    }
+  }
+
+  // ─── Visual caption ────────────────────────────────────────────────────────
+  async function handleVisualCaption() {
+    setVisualCaptionLoading(true);
+    setVisualCaptionError(null);
+    setVisualCaption(null);
+    try {
+      const res = await fetch("/api/visual-caption", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          slides: slides.map((s) => ({ title: s.title, body: s.body, type: s.type, imageUrl: s.imageUrl })),
+          platform: form.platform,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setVisualCaptionError(`Error ${res.status}: ${err.error ?? "no se pudo generar el caption"}`);
+        return;
+      }
+      const data = await res.json();
+      setVisualCaption(data);
+    } catch (e) {
+      setVisualCaptionError(`Error de red: ${String(e)}`);
+    } finally {
+      setVisualCaptionLoading(false);
     }
   }
 
@@ -637,8 +670,15 @@ export default function NewPostPage() {
                     onClick={() => handleExport("pdf")}
                     disabled={!!exportLoading || loading}
                     title="Descarga todos los slides como PDF multipágina. Listo para subir a LinkedIn como documento."
-                    style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: exportLoading === "pdf" ? BRAND.colors.gray : BRAND.colors.navy, color: BRAND.colors.white, fontWeight: 600, cursor: exportLoading ? "not-allowed" : "pointer", fontSize: 13, opacity: exportLoading === "png" ? 0.5 : 1 }}>
+                    style={{ padding: "9px 16px", borderRadius: 8, border: "none", background: exportLoading === "pdf" ? BRAND.colors.gray : BRAND.colors.navy, color: BRAND.colors.white, fontWeight: 600, cursor: exportLoading ? "not-allowed" : "pointer", fontSize: 13, opacity: exportLoading && exportLoading !== "pdf" ? 0.5 : 1 }}>
                     {exportLoading === "pdf" ? "⏳ Exportando..." : "💼 PDF"}
+                  </button>
+                  <button
+                    onClick={() => handleExport("pptx")}
+                    disabled={!!exportLoading || loading}
+                    title="Descarga los slides como PowerPoint (.pptx). Podés abrirlo en PowerPoint o Google Slides y editar texto y colores."
+                    style={{ padding: "9px 16px", borderRadius: 8, border: `2px solid #7C3AED`, background: exportLoading === "pptx" ? BRAND.colors.lightGray : `#7C3AED18`, color: "#7C3AED", fontWeight: 600, cursor: exportLoading ? "not-allowed" : "pointer", fontSize: 13, opacity: exportLoading && exportLoading !== "pptx" ? 0.5 : 1 }}>
+                    {exportLoading === "pptx" ? "⏳ Exportando..." : "📊 PPTX"}
                   </button>
                 </div>
               </div>
@@ -652,7 +692,7 @@ export default function NewPostPage() {
                       Exportando {exportLoading.toUpperCase()}...
                     </div>
                     <div style={{ fontSize: 12, color: BRAND.colors.gray }}>
-                      Puppeteer está renderizando {slides.length} slide{slides.length > 1 ? "s" : ""}. Puede tomar hasta 30 segundos.
+                      {exportLoading === "pptx" ? "pptxgenjs está generando el archivo." : `Puppeteer está renderizando ${slides.length} slide${slides.length > 1 ? "s" : ""}. Puede tomar hasta 30 segundos.`}
                     </div>
                   </div>
                 </div>
@@ -859,9 +899,52 @@ export default function NewPostPage() {
               {/* Caption + hashtags */}
               {meta && (
                 <div style={{ marginTop: 28, background: BRAND.colors.white, borderRadius: 12, padding: 20, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Caption</div>
-                  <p style={{ fontSize: 14, color: BRAND.colors.dark, lineHeight: 1.6 }}>{meta.caption}</p>
-                  <div style={{ marginTop: 12, display: "flex", flexWrap: "wrap", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Caption</div>
+                    <button
+                      onClick={handleVisualCaption}
+                      disabled={visualCaptionLoading || loading}
+                      title="Gemini analiza las imágenes reales de los slides y genera un caption que hace referencia a lo que se ve visualmente — más específico que el caption basado solo en texto."
+                      style={{ padding: "6px 14px", borderRadius: 8, border: `1px solid ${BRAND.colors.primary}`, background: `${BRAND.colors.primary}10`, color: BRAND.colors.primaryDark, fontWeight: 600, fontSize: 12, cursor: visualCaptionLoading ? "not-allowed" : "pointer" }}>
+                      {visualCaptionLoading ? "⏳ Analizando imágenes..." : "🖼 Caption visual"}
+                    </button>
+                  </div>
+
+                  {/* Error flag */}
+                  {visualCaptionError && (
+                    <div style={{ marginBottom: 10, padding: "8px 12px", borderRadius: 8, background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: 12, color: "#DC2626" }}>❌ Caption visual: {visualCaptionError}</span>
+                      <button onClick={() => setVisualCaptionError(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "#DC2626", fontSize: 14 }}>×</button>
+                    </div>
+                  )}
+
+                  {/* Visual caption result */}
+                  {visualCaption ? (
+                    <div style={{ marginBottom: 14 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primary, textTransform: "uppercase", letterSpacing: 1 }}>Caption visual ✨</span>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button
+                            onClick={() => { setMeta((prev) => prev ? { ...prev, caption: visualCaption.caption } : prev); setVisualCaption(null); }}
+                            style={{ padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 700, border: "none", background: BRAND.colors.primary, color: BRAND.colors.white, cursor: "pointer" }}>
+                            ✓ Usar este
+                          </button>
+                          <button
+                            onClick={() => setVisualCaption(null)}
+                            style={{ padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 600, border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.gray, cursor: "pointer" }}>
+                            Descartar
+                          </button>
+                        </div>
+                      </div>
+                      <p style={{ fontSize: 14, color: BRAND.colors.dark, lineHeight: 1.6, background: `${BRAND.colors.primary}06`, padding: "10px 12px", borderRadius: 8, border: `1px solid ${BRAND.colors.primary}20` }}>
+                        {visualCaption.caption}
+                      </p>
+                    </div>
+                  ) : (
+                    <p style={{ fontSize: 14, color: BRAND.colors.dark, lineHeight: 1.6, marginBottom: 12 }}>{meta.caption}</p>
+                  )}
+
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     {meta.hashtags.map((h, i) => (
                       <span key={i} onClick={() => navigator.clipboard.writeText(h)} title="Clic para copiar este hashtag al portapapeles"
                         style={{ padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
