@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Player } from "@remotion/player";
 import { SlideComposition } from "@/remotion/SlideComposition";
 import { StageProgress } from "@/components/StageProgress";
@@ -60,10 +60,40 @@ export default function NewPostPage() {
   const [copyHintLoading, setCopyHintLoading] = useState<Record<number, boolean>>({});
   const [copyHintErrors, setCopyHintErrors] = useState<Record<number, string>>({});
 
+  // ─── Trending analysis ────────────────────────────────────────────────────
+  const [trending, setTrending] = useState<{
+    score: number; verdict: string;
+    suggestions: string[]; recommended_hook: string; recommended_angle: string;
+  } | null>(null);
+  const [trendingLoading, setTrendingLoading] = useState(false);
+  const [trendingError, setTrendingError] = useState<string | null>(null);
+
   // ─── Visual caption ────────────────────────────────────────────────────────
   const [visualCaption, setVisualCaption] = useState<{ caption: string; hook: string } | null>(null);
   const [visualCaptionLoading, setVisualCaptionLoading] = useState(false);
   const [visualCaptionError, setVisualCaptionError] = useState<string | null>(null);
+
+  // ─── Session persistence — restaura al montar ─────────────────────────────
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("te_session");
+      if (!saved) return;
+      const { form: f, slides: s, meta: m, slidePrompts: sp, activeSlide: as } = JSON.parse(saved);
+      if (f) setForm(f);
+      if (s?.length) { setSlides(s); setShowStages(false); }
+      if (m) setMeta(m);
+      if (sp) setSlidePrompts(sp);
+      if (typeof as === "number") setActiveSlide(as);
+    } catch { /* sessionStorage no disponible o datos corruptos */ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Guarda en sessionStorage cada vez que cambia algo importante
+  useEffect(() => {
+    try {
+      sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide }));
+    } catch { /* quota exceeded o modo privado */ }
+  }, [form, slides, meta, slidePrompts, activeSlide]);
 
   // ─── Stage helpers ────────────────────────────────────────────────────────
   function updateStage(id: string, status: Stage["status"], error?: string) {
@@ -401,6 +431,32 @@ export default function NewPostPage() {
     }
   }
 
+  // ─── Trending analysis ────────────────────────────────────────────────────
+  async function handleTrendingAnalysis() {
+    if (form.text.trim().length < 10) return;
+    setTrendingLoading(true);
+    setTrendingError(null);
+    setTrending(null);
+    try {
+      const res = await fetch("/api/trending-analysis", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: form.text, platform: form.platform, objective: form.objective, tone: form.tone }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setTrendingError(`Error ${res.status}: ${err.error ?? "no se pudo analizar"}`);
+        return;
+      }
+      const data = await res.json();
+      setTrending(data);
+    } catch (e) {
+      setTrendingError(`Error de red: ${String(e)}`);
+    } finally {
+      setTrendingLoading(false);
+    }
+  }
+
   // ─── Visual caption ────────────────────────────────────────────────────────
   async function handleVisualCaption() {
     setVisualCaptionLoading(true);
@@ -450,7 +506,29 @@ export default function NewPostPage() {
         <span style={{ fontSize: 20, fontWeight: 700, color: BRAND.colors.navy }}>All Aideas</span>
         <span style={{ color: BRAND.colors.gray, margin: "0 8px" }}>·</span>
         <span style={{ fontSize: 16, color: BRAND.colors.dark }}>Nueva publicación</span>
-        <a href="/" style={{ marginLeft: "auto", fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 }}>
+          {slides.length > 0 && (
+            <button
+              onClick={() => {
+                if (!confirm("¿Borrar todo y empezar de nuevo?")) return;
+                sessionStorage.removeItem("te_session");
+                setForm(defaultForm);
+                setSlides([]);
+                setMeta(null);
+                setSlidePrompts({});
+                setActiveSlide(0);
+                setShowStages(false);
+                setTrending(null);
+                setDesignFeedback(null);
+                setVisualCaption(null);
+              }}
+              title="Borra todos los slides y el formulario para empezar desde cero"
+              style={{ fontSize: 12, color: BRAND.colors.gray, background: "none", border: `1px solid ${BRAND.colors.lightGray}`, borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}>
+              🗑 Limpiar
+            </button>
+          )}
+          <a href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
+        </div>
       </header>
 
       <div className="max-w-6xl mx-auto p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -495,6 +573,90 @@ export default function NewPostPage() {
               {form.text.length} caracteres{form.text.length < 10 ? " — mínimo 10" : ""}
             </div>
           </Field>
+
+          {/* Trending analysis trigger */}
+          {form.text.length >= 10 && (
+            <div style={{ marginBottom: 24 }}>
+              <button
+                onClick={handleTrendingAnalysis}
+                disabled={trendingLoading || loading}
+                title="Gemini analiza tu texto y sugiere ajustes de ángulo, hook y formato para maximizar el engagement en la plataforma elegida."
+                style={{
+                  width: "100%", padding: "10px 16px", borderRadius: 10,
+                  border: `2px dashed ${BRAND.colors.primary}`,
+                  background: trendingLoading ? BRAND.colors.lightGray : `${BRAND.colors.primary}08`,
+                  color: trendingLoading ? BRAND.colors.gray : BRAND.colors.primaryDark,
+                  fontWeight: 600, fontSize: 13, cursor: trendingLoading ? "not-allowed" : "pointer",
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                }}>
+                {trendingLoading ? "⏳ Analizando tendencias..." : "📈 Analizar tendencias antes de generar"}
+              </button>
+
+              {/* Error flag */}
+              {trendingError && (
+                <div style={{ marginTop: 8, padding: "8px 12px", borderRadius: 8, background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontSize: 12, color: "#DC2626" }}>❌ {trendingError}</span>
+                  <button onClick={() => setTrendingError(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "#DC2626", fontSize: 14 }}>×</button>
+                </div>
+              )}
+
+              {/* Results panel */}
+              {trending && (
+                <div style={{ marginTop: 10, padding: "14px 16px", borderRadius: 12, background: BRAND.colors.white, border: `1px solid ${BRAND.colors.primary}30`, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                  {/* Score + verdict */}
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+                    <div style={{
+                      width: 52, height: 52, borderRadius: "50%", flexShrink: 0,
+                      background: trending.score >= 70 ? "#22C55E" : trending.score >= 45 ? BRAND.colors.primary : "#EF4444",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      fontSize: 16, fontWeight: 900, color: BRAND.colors.white,
+                    }}>
+                      {trending.score}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Potencial de engagement</div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.dark }}>{trending.verdict}</div>
+                    </div>
+                    <button onClick={() => setTrending(null)} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", fontSize: 16, color: BRAND.colors.gray }}>×</button>
+                  </div>
+
+                  {/* Suggestions */}
+                  <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 6 }}>Sugerencias</div>
+                  <ul style={{ margin: 0, paddingLeft: 16, marginBottom: 10 }}>
+                    {trending.suggestions.map((s, i) => (
+                      <li key={i} style={{ fontSize: 12, color: BRAND.colors.dark, marginBottom: 4, lineHeight: 1.5 }}>{s}</li>
+                    ))}
+                  </ul>
+
+                  {/* Hook recomendado */}
+                  {trending.recommended_hook && (
+                    <div style={{ marginBottom: 8 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Hook recomendado</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <div style={{ flex: 1, fontSize: 13, fontWeight: 600, color: BRAND.colors.primaryDark, background: `${BRAND.colors.primary}10`, padding: "6px 10px", borderRadius: 8 }}>
+                          "{trending.recommended_hook}"
+                        </div>
+                        <button
+                          onClick={() => setForm((prev) => ({ ...prev, extraPrompt: `Hook de apertura: "${trending!.recommended_hook}". ${prev.extraPrompt ?? ""}`.trim() }))}
+                          title="Agrega el hook sugerido a las instrucciones adicionales"
+                          style={{ padding: "6px 10px", borderRadius: 8, fontSize: 11, fontWeight: 700, border: "none", background: BRAND.colors.primary, color: BRAND.colors.white, cursor: "pointer", whiteSpace: "nowrap" }}>
+                          + Usar hook
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Ángulo alternativo */}
+                  {trending.recommended_angle && (
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Ángulo alternativo</div>
+                      <p style={{ fontSize: 12, color: BRAND.colors.dark, lineHeight: 1.5, margin: 0 }}>{trending.recommended_angle}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Extra prompt */}
           <Field label="Instrucciones adicionales (opcional)">
