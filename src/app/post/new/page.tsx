@@ -7,7 +7,7 @@ import { StageProgress } from "@/components/StageProgress";
 import { BRAND } from "@/lib/brand";
 import type {
   PostForm, GeneratedPost, SlideWithStatus,
-  Stage, ApiError, ImageSource, BrandKit,
+  Stage, ApiError, ImageSource, BrandKit, SavedBrandKit,
 } from "@/lib/types";
 import { GENERATION_STAGES } from "@/lib/types";
 import { THEME_LIST, DEFAULT_THEME } from "@/lib/themes";
@@ -76,6 +76,9 @@ export default function NewPostPage() {
   // ─── Brand Kit ────────────────────────────────────────────────────────────
   const [brandKitEnabled, setBrandKitEnabled] = useState(false);
   const [brandKit, setBrandKit] = useState<BrandKit>({ name: "", primary: "#FF931E", secondary: "#2E3192" });
+  const [savedKits, setSavedKits] = useState<SavedBrandKit[]>([]);
+  const [kitsLoading, setKitsLoading] = useState(false);
+  const [kitSaving, setKitSaving] = useState(false);
 
   // ─── Inline edit ──────────────────────────────────────────────────────────
   const [inlineEdit, setInlineEdit] = useState(false);
@@ -86,6 +89,16 @@ export default function NewPostPage() {
   const [editableHashtags, setEditableHashtags] = useState<string[]>([]);
   const [newHashtag, setNewHashtag] = useState("");
   const [hashtagRegenLoading, setHashtagRegenLoading] = useState(false);
+
+  // ─── Cargar brand kits guardados ─────────────────────────────────────────
+  useEffect(() => {
+    setKitsLoading(true);
+    fetch("/api/brandkits")
+      .then((r) => r.json())
+      .then((data: SavedBrandKit[]) => setSavedKits(data))
+      .catch(() => {})
+      .finally(() => setKitsLoading(false));
+  }, []);
 
   // ─── Session persistence — restaura al montar ─────────────────────────────
   useEffect(() => {
@@ -563,6 +576,29 @@ export default function NewPostPage() {
     setCopyHints((prev) => { const next = { ...prev }; delete next[index]; return next; });
   }
 
+  // ─── Brand kit — guardar / eliminar ─────────────────────────────────────
+  async function handleSaveKit() {
+    if (!brandKit.name || kitSaving) return;
+    setKitSaving(true);
+    try {
+      const res = await fetch("/api/brandkits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(brandKit),
+      });
+      if (res.ok) {
+        const created: SavedBrandKit = await res.json();
+        setSavedKits((prev) => [...prev, created]);
+      }
+    } catch { /* silencioso */ }
+    setKitSaving(false);
+  }
+
+  async function handleDeleteKit(id: string) {
+    await fetch(`/api/brandkits?id=${id}`, { method: "DELETE" });
+    setSavedKits((prev) => prev.filter((k) => k.id !== id));
+  }
+
   const canGenerate = !loading && form.text.length >= 10;
 
   // ─── Render ───────────────────────────────────────────────────────────────
@@ -894,6 +930,37 @@ export default function NewPostPage() {
 
               {brandKitEnabled && (
                 <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+
+                  {/* Selector de kits guardados */}
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, display: "block", marginBottom: 4 }}>
+                      Cargar kit guardado
+                    </label>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <select
+                        onChange={(e) => {
+                          const kit = savedKits.find((k) => k.id === e.target.value);
+                          if (kit) setBrandKit({ name: kit.name, primary: kit.primary, secondary: kit.secondary, logoUrl: kit.logoUrl });
+                        }}
+                        defaultValue=""
+                        style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 13, background: BRAND.colors.white, outline: "none" }}
+                      >
+                        <option value="" disabled>{kitsLoading ? "Cargando…" : "Elegir kit guardado…"}</option>
+                        {savedKits.map((k) => (
+                          <option key={k.id} value={k.id}>{k.name}{k.builtin ? " ⭐" : ""}</option>
+                        ))}
+                      </select>
+                      {savedKits.filter((k) => !k.builtin && k.name === brandKit.name).map((k) => (
+                        <button
+                          key={k.id}
+                          onClick={() => handleDeleteKit(k.id)}
+                          title="Eliminar este kit"
+                          style={{ padding: "8px 10px", borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, cursor: "pointer", fontSize: 13, color: "#ef4444" }}
+                        >🗑</button>
+                      ))}
+                    </div>
+                  </div>
+
                   {/* Nombre */}
                   <div>
                     <label style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, display: "block", marginBottom: 4 }}>Nombre de marca</label>
@@ -953,7 +1020,7 @@ export default function NewPostPage() {
                     </div>
                   </div>
 
-                  {/* Preview mini */}
+                  {/* Preview mini + Guardar */}
                   <div style={{ padding: "10px 14px", borderRadius: 10, border: `1px solid ${BRAND.colors.lightGray}`, display: "flex", alignItems: "center", gap: 12 }}>
                     <div style={{ display: "flex", gap: 6 }}>
                       <div style={{ width: 24, height: 24, borderRadius: 6, background: brandKit.primary }} />
@@ -964,6 +1031,16 @@ export default function NewPostPage() {
                       <div style={{ fontSize: 10, color: BRAND.colors.gray }}>Preview de colores</div>
                     </div>
                     <div style={{ width: 48, height: 12, borderRadius: 3, background: `linear-gradient(90deg, ${brandKit.secondary}, ${brandKit.primary})` }} />
+                    <button
+                      onClick={handleSaveKit}
+                      disabled={!brandKit.name || kitSaving}
+                      title="Guardar este kit para usarlo en el futuro"
+                      style={{
+                        padding: "6px 10px", borderRadius: 8, border: "none", cursor: brandKit.name ? "pointer" : "default",
+                        background: brandKit.name ? BRAND.colors.primary : BRAND.colors.lightGray,
+                        color: BRAND.colors.white, fontSize: 12, fontWeight: 600,
+                      }}
+                    >{kitSaving ? "…" : "💾 Guardar"}</button>
                   </div>
                 </div>
               )}

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "allaideas",
+    "name": "All Aideas",
+    "primary": "#FF931E",
+    "secondary": "#2E3192",
+    "logoUrl": "/brand/logo.png",
+    "builtin": true
+  }
+]

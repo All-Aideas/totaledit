@@ -38,6 +38,12 @@ export interface BrandKit {
   logoUrl?: string;     // URL del logo (opcional)
 }
 
+export interface SavedBrandKit extends BrandKit {
+  id: string;
+  builtin?: boolean;    // true = no se puede eliminar
+  createdAt?: string;   // ISO string
+}
+
 export interface PostForm {
   platform: Platform;
   text: string;
