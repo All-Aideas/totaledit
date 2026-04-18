@@ -7,7 +7,7 @@ import { StageProgress } from "@/components/StageProgress";
 import { BRAND } from "@/lib/brand";
 import type {
   PostForm, GeneratedPost, SlideWithStatus,
-  Stage, ApiError, ImageSource,
+  Stage, ApiError, ImageSource, BrandKit,
 } from "@/lib/types";
 import { GENERATION_STAGES } from "@/lib/types";
 import { THEME_LIST, DEFAULT_THEME } from "@/lib/themes";
@@ -72,6 +72,10 @@ export default function NewPostPage() {
   const [visualCaption, setVisualCaption] = useState<{ caption: string; hook: string } | null>(null);
   const [visualCaptionLoading, setVisualCaptionLoading] = useState(false);
   const [visualCaptionError, setVisualCaptionError] = useState<string | null>(null);
+
+  // ─── Brand Kit ────────────────────────────────────────────────────────────
+  const [brandKitEnabled, setBrandKitEnabled] = useState(false);
+  const [brandKit, setBrandKit] = useState<BrandKit>({ name: "", primary: "#FF931E", secondary: "#2E3192" });
 
   // ─── Session persistence — restaura al montar ─────────────────────────────
   useEffect(() => {
@@ -211,6 +215,22 @@ export default function NewPostPage() {
     updateStage("render", "done");
     setLoading(false);
     fetchAllImages(newSlides);
+
+    // Guardar en historial (fire-and-forget)
+    fetch("/api/history", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        platform: form.platform,
+        objective: form.objective,
+        tone: form.tone,
+        themeId: form.themeId,
+        textSnippet: form.text.slice(0, 120) + (form.text.length > 120 ? "…" : ""),
+        slidesCount: newSlides.length,
+        caption: data.caption,
+        hashtags: data.hashtags,
+      }),
+    }).catch(() => { /* historial no crítico */ });
   }
 
   // ─── Regenerate only marked slides ────────────────────────────────────────
@@ -355,7 +375,7 @@ export default function NewPostPage() {
       const res = await fetch(`/api/export/${type}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slides, themeId: form.themeId }),
+        body: JSON.stringify({ slides, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({ error: `Error ${res.status}` }));
@@ -527,6 +547,7 @@ export default function NewPostPage() {
               🗑 Limpiar
             </button>
           )}
+          <a href="/history" title="Ver el historial de todas las generaciones anteriores" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>📋 Historial</a>
           <a href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
         </div>
       </header>
@@ -800,6 +821,106 @@ export default function NewPostPage() {
             </div>
           </Field>
 
+          {/* Brand Kit */}
+          <Field label="Brand Kit (opcional)">
+            <div style={{ marginTop: 8 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", userSelect: "none" }}>
+                <div
+                  onClick={() => setBrandKitEnabled((v) => !v)}
+                  style={{
+                    width: 40, height: 22, borderRadius: 11, position: "relative", transition: "background 0.2s",
+                    background: brandKitEnabled ? BRAND.colors.primary : BRAND.colors.lightGray,
+                    flexShrink: 0,
+                  }}>
+                  <div style={{
+                    position: "absolute", top: 3, left: brandKitEnabled ? 21 : 3,
+                    width: 16, height: 16, borderRadius: "50%", background: BRAND.colors.white,
+                    transition: "left 0.2s", boxShadow: "0 1px 4px rgba(0,0,0,0.2)",
+                  }} />
+                </div>
+                <span style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.dark }}>
+                  {brandKitEnabled ? "Brand Kit activado" : "Usar colores de marca propios"}
+                </span>
+              </label>
+
+              {brandKitEnabled && (
+                <div style={{ marginTop: 14, display: "flex", flexDirection: "column", gap: 10 }}>
+                  {/* Nombre */}
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, display: "block", marginBottom: 4 }}>Nombre de marca</label>
+                    <input
+                      value={brandKit.name}
+                      onChange={(e) => setBrandKit((b) => ({ ...b, name: e.target.value }))}
+                      placeholder="Ej: Mi Empresa"
+                      style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 13, outline: "none" }}
+                      onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
+                      onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)}
+                    />
+                  </div>
+
+                  {/* Colores */}
+                  <div style={{ display: "flex", gap: 12 }}>
+                    <div style={{ flex: 1 }}>
+                      <label style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, display: "block", marginBottom: 4 }}>Color primario</label>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <input type="color" value={brandKit.primary} onChange={(e) => setBrandKit((b) => ({ ...b, primary: e.target.value }))}
+                          style={{ width: 36, height: 36, padding: 2, borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, cursor: "pointer" }} />
+                        <input value={brandKit.primary} onChange={(e) => setBrandKit((b) => ({ ...b, primary: e.target.value }))}
+                          placeholder="#FF931E" maxLength={7}
+                          style={{ flex: 1, padding: "6px 10px", borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 13, outline: "none" }}
+                          onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
+                          onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)} />
+                      </div>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <label style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, display: "block", marginBottom: 4 }}>Color secundario</label>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                        <input type="color" value={brandKit.secondary} onChange={(e) => setBrandKit((b) => ({ ...b, secondary: e.target.value }))}
+                          style={{ width: 36, height: 36, padding: 2, borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, cursor: "pointer" }} />
+                        <input value={brandKit.secondary} onChange={(e) => setBrandKit((b) => ({ ...b, secondary: e.target.value }))}
+                          placeholder="#2E3192" maxLength={7}
+                          style={{ flex: 1, padding: "6px 10px", borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 13, outline: "none" }}
+                          onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
+                          onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)} />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Logo URL */}
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, display: "block", marginBottom: 4 }}>
+                      URL del logo (opcional)
+                    </label>
+                    <input
+                      value={brandKit.logoUrl ?? ""}
+                      onChange={(e) => setBrandKit((b) => ({ ...b, logoUrl: e.target.value || undefined }))}
+                      placeholder="https://mi-empresa.com/logo.png"
+                      style={{ width: "100%", padding: "8px 12px", borderRadius: 8, border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 13, outline: "none" }}
+                      onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
+                      onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)}
+                    />
+                    <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 3 }}>
+                      El logo reemplaza el watermark &quot;ALL AIDEAS&quot; en los slides
+                    </div>
+                  </div>
+
+                  {/* Preview mini */}
+                  <div style={{ padding: "10px 14px", borderRadius: 10, border: `1px solid ${BRAND.colors.lightGray}`, display: "flex", alignItems: "center", gap: 12 }}>
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <div style={{ width: 24, height: 24, borderRadius: 6, background: brandKit.primary }} />
+                      <div style={{ width: 24, height: 24, borderRadius: 6, background: brandKit.secondary }} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: brandKit.secondary }}>{brandKit.name || "Mi Marca"}</div>
+                      <div style={{ fontSize: 10, color: BRAND.colors.gray }}>Preview de colores</div>
+                    </div>
+                    <div style={{ width: 48, height: 12, borderRadius: 3, background: `linear-gradient(90deg, ${brandKit.secondary}, ${brandKit.primary})` }} />
+                  </div>
+                </div>
+              )}
+            </div>
+          </Field>
+
           {/* Generate */}
           <button
             onClick={() => handleGenerate(false)}
@@ -950,7 +1071,7 @@ export default function NewPostPage() {
                 )}
                 <Player
                   component={SlideComposition}
-                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId }}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined }}
                   durationInFrames={1}
                   fps={30}
                   compositionWidth={1080}

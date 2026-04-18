@@ -29,6 +29,14 @@ export default function NewVideoPage() {
   const [stage, setStage] = useState<VideoStage>("idle");
   const [error, setError] = useState<string | undefined>();
   const [colabUrl, setColabUrl] = useState("");
+
+  // Thumbnail IA
+  const [thumbnail, setThumbnail] = useState<{
+    headline: string; subheadline: string; imagePrompt: string;
+    colorScheme: string; keyMoment: string; style: string; imageUrl: string | null;
+  } | null>(null);
+  const [thumbnailLoading, setThumbnailLoading] = useState(false);
+  const [thumbnailError, setThumbnailError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const FPS = 30;
@@ -95,6 +103,36 @@ export default function NewVideoPage() {
   };
 
   const isReady = stage === "ready" && project.transcription && project.analysis && project.videoUrl;
+
+  async function handleGenerateThumbnail() {
+    if (!project.transcription?.text) return;
+    setThumbnailLoading(true);
+    setThumbnailError(null);
+    setThumbnail(null);
+    try {
+      const res = await fetch("/api/video/thumbnail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transcriptionText: project.transcription.text,
+          title: project.analysis?.title,
+          objective: project.form?.objective,
+          platform: "instagram",
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setThumbnailError(`Error ${res.status}: ${err.error ?? "no se pudo generar"}`);
+        return;
+      }
+      const data = await res.json();
+      setThumbnail(data);
+    } catch (e) {
+      setThumbnailError(`Error de red: ${String(e)}`);
+    } finally {
+      setThumbnailLoading(false);
+    }
+  }
 
   return (
     <div className="min-h-screen" style={{ background: BRAND.colors.lightGray, fontFamily: `${BRAND.fonts.body}, sans-serif` }}>
@@ -326,6 +364,95 @@ export default function NewVideoPage() {
                     </span>
                   ))}
                 </div>
+              </div>
+
+              {/* Thumbnail IA */}
+              <div style={{ marginTop: 12, background: BRAND.colors.white, borderRadius: 12, padding: 20, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Thumbnail con IA</div>
+                  <button
+                    onClick={handleGenerateThumbnail}
+                    disabled={thumbnailLoading}
+                    title="Gemini analiza el video y genera las especificaciones + imagen de fondo para el thumbnail ideal"
+                    style={{
+                      padding: "7px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: "none",
+                      background: thumbnailLoading ? BRAND.colors.lightGray : `linear-gradient(135deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
+                      color: thumbnailLoading ? BRAND.colors.gray : BRAND.colors.white,
+                      cursor: thumbnailLoading ? "not-allowed" : "pointer",
+                    }}>
+                    {thumbnailLoading ? "⏳ Generando..." : "🖼 Generar thumbnail"}
+                  </button>
+                </div>
+
+                {thumbnailError && (
+                  <div style={{ padding: "8px 12px", borderRadius: 8, background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <span style={{ fontSize: 12, color: "#DC2626" }}>❌ {thumbnailError}</span>
+                    <button onClick={() => setThumbnailError(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "#DC2626", fontSize: 14 }}>×</button>
+                  </div>
+                )}
+
+                {thumbnail ? (
+                  <div>
+                    {/* Preview imagen */}
+                    {thumbnail.imageUrl && (
+                      <div style={{ position: "relative", borderRadius: 10, overflow: "hidden", marginBottom: 12 }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={thumbnail.imageUrl} alt="Thumbnail generado" style={{ width: "100%", display: "block", borderRadius: 10 }} />
+                        {/* Overlay con texto */}
+                        <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", justifyContent: "flex-end", padding: "16px", background: "linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 60%)" }}>
+                          <div style={{ fontSize: 22, fontWeight: 900, color: "#fff", lineHeight: 1.1, textShadow: "0 2px 8px rgba(0,0,0,0.8)" }}>
+                            {thumbnail.headline}
+                          </div>
+                          {thumbnail.subheadline && (
+                            <div style={{ fontSize: 13, fontWeight: 600, color: "rgba(255,255,255,0.85)", marginTop: 4, textShadow: "0 1px 4px rgba(0,0,0,0.7)" }}>
+                              {thumbnail.subheadline}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Datos del thumbnail */}
+                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                      {[
+                        { label: "Headline", value: thumbnail.headline },
+                        { label: "Subheadline", value: thumbnail.subheadline },
+                        { label: "Momento clave", value: thumbnail.keyMoment },
+                        { label: "Paleta", value: thumbnail.colorScheme },
+                        { label: "Estilo", value: thumbnail.style },
+                      ].filter((r) => r.value).map(({ label, value }) => (
+                        <div key={label} style={{ display: "flex", gap: 8 }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, minWidth: 90, paddingTop: 2 }}>{label.toUpperCase()}</span>
+                          <span style={{ fontSize: 12, color: BRAND.colors.dark, lineHeight: 1.5 }}>{value}</span>
+                        </div>
+                      ))}
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, minWidth: 90, paddingTop: 2 }}>PROMPT IA</span>
+                        <span style={{ fontSize: 12, color: BRAND.colors.gray, lineHeight: 1.5, fontStyle: "italic" }}>{thumbnail.imagePrompt}</span>
+                      </div>
+                    </div>
+
+                    {/* Descarga de imagen */}
+                    {thumbnail.imageUrl && (
+                      <a
+                        href={thumbnail.imageUrl}
+                        download="thumbnail.png"
+                        style={{ display: "inline-block", marginTop: 12, padding: "8px 16px", borderRadius: 8, fontSize: 12, fontWeight: 700, background: BRAND.colors.navy, color: BRAND.colors.white, textDecoration: "none" }}>
+                        ⬇ Descargar thumbnail
+                      </a>
+                    )}
+
+                    <button
+                      onClick={() => setThumbnail(null)}
+                      style={{ marginTop: 8, marginLeft: 8, padding: "8px 16px", borderRadius: 8, fontSize: 12, border: `1px solid ${BRAND.colors.lightGray}`, background: "none", color: BRAND.colors.gray, cursor: "pointer" }}>
+                      × Cerrar
+                    </button>
+                  </div>
+                ) : !thumbnailLoading && (
+                  <p style={{ fontSize: 12, color: BRAND.colors.gray, margin: 0 }}>
+                    Generá el thumbnail ideal con IA a partir de la transcripción del video.
+                  </p>
+                )}
               </div>
             </>
           ) : (

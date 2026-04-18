@@ -31,6 +31,13 @@ export interface SlideCount {
   max: number;
 }
 
+export interface BrandKit {
+  name: string;         // Nombre de la marca
+  primary: string;      // Color primario hex (#RRGGBB)
+  secondary: string;    // Color secundario hex (#RRGGBB)
+  logoUrl?: string;     // URL del logo (opcional)
+}
+
 export interface PostForm {
   platform: Platform;
   text: string;
@@ -41,6 +48,7 @@ export interface PostForm {
   manualHashtags?: string;
   slideCount: SlideCount;
   themeId: import("./themes").ThemeId;
+  brandKit?: BrandKit;
 }
 
 export interface GeneratedPost {

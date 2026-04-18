@@ -1,33 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import PptxGenJS from "pptxgenjs";
-import type { SlideWithStatus } from "@/lib/types";
+import type { SlideWithStatus, BrandKit } from "@/lib/types";
+import { THEMES, DEFAULT_THEME } from "@/lib/themes";
+import type { ThemeId } from "@/lib/themes";
 
-// Brand colors
-const ORANGE = "FF931E";
-const NAVY   = "2E3192";
-const WHITE  = "FFFFFF";
+const WHITE = "FFFFFF";
 
-// Slide type → overlay color + opacity
-const OVERLAY: Record<string, { color: string; alpha: number }> = {
-  hook:    { color: ORANGE, alpha: 72 },
-  content: { color: NAVY,   alpha: 68 },
-  stat:    { color: NAVY,   alpha: 80 },
-  quote:   { color: "000000", alpha: 62 },
-  cta:     { color: NAVY,   alpha: 85 },
-};
+function hexStrip(hex: string) { return hex.replace("#", ""); }
+
+// Slide type → overlay alpha
+const OVERLAY_ALPHA: Record<string, number> = { hook: 72, content: 75, stat: 80, quote: 68, cta: 85 };
 
 export async function POST(req: NextRequest) {
-  const { slides }: { slides: SlideWithStatus[] } = await req.json();
+  const { slides, themeId, brandKit }: { slides: SlideWithStatus[]; themeId?: ThemeId; brandKit?: BrandKit } = await req.json();
   if (!slides?.length) return NextResponse.json({ error: "No hay slides" }, { status: 400 });
 
   try {
+    const theme = THEMES[themeId ?? DEFAULT_THEME];
+    const accentHex = brandKit ? hexStrip(brandKit.primary) : theme.accent;
+    const secondaryHex = brandKit ? hexStrip(brandKit.secondary) : theme.accentDark;
+    const watermark = brandKit?.name ?? "ALL AIDEAS";
+
     const pptx = new PptxGenJS();
     pptx.defineLayout({ name: "SQUARE", width: 10, height: 10 });
     pptx.layout = "SQUARE";
 
     for (const slide of slides) {
       const pSlide = pptx.addSlide();
-      const ov = OVERLAY[slide.type] ?? OVERLAY.content;
+      const alpha = OVERLAY_ALPHA[slide.type] ?? 72;
+      const overlayColor = brandKit ? secondaryHex : hexStrip(
+        slide.type === "hook" ? `#${theme.accentDark}` : `#${theme.accentDark}`
+      );
 
       // Background image
       if (slide.imageUrl) {
@@ -41,21 +44,21 @@ export async function POST(req: NextRequest) {
           }
         } catch { /* skip image */ }
       } else {
-        pSlide.background = { color: NAVY };
+        pSlide.background = { color: secondaryHex };
       }
 
       // Color overlay rectangle
       pSlide.addShape(pptx.ShapeType.rect, {
         x: 0, y: 0, w: "100%", h: "100%",
-        fill: { color: ov.color, transparency: 100 - ov.alpha },
-        line: { color: ov.color, transparency: 100 },
+        fill: { color: overlayColor, transparency: 100 - alpha },
+        line: { color: overlayColor, transparency: 100 },
       });
 
-      // Orange accent bar top
+      // Accent bar top
       pSlide.addShape(pptx.ShapeType.rect, {
         x: 0, y: 0, w: "100%", h: 0.12,
-        fill: { color: ORANGE },
-        line: { color: ORANGE, transparency: 100 },
+        fill: { color: accentHex },
+        line: { color: accentHex, transparency: 100 },
       });
 
       // Slide number
@@ -76,7 +79,7 @@ export async function POST(req: NextRequest) {
       if (slide.type === "stat" && slide.highlight) {
         pSlide.addText(slide.highlight, {
           x: 0.5, y: 2.0, w: 9, h: 1.8,
-          fontSize: 52, bold: true, color: ORANGE, align: "center",
+          fontSize: 52, bold: true, color: accentHex, align: "center",
         });
       }
 
@@ -99,16 +102,16 @@ export async function POST(req: NextRequest) {
       }
 
       // Watermark
-      pSlide.addText("ALL AIDEAS", {
+      pSlide.addText(watermark, {
         x: 0, y: 9.5, w: "100%", h: 0.4,
         fontSize: 10, color: `${WHITE}60`, align: "center", bold: true, charSpacing: 4,
       });
 
-      // Orange accent bar bottom
+      // Accent bar bottom
       pSlide.addShape(pptx.ShapeType.rect, {
         x: 0, y: 9.88, w: "100%", h: 0.12,
-        fill: { color: ORANGE },
-        line: { color: ORANGE, transparency: 100 },
+        fill: { color: accentHex },
+        line: { color: accentHex, transparency: 100 },
       });
     }
 

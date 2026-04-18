@@ -4,10 +4,10 @@ export const maxDuration = 120; // segundos — Puppeteer puede tardar con mucho
 import puppeteer from "puppeteer";
 import JSZip from "jszip";
 import { buildSlideHTML } from "@/lib/slide-html";
-import type { SlideWithStatus, ThemeId } from "@/lib/types";
+import type { SlideWithStatus, ThemeId, BrandKit } from "@/lib/types";
 
 export async function POST(req: NextRequest) {
-  const { slides, themeId }: { slides: SlideWithStatus[]; themeId?: ThemeId } = await req.json();
+  const { slides, themeId, brandKit }: { slides: SlideWithStatus[]; themeId?: ThemeId; brandKit?: BrandKit } = await req.json();
   if (!slides?.length) return NextResponse.json({ error: "No hay slides" }, { status: 400 });
 
   let browser;
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     for (let i = 0; i < slides.length; i++) {
       const page = await browser.newPage();
       await page.setViewport({ width: 1080, height: 1080, deviceScaleFactor: 1 });
-      const html = buildSlideHTML(slides[i], i, slides.length, themeId);
+      const html = buildSlideHTML(slides[i], i, slides.length, themeId, brandKit);
       await page.setContent(html, { waitUntil: "networkidle0" });
       const png = await page.screenshot({ type: "png" });
       zip.file(`slide-${String(i + 1).padStart(2, "0")}.png`, png);
