@@ -46,8 +46,10 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - Cards con hover para Feature 1, Feature 2 e Historial
 - Última publicación generada con caption preview
 
-### En progreso
-- Export de video MP4 (renderMedia)
+### Completado recientemente
+- **Export MP4 real** con `@remotion/bundler` + `renderMedia` — render server-side h264, download directo
+- **Thumbnails 128×128 con título visible** — strip de miniaturas con badges de número/status y hover lift
+- **Hero en home** con gradient navy→orange y pill "Content Studio con IA"
 
 ---
 

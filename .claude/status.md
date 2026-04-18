@@ -4,7 +4,31 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
-## Sesión actual — 2026-04-17 (continuación)
+## Sesión actual — 2026-04-18
+
+### Completado esta sesión
+
+**Export MP4 real (Feature 2 completa):**
+- ✅ `@remotion/bundler` instalado (4.0.448)
+- ✅ `src/remotion/Root.tsx` + `index.ts` — entry con composition "Video" + calculateMetadata (9:16 / 16:9 automático)
+- ✅ `POST /api/video/export` — recibe FormData (file + payload JSON), bundle, selectComposition, renderMedia h264, devuelve MP4 stream con Content-Disposition
+- ✅ Cleanup de tmp dir best-effort + error handling con detail
+- ✅ UI: botón "🎬 Exportar MP4" con loading 1–5 min, banner azul de progreso, banner rojo de error
+
+**Thumbnail strip mejorado:**
+- ✅ Miniaturas 128×128 (antes 64×64) con título visible (3 líneas con line-clamp)
+- ✅ Badge número arriba izquierda + badge de status (✓ aprobado / ✏ marcado)
+- ✅ Gradient overlay para legibilidad del texto sobre imagen
+- ✅ Hover lift (-2px translate) en inactivas, active con shadow naranja
+
+**Home UI refresh:**
+- ✅ Hero con gradient navy → #1a1e5e → primaryDark + decoraciones blur
+- ✅ Pill "✨ Content Studio con IA" + título 32px bold + subtítulo explicativo
+- ✅ Ancho aumentado a 5xl para mejor balance
+
+---
+
+## Sesión anterior — 2026-04-17 (continuación)
 
 ### Completado esta sesión
 
@@ -51,10 +75,10 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 | Tarea | Prioridad | Descripción |
 |---|---|---|
-| Export MP4 (renderMedia) | 🔴 Alta | Completar Feature 2 — renderizar video con Remotion y exportar como MP4 real |
-| UI refresh | 🟡 Media | Prototipado de nueva UI con Claude Design — más limpio y moderno |
+| ~~Export MP4 (renderMedia)~~ | ✅ Listo | Render server-side con @remotion/bundler + renderMedia h264 |
+| ~~UI refresh~~ | ✅ Listo | Hero con gradient + pill + título 32px en home |
 | ~~Multi-cliente~~ | ✅ Listo | Guardar múltiples brand kits (uno por cliente) y elegir al generar |
-| Preview editable en thumbnail strip | 🟢 Baja | Miniaturas más grandes con título visible |
+| ~~Preview editable en thumbnail strip~~ | ✅ Listo | Miniaturas 128×128 con título + badges de status |
 
 ---
 

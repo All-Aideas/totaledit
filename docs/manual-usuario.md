@@ -202,9 +202,11 @@ Cuando el video esté listo vas a ver:
 
 ### Paso 6: Exportar
 
-- Hacé clic en **"Exportar MP4"** para descargar el video final
-
-> ⚠️ El export de video está en construcción. Por ahora podés usar la vista previa para revisar el resultado.
+- Hacé clic en **"🎬 Exportar MP4"** para renderizar y descargar el video final
+- El render tarda entre **1 y 5 minutos** según la duración del video (la herramienta usa Remotion + ffmpeg server-side)
+- Durante el render vas a ver un banner azul de progreso — no cierres la pestaña
+- Cuando termina, el MP4 se descarga automáticamente a tu carpeta de Descargas
+- El formato (9:16 vertical o 16:9 horizontal) se elige desde el formulario antes de subir el video
 
 ---
 
