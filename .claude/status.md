@@ -4,7 +4,20 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
-## Sesión actual — 2026-04-18
+## Sesión actual — 2026-04-17 (continuación)
+
+### Completado esta sesión
+
+**Multi-cliente brand kits:**
+- ✅ `SavedBrandKit` interface (extends BrandKit con id, builtin?, createdAt?)
+- ✅ `data/brandkits.json` — All Aideas precargado como builtin (primary `#FF931E`, secondary `#2E3192`, logo `/brand/logo.png`)
+- ✅ `GET/POST/DELETE /api/brandkits` — persistencia JSON local, no permite eliminar builtins
+- ✅ UI: dropdown selector para cargar kits guardados, 💾 Guardar kit actual, 🗑 Eliminar (solo no-builtin)
+- ✅ All Aideas aparece con ⭐ en el selector, se carga automáticamente al elegir
+
+---
+
+## Sesión anterior — 2026-04-18
 
 ### Completado esta sesión
 
@@ -40,7 +53,7 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 |---|---|---|
 | Export MP4 (renderMedia) | 🔴 Alta | Completar Feature 2 — renderizar video con Remotion y exportar como MP4 real |
 | UI refresh | 🟡 Media | Prototipado de nueva UI con Claude Design — más limpio y moderno |
-| Multi-cliente | 🟡 Media | Guardar múltiples brand kits (uno por cliente) y elegir al generar |
+| ~~Multi-cliente~~ | ✅ Listo | Guardar múltiples brand kits (uno por cliente) y elegir al generar |
 | Preview editable en thumbnail strip | 🟢 Baja | Miniaturas más grandes con título visible |
 
 ---

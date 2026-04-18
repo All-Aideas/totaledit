@@ -15,6 +15,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Remotion Player** renderiza los slides con imagen + overlay de color + tipografía de marca
 - **5 temas visuales**: All Aideas 🟠 · Dark 🟣 · Light 🔵 · Bold 🟢 · Minimal ⚫ — afectan PNG, PDF, PPTX
 - **Brand kit simplificado**: nombre, color primario + secundario, logo URL → reemplaza brand All Aideas
+- **Multi-cliente brand kits**: selector dropdown de kits guardados, 💾 Guardar / 🗑 Eliminar, All Aideas precargado como builtin (persistido en `data/brandkits.json`)
 - **Selector de cantidad de slides** min/max (rango 3–15)
 - **Prompt global + prompt por slide**: instrucción específica + botón ↻ para retocar slide individual
 - **Revisión iterativa**: ✓ aprobar / ✏ marcar — "Regenerar N slides" preserva los aprobados

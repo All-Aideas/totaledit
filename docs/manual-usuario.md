@@ -84,6 +84,12 @@ Una vez generado, vas a ver:
 - **📷 Nueva Unsplash** → busca una foto real relacionada al tema del slide
 - **✨ Generar con IA** → la IA crea una imagen original. Podés escribir qué querés que tenga la imagen antes de hacer clic.
 
+**🎨 Brand Kit por cliente:**
+- Activá el toggle **"Usar colores de marca propios"** en el formulario
+- En el dropdown **"Cargar kit guardado"** aparece **All Aideas ⭐** precargado — hacé clic para cargar sus colores automáticamente
+- Para otro cliente: completá nombre, colores primario/secundario y URL del logo, luego hacé clic en **💾 Guardar** para guardarlo para el futuro
+- Para eliminar un kit propio, cargalo en el dropdown y hacé clic en 🗑 (All Aideas no se puede eliminar)
+
 **✏ Editar directo:**
 - Hacé clic en **"✏ Editar directo"** (botón flotante en la esquina inferior izquierda del preview)
 - Se abre un panel oscuro encima del slide con campos para editar **título** y **cuerpo** directamente
