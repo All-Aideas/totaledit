@@ -42,7 +42,29 @@ export default function Home() {
         </div>
       </header>
 
-      <div className="max-w-4xl mx-auto p-8">
+      <div className="max-w-5xl mx-auto p-8">
+
+        {/* Hero */}
+        <div style={{
+          marginBottom: 36, padding: "36px 40px", borderRadius: 24, position: "relative", overflow: "hidden",
+          background: `linear-gradient(135deg, ${BRAND.colors.navy} 0%, #1a1e5e 55%, ${BRAND.colors.primaryDark} 120%)`,
+          boxShadow: "0 12px 40px rgba(46,49,146,0.22)",
+        }}>
+          {/* Decoración */}
+          <div style={{ position: "absolute", top: -60, right: -40, width: 220, height: 220, borderRadius: "50%", background: `${BRAND.colors.primary}22`, filter: "blur(20px)" }} />
+          <div style={{ position: "absolute", bottom: -80, left: -60, width: 260, height: 260, borderRadius: "50%", background: "rgba(255,255,255,0.06)", filter: "blur(30px)" }} />
+          <div style={{ position: "relative" }}>
+            <div style={{ display: "inline-block", padding: "4px 12px", borderRadius: 999, background: "rgba(255,255,255,0.18)", fontSize: 11, fontWeight: 700, color: "#fff", letterSpacing: 1.5, textTransform: "uppercase", marginBottom: 14 }}>
+              ✨ Content Studio con IA
+            </div>
+            <h1 style={{ fontSize: 32, fontWeight: 900, color: "#fff", margin: 0, lineHeight: 1.15, maxWidth: 580 }}>
+              Convertí texto en contenido listo para publicar
+            </h1>
+            <p style={{ fontSize: 15, color: "rgba(255,255,255,0.82)", marginTop: 12, maxWidth: 560, lineHeight: 1.55 }}>
+              Carruseles de Instagram, PDFs de LinkedIn y videos con subtítulos animados — todo automático, con tu brand kit.
+            </p>
+          </div>
+        </div>
 
         {/* Stats row */}
         {stats.total > 0 && (
@@ -51,7 +73,7 @@ export default function Home() {
               { label: "Publicaciones generadas", value: stats.total, icon: "✨", color: BRAND.colors.primary },
               { label: "Slides creados", value: stats.slides, icon: "🖼", color: BRAND.colors.navy },
             ].map(({ label, value, icon, color }) => (
-              <div key={label} style={{ background: BRAND.colors.white, borderRadius: 14, padding: "16px 24px", boxShadow: "0 2px 10px rgba(0,0,0,0.06)", flex: "1 1 160px", borderLeft: `4px solid ${color}` }}>
+              <div key={label} style={{ background: BRAND.colors.white, borderRadius: 14, padding: "18px 24px", boxShadow: "0 2px 10px rgba(0,0,0,0.06)", flex: "1 1 160px", borderLeft: `4px solid ${color}` }}>
                 <div style={{ fontSize: 28, fontWeight: 900, color }}>{icon} {value}</div>
                 <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 2 }}>{label}</div>
               </div>

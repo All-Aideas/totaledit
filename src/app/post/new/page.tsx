@@ -1356,23 +1356,64 @@ export default function NewPostPage() {
               </div>
 
               {/* Thumbnail strip */}
-              <div style={{ display: "flex", gap: 8, marginTop: 12, overflowX: "auto", paddingBottom: 4 }}>
-                {slides.map((slide, i) => (
-                  <button key={i} onClick={() => setActiveSlide(i)}
-                    style={{
-                      flexShrink: 0, width: 64, height: 64, borderRadius: 8, overflow: "hidden", padding: 0,
-                      border: `3px solid ${i === activeSlide ? BRAND.colors.primary : slide.status === "approved" ? "#22C55E" : slide.status === "needs-revision" ? BRAND.colors.primaryDark : BRAND.colors.lightGray}`,
-                      cursor: "pointer", position: "relative", background: BRAND.colors.navy,
-                    }}>
-                    {slide.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={slide.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.7 }} />
-                    ) : null}
-                    <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight: 700, color: BRAND.colors.white }}>
-                      {slide.imageLoading ? "⏳" : `${i + 1}`}
-                    </div>
-                  </button>
-                ))}
+              <div style={{ display: "flex", gap: 10, marginTop: 14, overflowX: "auto", paddingBottom: 6 }}>
+                {slides.map((slide, i) => {
+                  const isActive = i === activeSlide;
+                  const statusColor =
+                    slide.status === "approved" ? "#22C55E"
+                    : slide.status === "needs-revision" ? BRAND.colors.primaryDark
+                    : null;
+                  const borderColor = isActive ? BRAND.colors.primary : statusColor ?? BRAND.colors.lightGray;
+                  const statusIcon = slide.status === "approved" ? "✓" : slide.status === "needs-revision" ? "✏" : null;
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => setActiveSlide(i)}
+                      title={slide.title || `Slide ${i + 1}`}
+                      style={{
+                        flexShrink: 0, width: 128, height: 128, borderRadius: 10, overflow: "hidden", padding: 0,
+                        border: `3px solid ${borderColor}`,
+                        cursor: "pointer", position: "relative", background: BRAND.colors.navy,
+                        boxShadow: isActive ? `0 4px 14px ${BRAND.colors.primary}40` : "0 1px 4px rgba(0,0,0,0.08)",
+                        transition: "transform 0.12s, box-shadow 0.12s",
+                      }}
+                      onMouseEnter={(e) => { if (!isActive) (e.currentTarget as HTMLButtonElement).style.transform = "translateY(-2px)"; }}
+                      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.transform = ""; }}
+                    >
+                      {slide.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={slide.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.55 }} />
+                      ) : null}
+                      {/* Overlay gradient */}
+                      <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0.75) 100%)" }} />
+                      {/* Número y status */}
+                      <div style={{ position: "absolute", top: 6, left: 6, display: "flex", alignItems: "center", gap: 4 }}>
+                        <div style={{
+                          minWidth: 22, height: 22, padding: "0 6px", borderRadius: 11,
+                          background: isActive ? BRAND.colors.primary : "rgba(255,255,255,0.25)",
+                          color: BRAND.colors.white, fontSize: 11, fontWeight: 800,
+                          display: "flex", alignItems: "center", justifyContent: "center",
+                        }}>{i + 1}</div>
+                        {statusIcon && (
+                          <div style={{
+                            width: 18, height: 18, borderRadius: 9, fontSize: 10, fontWeight: 900,
+                            background: statusColor!, color: BRAND.colors.white,
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                          }}>{statusIcon}</div>
+                        )}
+                      </div>
+                      {/* Título */}
+                      <div style={{
+                        position: "absolute", bottom: 0, left: 0, right: 0, padding: "6px 8px",
+                        fontSize: 10, lineHeight: 1.25, fontWeight: 700, color: BRAND.colors.white,
+                        display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const,
+                        overflow: "hidden", textAlign: "left",
+                      }}>
+                        {slide.imageLoading ? "⏳ Cargando…" : (slide.title || `Slide ${i + 1}`)}
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Regenerate marked */}

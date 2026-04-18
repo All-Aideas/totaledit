@@ -104,6 +104,44 @@ export default function NewVideoPage() {
 
   const isReady = stage === "ready" && project.transcription && project.analysis && project.videoUrl;
 
+  // ─── Export MP4 ─────────────────────────────────────────────────────────
+  const [exportLoading, setExportLoading] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  async function handleExport() {
+    if (!project.videoFile || !project.transcription || !project.analysis) return;
+    setExportLoading(true);
+    setExportError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", project.videoFile);
+      fd.append("payload", JSON.stringify({
+        transcription: project.transcription,
+        analysis: project.analysis,
+        form: project.form ?? defaultForm,
+      }));
+      const res = await fetch("/api/video/export", { method: "POST", body: fd });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setExportError(`Error ${res.status}: ${err.detail ?? err.error ?? "render falló"}`);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `total-edit-${Date.now()}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setExportError(`Error de red: ${String(e)}`);
+    } finally {
+      setExportLoading(false);
+    }
+  }
+
   async function handleGenerateThumbnail() {
     if (!project.transcription?.text) return;
     setThumbnailLoading(true);
@@ -303,15 +341,29 @@ export default function NewVideoPage() {
 
           {/* Export button */}
           {isReady && (
-            <button
-              onClick={() => alert("Export en construcción — ver Sprint 3 parte 2")}
-              style={{
-                width: "100%", padding: "16px 24px", borderRadius: 12, border: "none",
-                background: `linear-gradient(135deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
-                color: BRAND.colors.white, fontSize: 16, fontWeight: 700, cursor: "pointer",
-              }}>
-              🎬 Exportar video
-            </button>
+            <>
+              <button
+                onClick={handleExport}
+                disabled={exportLoading}
+                title="Renderiza el video con Remotion + ffmpeg. Puede tardar 1–5 minutos según la duración."
+                style={{
+                  width: "100%", padding: "16px 24px", borderRadius: 12, border: "none",
+                  background: exportLoading ? BRAND.colors.gray : `linear-gradient(135deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
+                  color: BRAND.colors.white, fontSize: 16, fontWeight: 700, cursor: exportLoading ? "not-allowed" : "pointer",
+                }}>
+                {exportLoading ? "⏳ Renderizando… (1–5 min)" : "🎬 Exportar MP4"}
+              </button>
+              {exportError && (
+                <div style={{ marginTop: 10, padding: "10px 14px", borderRadius: 10, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", fontSize: 12 }}>
+                  {exportError}
+                </div>
+              )}
+              {exportLoading && (
+                <div style={{ marginTop: 10, padding: "10px 14px", borderRadius: 10, background: "#EFF6FF", border: "1px solid #BFDBFE", color: "#1E3A8A", fontSize: 12 }}>
+                  🎞️ Render en curso — Remotion está procesando los frames. No cierres esta pestaña.
+                </div>
+              )}
+            </>
           )}
         </div>
 
