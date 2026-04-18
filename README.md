@@ -13,15 +13,21 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Gemini AI** con fallback automático (2.5-flash → 2.0-flash) ante errores 503/429
 - **Imágenes de fondo reales** por slide: Unsplash (default) o generadas con Imagen 3 (Google AI)
 - **Remotion Player** renderiza los slides con imagen + overlay de color + tipografía de marca
-- **Identidad de marca All Aideas**: Roboto, naranja #FF931E, navy #2E3192, watermark
+- **5 temas visuales**: All Aideas 🟠 · Dark 🟣 · Light 🔵 · Bold 🟢 · Minimal ⚫ — afectan PNG, PDF, PPTX
+- **Brand kit simplificado**: nombre, color primario + secundario, logo URL → reemplaza brand All Aideas
 - **Selector de cantidad de slides** min/max (rango 3–15)
-- **Prompt global opcional** para instrucciones adicionales a la IA
-- **Prompt por slide**: instrucción específica + botón ↻ para retocar slide individual
+- **Prompt global + prompt por slide**: instrucción específica + botón ↻ para retocar slide individual
 - **Revisión iterativa**: ✓ aprobar / ✏ marcar — "Regenerar N slides" preserva los aprobados
-- **Tracking de etapas** con flags de error: valida → API → parse → render
-- **Export PNG** → ZIP con todos los slides a 1080×1080 (Puppeteer)
-- **Export PDF** → PDF multipágina listo para LinkedIn (Puppeteer)
-- **Strip de thumbnails** para navegar entre slides
+- **Preview editable inline**: botón "✏ Editar directo" sobre el Player → overlay con textarea para título/body
+- **Análisis de tendencias** antes de generar: score + sugerencias + hook recomendado (Gemini)
+- **Feedback de diseño IA** global: revisa todos los slides juntos
+- **Mejorar copy por slide**: Gemini sugiere versión mejorada de título y cuerpo
+- **Caption visual multimodal**: Gemini analiza imágenes reales de los slides para el caption
+- **Export PNG** → ZIP 1080×1080 | **Export PDF** → multipágina LinkedIn | **Export PPTX** → editable
+- **Hashtag panel**: chips con ×, agregar manual (Enter), 🔄 Regenerar IA, 📋 Copiar todos, contador
+- **Historial de generaciones**: `/history` con búsqueda, stats, export CSV (guardado en `data/history.json`)
+- **Persistencia de sesión**: datos sobreviven exports y refreshes via sessionStorage
+- **Tracking de etapas** con flags de error descartables
 
 ### Feature 2 — Editor de Video ✅ Listo (base)
 
@@ -31,12 +37,16 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Remotion VideoComposition**: subtítulos palabra a palabra con spring animation, zoom dinámico, filtro B&W, flash highlight naranja, branding All Aideas
 - **Preview en tiempo real** con Remotion Player + controls
 - **Caption y hashtags** generados automáticamente
+- **Thumbnail con IA**: Gemini analiza transcripción → headline + imagen generada con Imagen 3 (16:9) + descarga directa
 - **Formatos**: 9:16 vertical / 16:9 horizontal / ambos
+
+### 🏠 Home dashboard
+- Stats del historial en tiempo real (publicaciones + slides)
+- Cards con hover para Feature 1, Feature 2 e Historial
+- Última publicación generada con caption preview
 
 ### En progreso
 - Export de video MP4 (renderMedia)
-- Preview editable inline por slide
-- Generador de hashtags avanzado
 
 ---
 
@@ -52,7 +62,8 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 | Renderizado slides | Remotion `@remotion/player` + Puppeteer (export) |
 | Renderizado video | Remotion `VideoComposition` con efectos |
 | Transcripción | Whisper (Google Colab GPU + ngrok) |
-| Export | JSZip (PNGs) + Puppeteer PDF |
+| Export | JSZip (PNGs) + Puppeteer PDF + pptxgenjs (PPTX) |
+| Historial | JSON local (`data/history.json`, máx 200 entradas) |
 | Runtime | Node.js 20+ |
 
 ---
@@ -248,9 +259,10 @@ Para usar la herramienta sin conocimientos técnicos: [`docs/manual-usuario.md`]
 
 ```bash
 /te       # Cargar contexto del proyecto
-/te-push  # Commit rápido
+/te-push  # Commit rápido sin Notion
 /te-qa    # Push + marcar en Notion como QA
 /te-done  # Marcar tareas como Listo en Notion
+/te-docs  # Cerrar sesión: actualiza README + manual + status.md + Notion (ahorra tokens)
 ```
 
 ---

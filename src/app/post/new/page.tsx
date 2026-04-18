@@ -77,6 +77,16 @@ export default function NewPostPage() {
   const [brandKitEnabled, setBrandKitEnabled] = useState(false);
   const [brandKit, setBrandKit] = useState<BrandKit>({ name: "", primary: "#FF931E", secondary: "#2E3192" });
 
+  // ─── Inline edit ──────────────────────────────────────────────────────────
+  const [inlineEdit, setInlineEdit] = useState(false);
+  const [inlineTitle, setInlineTitle] = useState("");
+  const [inlineBody, setInlineBody] = useState("");
+
+  // ─── Editable hashtags ────────────────────────────────────────────────────
+  const [editableHashtags, setEditableHashtags] = useState<string[]>([]);
+  const [newHashtag, setNewHashtag] = useState("");
+  const [hashtagRegenLoading, setHashtagRegenLoading] = useState(false);
+
   // ─── Session persistence — restaura al montar ─────────────────────────────
   useEffect(() => {
     try {
@@ -98,6 +108,19 @@ export default function NewPostPage() {
       sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide }));
     } catch { /* quota exceeded o modo privado */ }
   }, [form, slides, meta, slidePrompts, activeSlide]);
+
+  // Sincroniza hashtags editables cuando llega nueva generación
+  useEffect(() => {
+    if (meta?.hashtags?.length) setEditableHashtags(meta.hashtags);
+  }, [meta?.hashtags]);
+
+  // Abre inline edit con el contenido actual del slide activo
+  useEffect(() => {
+    if (inlineEdit && slides[activeSlide]) {
+      setInlineTitle(slides[activeSlide].title);
+      setInlineBody(slides[activeSlide].body);
+    }
+  }, [inlineEdit, activeSlide]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Stage helpers ────────────────────────────────────────────────────────
   function updateStage(id: string, status: Stage["status"], error?: string) {
@@ -502,6 +525,32 @@ export default function NewPostPage() {
       setVisualCaptionError(`Error de red: ${String(e)}`);
     } finally {
       setVisualCaptionLoading(false);
+    }
+  }
+
+  // ─── Inline edit apply ────────────────────────────────────────────────────
+  function applyInlineEdit() {
+    if (!inlineTitle.trim()) return;
+    setSlides((prev) => prev.map((s, i) =>
+      i === activeSlide ? { ...s, title: inlineTitle.trim(), body: inlineBody.trim() } : s
+    ));
+    setInlineEdit(false);
+  }
+
+  // ─── Hashtag regenerate ───────────────────────────────────────────────────
+  async function handleHashtagRegen() {
+    if (!form.text || hashtagRegenLoading) return;
+    setHashtagRegenLoading(true);
+    try {
+      const res = await fetch("/api/generate-post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, slideCount: { min: 1, max: 1 }, extraPrompt: "Devolvé SOLO hashtags, ignorá los slides. Genera entre 8 y 12 hashtags muy relevantes." }),
+      });
+      const data = await res.json();
+      if (res.ok && data.hashtags?.length) setEditableHashtags(data.hashtags);
+    } catch { /* silent */ } finally {
+      setHashtagRegenLoading(false);
     }
   }
 
@@ -1078,6 +1127,58 @@ export default function NewPostPage() {
                   compositionHeight={1080}
                   style={{ width: "100%", aspectRatio: "1/1" }}
                 />
+
+                {/* Inline edit overlay */}
+                {inlineEdit && (
+                  <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.82)", zIndex: 20, display: "flex", flexDirection: "column", padding: 28, gap: 14, justifyContent: "center" }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: "rgba(255,255,255,0.7)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>
+                      ✏ Editar slide {activeSlide + 1}
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.5)", marginBottom: 4 }}>TÍTULO</div>
+                      <textarea
+                        value={inlineTitle}
+                        onChange={(e) => setInlineTitle(e.target.value)}
+                        rows={2}
+                        autoFocus
+                        style={{ width: "100%", padding: "10px 14px", borderRadius: 10, border: `2px solid ${BRAND.colors.primary}`, fontSize: 15, fontWeight: 700, background: "rgba(255,255,255,0.12)", color: "#fff", resize: "none", outline: "none", fontFamily: `${BRAND.fonts.body}, sans-serif`, boxSizing: "border-box" }}
+                      />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "rgba(255,255,255,0.5)", marginBottom: 4 }}>CUERPO</div>
+                      <textarea
+                        value={inlineBody}
+                        onChange={(e) => setInlineBody(e.target.value)}
+                        rows={4}
+                        style={{ width: "100%", padding: "10px 14px", borderRadius: 10, border: "2px solid rgba(255,255,255,0.25)", fontSize: 13, background: "rgba(255,255,255,0.10)", color: "rgba(255,255,255,0.9)", resize: "none", outline: "none", fontFamily: `${BRAND.fonts.body}, sans-serif`, lineHeight: 1.5, boxSizing: "border-box" }}
+                        onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
+                        onBlur={(e) => (e.target.style.borderColor = "rgba(255,255,255,0.25)")}
+                      />
+                    </div>
+                    <div style={{ display: "flex", gap: 10 }}>
+                      <button
+                        onClick={applyInlineEdit}
+                        style={{ flex: 1, padding: "10px 0", borderRadius: 10, border: "none", background: BRAND.colors.primary, color: "#fff", fontWeight: 700, fontSize: 14, cursor: "pointer" }}>
+                        ✓ Guardar cambios
+                      </button>
+                      <button
+                        onClick={() => setInlineEdit(false)}
+                        style={{ padding: "10px 16px", borderRadius: 10, border: "2px solid rgba(255,255,255,0.25)", background: "none", color: "rgba(255,255,255,0.7)", fontWeight: 600, fontSize: 13, cursor: "pointer" }}>
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Botón Editar directo — esquina inferior izquierda del Player */}
+                {!inlineEdit && (
+                  <button
+                    onClick={() => setInlineEdit(true)}
+                    title="Editá el título y el cuerpo del slide directamente, sin regenerar con IA"
+                    style={{ position: "absolute", bottom: 10, left: 10, zIndex: 15, padding: "6px 12px", borderRadius: 8, border: "none", background: "rgba(0,0,0,0.55)", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", backdropFilter: "blur(4px)" }}>
+                    ✏ Editar directo
+                  </button>
+                )}
               </div>
 
               {/* Controles del slide activo */}
@@ -1265,13 +1366,72 @@ export default function NewPostPage() {
                     <p style={{ fontSize: 14, color: BRAND.colors.dark, lineHeight: 1.6, marginBottom: 12 }}>{meta.caption}</p>
                   )}
 
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                    {meta.hashtags.map((h, i) => (
-                      <span key={i} onClick={() => navigator.clipboard.writeText(h)} title="Clic para copiar este hashtag al portapapeles"
-                        style={{ padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
-                        {h}
+                  {/* Hashtag panel mejorado */}
+                  <div style={{ marginTop: 4 }}>
+                    {/* Header con contador + regenerar */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                        Hashtags ({editableHashtags.length})
                       </span>
-                    ))}
+                      <button
+                        onClick={handleHashtagRegen}
+                        disabled={hashtagRegenLoading || loading}
+                        title="Regenerar hashtags con IA basándose en el texto y objetivo actual"
+                        style={{ padding: "3px 10px", borderRadius: 6, fontSize: 11, fontWeight: 700, border: `1px solid ${BRAND.colors.primary}`, background: "none", color: BRAND.colors.primaryDark, cursor: hashtagRegenLoading ? "not-allowed" : "pointer", opacity: hashtagRegenLoading ? 0.5 : 1 }}>
+                        {hashtagRegenLoading ? "⏳" : "🔄 Regenerar"}
+                      </button>
+                      <button
+                        onClick={() => navigator.clipboard.writeText(editableHashtags.join(" "))}
+                        title="Copiar todos los hashtags al portapapeles"
+                        style={{ padding: "3px 10px", borderRadius: 6, fontSize: 11, fontWeight: 600, border: `1px solid ${BRAND.colors.lightGray}`, background: "none", color: BRAND.colors.gray, cursor: "pointer" }}>
+                        📋 Copiar todos
+                      </button>
+                    </div>
+
+                    {/* Chips editables */}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 10 }}>
+                      {editableHashtags.map((h, i) => (
+                        <span key={i} style={{ display: "inline-flex", alignItems: "center", gap: 4, padding: "4px 8px 4px 10px", borderRadius: 20, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, fontSize: 12, fontWeight: 600 }}>
+                          <span onClick={() => navigator.clipboard.writeText(h)} title="Clic para copiar" style={{ cursor: "pointer" }}>{h}</span>
+                          <button
+                            onClick={() => setEditableHashtags((prev) => prev.filter((_, idx) => idx !== i))}
+                            title="Eliminar este hashtag"
+                            style={{ background: "none", border: "none", cursor: "pointer", color: BRAND.colors.primaryDark, fontSize: 13, lineHeight: 1, padding: "0 2px", opacity: 0.6 }}>
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* Agregar hashtag manual */}
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <input
+                        value={newHashtag}
+                        onChange={(e) => setNewHashtag(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && newHashtag.trim()) {
+                            const tag = newHashtag.trim().startsWith("#") ? newHashtag.trim() : `#${newHashtag.trim()}`;
+                            setEditableHashtags((prev) => [...prev, tag]);
+                            setNewHashtag("");
+                          }
+                        }}
+                        placeholder="+ Agregar hashtag (Enter)"
+                        style={{ flex: 1, padding: "6px 10px", borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}`, fontSize: 12, outline: "none" }}
+                        onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
+                        onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)}
+                      />
+                      <button
+                        onClick={() => {
+                          if (newHashtag.trim()) {
+                            const tag = newHashtag.trim().startsWith("#") ? newHashtag.trim() : `#${newHashtag.trim()}`;
+                            setEditableHashtags((prev) => [...prev, tag]);
+                            setNewHashtag("");
+                          }
+                        }}
+                        style={{ padding: "6px 12px", borderRadius: 8, border: "none", background: BRAND.colors.primary, color: "#fff", fontWeight: 700, fontSize: 12, cursor: "pointer" }}>
+                        +
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

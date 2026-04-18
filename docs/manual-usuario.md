@@ -84,6 +84,11 @@ Una vez generado, vas a ver:
 - **📷 Nueva Unsplash** → busca una foto real relacionada al tema del slide
 - **✨ Generar con IA** → la IA crea una imagen original. Podés escribir qué querés que tenga la imagen antes de hacer clic.
 
+**✏ Editar directo:**
+- Hacé clic en **"✏ Editar directo"** (botón flotante en la esquina inferior izquierda del preview)
+- Se abre un panel oscuro encima del slide con campos para editar **título** y **cuerpo** directamente
+- Hacé clic en **"✓ Guardar cambios"** — el slide se actualiza en tiempo real sin llamar a la IA
+
 **Herramientas de IA por slide:**
 - **💬 Mejorar copy** → la IA analiza el texto del slide y sugiere una versión mejorada. Aparece con botón "✓ Aplicar" para reemplazar el texto con un clic.
 - **🎨 Revisar diseño** (en el toolbar arriba) → la IA revisa todos los slides juntos y da sugerencias de mejora globales.
@@ -105,7 +110,20 @@ Si marcaste varios slides como "a mejorar":
 
 ---
 
-### Paso 6: Exportar
+### Paso 6: Revisar hashtags
+
+Debajo del carrusel hay un **panel de hashtags**:
+
+- Cada hashtag tiene un **botón ×** para eliminarlo
+- Hacé clic en cualquier hashtag para **copiarlo al portapapeles**
+- **📋 Copiar todos** → copia todos los hashtags de una vez
+- **🔄 Regenerar** → la IA genera nuevos hashtags basados en el texto y objetivo
+- Para agregar uno propio, escribilo en el campo y presioná **Enter** (o el botón +)
+  - El # se agrega automáticamente si no lo ponés
+
+---
+
+### Paso 7: Exportar
 
 Cuando estés conforme con todos los slides:
 
@@ -181,6 +199,25 @@ Cuando el video esté listo vas a ver:
 - Hacé clic en **"Exportar MP4"** para descargar el video final
 
 > ⚠️ El export de video está en construcción. Por ahora podés usar la vista previa para revisar el resultado.
+
+---
+
+## Feature 3 — Historial de generaciones
+
+### Cómo acceder
+
+- Desde la página de inicio: hacé clic en **📋 Historial**
+- Desde `/post/new`: link "📋 Historial" en el header
+
+### Qué podés hacer
+
+- **Buscar**: filtrá por texto del post, caption o plataforma
+- **Ver detalles**: hacé clic en cualquier fila para ver el caption completo y los hashtags
+- **Copiar hashtags**: clic en cualquier chip de hashtag para copiarlo
+- **Descargar CSV**: botón "📥 Exportar CSV" para abrir en Excel o Google Sheets
+- **Eliminar entradas**: botón 🗑 dentro de cada fila expandida
+
+> El historial se guarda automáticamente después de cada generación. No necesitás hacer nada.
 
 ---
 

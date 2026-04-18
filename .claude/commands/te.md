@@ -41,3 +41,4 @@ Ejecutá esto al inicio de cada sesión de trabajo en Total Edit.
 | `/te-qa` | Al terminar de codear — push + Notion QA |
 | `/te-done [tarea]` | Cuando Mara aprueba — marca Listo en Notion |
 | `/te-push` | Fix rápido sin Notion |
+| `/te-docs` | **Al cerrar sesión** — actualiza README + manual + status.md + Notion sin gastar tokens |
