@@ -100,6 +100,46 @@ export default function NewPostPage() {
       .finally(() => setKitsLoading(false));
   }, []);
 
+  // ─── Cargar template desde historial si viene ?template=<id> ─────────────
+  const [templateBanner, setTemplateBanner] = useState<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const templateId = params.get("template");
+    if (!templateId) return;
+    fetch(`/api/history?id=${templateId}`)
+      .then((r) => r.ok ? r.json() : null)
+      .then((entry) => {
+        if (!entry) return;
+        setForm((f) => ({
+          ...f,
+          text: entry.fullText ?? "",
+          extraPrompt: entry.extraPrompt ?? "",
+          platform: entry.platform ?? f.platform,
+          objective: entry.objective ?? f.objective,
+          tone: entry.tone ?? f.tone,
+          themeId: entry.themeId ?? f.themeId,
+          slideCount: {
+            min: entry.slideCountMin ?? f.slideCount.min,
+            max: entry.slideCountMax ?? f.slideCount.max,
+          },
+        }));
+        if (entry.brandKitName) {
+          setBrandKitEnabled(true);
+          // Al cargar savedKits, si alguno coincide lo aplica
+          fetch("/api/brandkits")
+            .then((r) => r.json())
+            .then((kits: SavedBrandKit[]) => {
+              const kit = kits.find((k) => k.name === entry.brandKitName);
+              if (kit) setBrandKit({ name: kit.name, primary: kit.primary, secondary: kit.secondary, logoUrl: kit.logoUrl });
+            }).catch(() => {});
+        }
+        setTemplateBanner(`Plantilla cargada desde historial (${entry.brandKitName ?? "sin brand kit"})`);
+        // Limpiar el query param de la URL sin recargar
+        window.history.replaceState({}, "", "/post/new");
+      })
+      .catch(() => {});
+  }, []);
+
   // ─── Session persistence — restaura al montar ─────────────────────────────
   useEffect(() => {
     try {
@@ -147,7 +187,11 @@ export default function NewPostPage() {
       const res = await fetch(`/api/image/unsplash?query=${encodeURIComponent(query)}`);
       if (!res.ok) return;
       const data = await res.json();
-      setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageUrl: data.url, imageLoading: false } : s));
+      setSlides((prev) => prev.map((s, i) => {
+        if (i !== index) return s;
+        const history = s.imageUrl ? [...(s.imageHistory ?? []), s.imageUrl].slice(-5) : (s.imageHistory ?? []);
+        return { ...s, imageUrl: data.url, imageLoading: false, imageHistory: history };
+      }));
     } catch {
       setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageLoading: false } : s));
     }
@@ -164,10 +208,25 @@ export default function NewPostPage() {
       });
       if (!res.ok) return;
       const data = await res.json();
-      setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageUrl: data.url, imageLoading: false } : s));
+      setSlides((prev) => prev.map((s, i) => {
+        if (i !== index) return s;
+        const history = s.imageUrl ? [...(s.imageHistory ?? []), s.imageUrl].slice(-5) : (s.imageHistory ?? []);
+        return { ...s, imageUrl: data.url, imageLoading: false, imageHistory: history };
+      }));
     } catch {
       setSlides((prev) => prev.map((s, i) => i === index ? { ...s, imageLoading: false } : s));
     }
+  }
+
+  // ─── Undo: revertir a la imagen anterior ──────────────────────────────────
+  function undoImage(index: number) {
+    setSlides((prev) => prev.map((s, i) => {
+      if (i !== index) return s;
+      const hist = s.imageHistory ?? [];
+      if (!hist.length) return s;
+      const prevUrl = hist[hist.length - 1];
+      return { ...s, imageUrl: prevUrl, imageHistory: hist.slice(0, -1) };
+    }));
   }
 
   // ─── Auto-fetch images after generation ──────────────────────────────────
@@ -265,6 +324,11 @@ export default function NewPostPage() {
         slidesCount: newSlides.length,
         caption: data.caption,
         hashtags: data.hashtags,
+        fullText: form.text,
+        extraPrompt: form.extraPrompt,
+        slideCountMin: form.slideCount.min,
+        slideCountMax: form.slideCount.max,
+        brandKitName: brandKitEnabled ? brandKit.name : undefined,
       }),
     }).catch(() => { /* historial no crítico */ });
   }
@@ -632,10 +696,29 @@ export default function NewPostPage() {
               🗑 Limpiar
             </button>
           )}
+          <a href="/video/new#guia-uso" title="Cómo usar Total Edit (paso a paso)" style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.white, background: BRAND.colors.primary, textDecoration: "none", padding: "6px 12px", borderRadius: 6, boxShadow: "0 2px 6px rgba(255,147,30,0.3)" }}>📖 Guía</a>
           <a href="/history" title="Ver el historial de todas las generaciones anteriores" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>📋 Historial</a>
           <a href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
         </div>
       </header>
+
+      {templateBanner && (
+        <div style={{
+          background: `linear-gradient(90deg, ${BRAND.colors.primary}15, ${BRAND.colors.navy}10)`,
+          borderBottom: `1px solid ${BRAND.colors.primary}40`,
+          padding: "10px 32px",
+          display: "flex", alignItems: "center", gap: 10,
+        }}>
+          <span style={{ fontSize: 18 }}>📋</span>
+          <span style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.primaryDark }}>{templateBanner}</span>
+          <button
+            onClick={() => setTemplateBanner(null)}
+            style={{ marginLeft: "auto", background: "none", border: "none", color: BRAND.colors.gray, cursor: "pointer", fontSize: 14 }}
+            title="Descartar aviso">
+            ✕
+          </button>
+        </div>
+      )}
 
       <div className="max-w-6xl mx-auto p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
 
@@ -1277,6 +1360,15 @@ export default function NewPostPage() {
                     style={{ padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600, border: `1px solid ${BRAND.colors.primary}`, background: slides[activeSlide]?.imageSource === "ai" ? `${BRAND.colors.primary}20` : BRAND.colors.white, color: BRAND.colors.primaryDark, cursor: "pointer" }}>
                     ✨ Generar con IA
                   </button>
+                  {(slides[activeSlide]?.imageHistory?.length ?? 0) > 0 && (
+                    <button
+                      onClick={() => undoImage(activeSlide)}
+                      disabled={slides[activeSlide]?.imageLoading || loading}
+                      title={`Volver a la imagen anterior (${slides[activeSlide]?.imageHistory?.length ?? 0} disponible${(slides[activeSlide]?.imageHistory?.length ?? 0) === 1 ? "" : "s"})`}
+                      style={{ padding: "8px 12px", borderRadius: 8, fontSize: 13, fontWeight: 600, border: `1px solid ${BRAND.colors.gray}`, background: BRAND.colors.white, color: BRAND.colors.dark, cursor: "pointer" }}>
+                      ↶ Deshacer ({slides[activeSlide]?.imageHistory?.length})
+                    </button>
+                  )}
                   <input
                     value={slidePrompts[activeSlide] ?? ""}
                     onChange={(e) => setSlidePrompts((prev) => ({ ...prev, [activeSlide]: e.target.value }))}

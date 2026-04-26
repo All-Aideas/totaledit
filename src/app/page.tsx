@@ -38,6 +38,7 @@ export default function Home() {
         <span style={{ color: BRAND.colors.gray, margin: "0 8px" }}>·</span>
         <span style={{ fontSize: 15, color: BRAND.colors.gray }}>Content Studio · All Aideas</span>
         <div style={{ marginLeft: "auto", display: "flex", gap: 16, alignItems: "center" }}>
+          <Link href="/video/new#guia-uso" title="Cómo usar Total Edit (paso a paso)" style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.white, background: BRAND.colors.primary, textDecoration: "none", padding: "6px 12px", borderRadius: 6, boxShadow: "0 2px 6px rgba(255,147,30,0.3)" }}>📖 Guía</Link>
           <Link href="/history" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>📋 Historial</Link>
         </div>
       </header>

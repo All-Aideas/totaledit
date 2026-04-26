@@ -33,7 +33,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 ### Feature 2 — Editor de Video ✅ Listo (base)
 
 - **Upload de video** drag & drop (MP4, MOV, WebM)
-- **Transcripción automática** con Whisper (Google Colab + ngrok, GPU gratis)
+- **Transcripción automática** con Whisper (Groq API, ultra rápido)
 - **Análisis con Gemini**: detecta timestamps para zoom, B&W, highlight, split-screen
 - **Remotion VideoComposition**: subtítulos palabra a palabra con spring animation, zoom dinámico, filtro B&W, flash highlight naranja, branding All Aideas
 - **Preview en tiempo real** con Remotion Player + controls
@@ -64,7 +64,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 | Fotos stock | Unsplash API |
 | Renderizado slides | Remotion `@remotion/player` + Puppeteer (export) |
 | Renderizado video | Remotion `VideoComposition` con efectos |
-| Transcripción | Whisper (Google Colab GPU + ngrok) |
+| Transcripción | Whisper (Groq API) |
 | Export | JSZip (PNGs) + Puppeteer PDF + pptxgenjs (PPTX) |
 | Historial | JSON local (`data/history.json`, máx 200 entradas) |
 | Runtime | Node.js 20+ |
@@ -95,12 +95,12 @@ npm run dev
 ```env
 GEMINI_API_KEY=           # Google AI Studio — gemini-2.5-flash
 UNSPLASH_ACCESS_KEY=      # Unsplash Developers — fotos de fondo
-COLAB_WHISPER_URL=        # ngrok URL del notebook de Colab (Feature 2)
+GROQ_API_KEY=             # Groq Console — Whisper API ultra rápida
 ```
 
 - Gemini: https://aistudio.google.com/app/apikey
 - Unsplash: https://unsplash.com/developers
-- Colab: abrir `colab/whisper_server.ipynb` en Google Colab con GPU
+- Groq: https://console.groq.com/keys
 
 ---
 
@@ -132,9 +132,7 @@ src/
     ├── prompts.ts                    # Prompt engineering
     ├── slide-html.ts                 # HTML de slides para Puppeteer
     ├── types.ts                      # Types Feature 1
-    └── video-types.ts                # Types Feature 2
-colab/
-└── whisper_server.ipynb              # Notebook Colab: Whisper + Flask + ngrok
+    ├── video-types.ts                # Types Feature 2
 ```
 
 ---
@@ -191,9 +189,9 @@ Export → ZIP PNGs o PDF (Puppeteer 1080×1080)
           │
           ▼
   POST /api/video/transcribe
-          │  (proxy)
+          │  (extrae audio con ffmpeg)
           ▼
-  Colab Flask /transcribe  ◄── GPU gratis Google Colab
+  Groq API (Whisper)  ◄── Súper rápido
           │
           ▼
   Whisper → word-level timestamps
@@ -266,7 +264,10 @@ Para usar la herramienta sin conocimientos técnicos: [`docs/manual-usuario.md`]
 /te-qa    # Push + marcar en Notion como QA
 /te-done  # Marcar tareas como Listo en Notion
 /te-docs  # Cerrar sesión: actualiza README + manual + status.md + Notion (ahorra tokens)
+/te-manual # Sincronizar manual de usuario tras cambios user-facing (panel front + docs/manual-usuario.md)
 ```
+
+> **Cuándo usar `/te-manual`:** inmediatamente después de cualquier cambio que afecte al usuario final — botón nuevo, flujo distinto, mensaje de error nuevo, variable de entorno extra. Mantiene en sync el panel `<details>` "📖 Cómo usar" del front con `docs/manual-usuario.md`. Equivalente a `/rf-schema` pero para manual de usuario.
 
 ---
 

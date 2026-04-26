@@ -5,13 +5,14 @@ import { BRAND } from "@/lib/brand";
 import type { HistoryEntry } from "@/app/api/history/route";
 
 function exportCSV(entries: HistoryEntry[]) {
-  const header = ["Fecha", "Plataforma", "Objetivo", "Tono", "Tema", "Texto", "Slides", "Caption", "Hashtags"];
+  const header = ["Fecha", "Plataforma", "Objetivo", "Tono", "Tema", "BrandKit", "Texto", "Slides", "Caption", "Hashtags"];
   const rows = entries.map((e) => [
     new Date(e.timestamp).toLocaleString("es-AR"),
     e.platform,
     e.objective,
     e.tone,
     e.themeId,
+    `"${(e.brandKitName ?? "").replace(/"/g, '""')}"`,
     `"${e.textSnippet.replace(/"/g, '""')}"`,
     String(e.slidesCount),
     `"${e.caption.replace(/"/g, '""')}"`,
@@ -54,6 +55,7 @@ export default function HistoryPage() {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("");
+  const [brandFilter, setBrandFilter] = useState<string>("");
   const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
@@ -69,13 +71,27 @@ export default function HistoryPage() {
     setEntries((prev) => prev.filter((e) => e.id !== id));
   }
 
-  const filtered = filter.trim()
-    ? entries.filter((e) =>
-        e.textSnippet.toLowerCase().includes(filter.toLowerCase()) ||
-        e.caption.toLowerCase().includes(filter.toLowerCase()) ||
-        e.platform.includes(filter.toLowerCase())
-      )
-    : entries;
+  // Lista única de brand kits presentes en el historial
+  const brandKitOptions = Array.from(
+    new Set(entries.map((e) => e.brandKitName).filter((b): b is string => !!b))
+  ).sort();
+
+  const filtered = entries.filter((e) => {
+    if (brandFilter === "__none__") {
+      if (e.brandKitName) return false;
+    } else if (brandFilter) {
+      if (e.brandKitName !== brandFilter) return false;
+    }
+    if (filter.trim()) {
+      const q = filter.toLowerCase();
+      return (
+        e.textSnippet.toLowerCase().includes(q) ||
+        e.caption.toLowerCase().includes(q) ||
+        e.platform.includes(q)
+      );
+    }
+    return true;
+  });
 
   return (
     <div className="min-h-screen" style={{ background: BRAND.colors.lightGray, fontFamily: `${BRAND.fonts.body}, sans-serif` }}>
@@ -113,19 +129,35 @@ export default function HistoryPage() {
           ))}
         </div>
 
-        {/* Search */}
-        <div style={{ marginBottom: 20 }}>
+        {/* Search + brand filter */}
+        <div style={{ marginBottom: 20, display: "flex", gap: 10, flexWrap: "wrap" }}>
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder="Buscar por texto, caption o plataforma..."
             style={{
-              width: "100%", padding: "12px 16px", borderRadius: 10, fontSize: 14,
+              flex: "1 1 280px", padding: "12px 16px", borderRadius: 10, fontSize: 14,
               border: `2px solid ${BRAND.colors.lightGray}`, outline: "none", boxSizing: "border-box",
             }}
             onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
             onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)}
           />
+          {(brandKitOptions.length > 0 || entries.some((e) => !e.brandKitName)) && (
+            <select
+              value={brandFilter}
+              onChange={(e) => setBrandFilter(e.target.value)}
+              title="Filtrar historial por cliente / brand kit"
+              style={{
+                padding: "12px 16px", borderRadius: 10, fontSize: 14, minWidth: 200,
+                border: `2px solid ${BRAND.colors.lightGray}`, outline: "none", background: BRAND.colors.white, cursor: "pointer",
+              }}>
+              <option value="">🎨 Todos los clientes</option>
+              <option value="__none__">— Sin brand kit —</option>
+              {brandKitOptions.map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
+          )}
         </div>
 
         {/* Table */}
@@ -178,6 +210,15 @@ export default function HistoryPage() {
                     </div>
                   </div>
 
+                  {/* Brand kit chip */}
+                  {entry.brandKitName && (
+                    <div
+                      title={`Brand kit: ${entry.brandKitName}`}
+                      style={{ flexShrink: 0, padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.navy}12`, color: BRAND.colors.navy, fontSize: 11, fontWeight: 700, maxWidth: 140, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      🎨 {entry.brandKitName}
+                    </div>
+                  )}
+
                   {/* Slides badge */}
                   <div style={{ flexShrink: 0, padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, fontSize: 12, fontWeight: 700 }}>
                     {entry.slidesCount} slides
@@ -215,7 +256,13 @@ export default function HistoryPage() {
                     )}
 
                     {/* Actions */}
-                    <div style={{ marginTop: 14, display: "flex", gap: 8 }}>
+                    <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <a
+                        href={`/post/new?template=${entry.id}`}
+                        title="Carga el formulario con todos los datos de esta publicación (texto, plataforma, tono, brand kit...) para regenerar o ajustar"
+                        style={{ padding: "6px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: "none", background: BRAND.colors.primary, color: BRAND.colors.white, textDecoration: "none", cursor: "pointer" }}>
+                        ↻ Usar como plantilla
+                      </a>
                       <a
                         href={`/post/new`}
                         style={{ padding: "6px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: `1px solid ${BRAND.colors.primary}`, background: BRAND.colors.white, color: BRAND.colors.primaryDark, textDecoration: "none", cursor: "pointer" }}>

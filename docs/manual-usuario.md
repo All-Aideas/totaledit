@@ -149,17 +149,17 @@ Cuando estés conforme con todos los slides:
 
 ---
 
-### Paso 2: Configurar el servidor de transcripción
+### Paso 2: Configurar la API (Solo la primera vez)
 
-Antes de subir el video, necesitás tener corriendo el servidor de Whisper en Google Colab:
+Antes de subir el video, necesitás configurar la clave de API de Groq (Whisper).
 
-1. Abrí `colab/whisper_server.ipynb` en Google Colab
-2. En el menú: **Entorno de ejecución → Cambiar tipo → GPU**
-3. Ejecutá todas las celdas (▶ botón Play en cada una, de arriba hacia abajo)
-4. La última celda te va a dar una URL tipo `https://abc123.ngrok-free.app`
-5. Copiá esa URL y pegála en el campo **"URL de Colab/Whisper"** en Total Edit
+1. Entrá a [console.groq.com](https://console.groq.com) y creá una cuenta.
+2. Generá una nueva API Key.
+3. Pegá esa API Key en tu archivo `.env.local`:
+   `GROQ_API_KEY=tu_api_key_aqui`
+4. Reiniciá el servidor (`npm run dev`).
 
-> ¿Por qué Colab? Whisper necesita GPU para transcribir rápido. Colab da una GPU gratis.
+> Groq usa el mismo modelo Whisper que usábamos antes, pero en la nube y es gratis y súper rápido.
 
 ---
 
@@ -182,8 +182,8 @@ Hacé clic en **"Procesar Video"**. El proceso tiene varias etapas:
 
 | Etapa | Qué pasa |
 |---|---|
-| **Subiendo** | El video se manda al servidor Colab |
-| **Transcribiendo** | Whisper convierte el audio a texto con timestamps por palabra |
+| **Subiendo** | Se extrae el audio del video |
+| **Transcribiendo** | Groq (Whisper) convierte el audio a texto con timestamps por palabra súper rápido |
 | **Analizando** | Gemini lee la transcripción y decide dónde poner zoom, B&W, etc. |
 | **Listo** | Aparece la vista previa con todos los efectos |
 
@@ -236,9 +236,10 @@ Cuando el video esté listo vas a ver:
 | "Error 503 / servicio no disponible" | La IA está con mucha demanda. Esperá 1 minuto y reintentá. |
 | "Error 429 / cuota agotada" | Se acabaron los créditos de la API. Renovar la API key en Google AI Studio. |
 | La descarga no arranca | Verificá que los slides estén generados. Si no pasa nada, recargá la página e intentá de nuevo. |
-| El video tarda mucho en transcribir | Es normal para videos largos. Whisper procesa en tiempo real + algo de overhead de red. |
-| La URL de Colab no conecta | La URL de ngrok cambia cada vez que se reinicia Colab. Copiá la nueva URL de la última celda ejecutada. |
-| El servidor dice "offline" | Volvé a Colab y asegurate de que todas las celdas estén ejecutadas y sin error. |
+| El video tarda mucho en procesarse | Revisá tu conexión a internet o el tamaño del video original. El audio se extrae localmente. |
+| "GROQ_API_KEY no configurado" | Setealo en `.env.local` y reiniciá `npm run dev`. |
+| "Error analizando con Gemini" | Verificá `GEMINI_API_KEY` en `.env.local` o si llegaste al límite de cuota. |
+| El export MP4 falla con timeout | Render largo: probá un clip más corto (< 30s) primero. Remotion + ffmpeg necesitan Chromium instalado. |
 
 ---
 

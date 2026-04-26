@@ -24,6 +24,7 @@ export interface SlideWithStatus extends Slide {
   imageSource: ImageSource;
   imageUrl?: string;       // URL resuelta (Unsplash o data URL de Imagen)
   imageLoading?: boolean;
+  imageHistory?: string[]; // URLs previas para deshacer (↶)
 }
 
 export interface SlideCount {

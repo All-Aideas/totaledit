@@ -15,6 +15,13 @@ export interface HistoryEntry {
   slidesCount: number;
   caption: string;
   hashtags: string[];
+  // Campos para "Usar como plantilla"
+  fullText?: string;
+  extraPrompt?: string;
+  slideCountMin?: number;
+  slideCountMax?: number;
+  // Filtrado por cliente
+  brandKitName?: string;
 }
 
 function readHistory(): HistoryEntry[] {
@@ -31,8 +38,15 @@ function writeHistory(entries: HistoryEntry[]) {
 }
 
 // GET /api/history → lista todas las entradas
-export async function GET() {
+// GET /api/history?id=xxx → devuelve una entrada puntual
+export async function GET(req: NextRequest) {
+  const id = new URL(req.url).searchParams.get("id");
   const entries = readHistory();
+  if (id) {
+    const entry = entries.find((e) => e.id === id);
+    if (!entry) return NextResponse.json({ error: "No encontrada" }, { status: 404 });
+    return NextResponse.json(entry);
+  }
   return NextResponse.json(entries.slice().reverse()); // más recientes primero
 }
 

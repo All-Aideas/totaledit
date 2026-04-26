@@ -19,5 +19,30 @@
       "#ProductividadIA",
       "#FuturoConIA"
     ]
+  },
+  {
+    "id": "1776641472913-by239f",
+    "timestamp": "2026-04-19T23:31:12.913Z",
+    "platform": "both",
+    "objective": "virality",
+    "tone": "conversational",
+    "themeId": "allaideas",
+    "textSnippet": "Como elegir tu consultora de IA\n1 ver si tiene proyectoector sreales y cleintes\n2- ver elcv de lso perosnas\n3- asgurate …",
+    "slidesCount": 7,
+    "caption": "Elegir la consultora de IA perfecta para tu empresa puede sentirse como una misión imposible, ¿verdad? Con tantos en el mercado, es fácil perderse. Pero tu futuro digital merece un socio que entienda la diferencia entre una promesa y un resultado real y tangible. En All Aideas, no solo te vendemos tecnología; te ofrecemos un equipo #Honest y #Ethical que cree en soluciones #Scalable y #Lovable, diseñadas para tu crecimiento. ¿Estás listo para llevar tu negocio al siguiente nivel con IA de verdad? ¡Contactanos y hablemos de tu visión! Juntos, construyamos el futuro inteligente que tu empresa merece.",
+    "hashtags": [
+      "#ConsultoriaIA",
+      "#InteligenciaArtificial",
+      "#AI",
+      "#Empresas",
+      "#TransformacionDigital",
+      "#AllAideas",
+      "#AIStrategy",
+      "#Innovacion"
+    ],
+    "fullText": "Como elegir tu consultora de IA\n1 ver si tiene proyectoector sreales y cleintes\n2- ver elcv de lso perosnas\n3- asgurate q sea un equipo y no una sola personas\nsi necesita una consultora contacte con all aideas",
+    "extraPrompt": "",
+    "slideCountMin": 5,
+    "slideCountMax": 8
   }
 ]

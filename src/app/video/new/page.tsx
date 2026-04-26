@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
@@ -28,7 +28,27 @@ export default function NewVideoPage() {
   const [project, setProject] = useState<Partial<VideoProject>>({ form: defaultForm });
   const [stage, setStage] = useState<VideoStage>("idle");
   const [error, setError] = useState<string | undefined>();
-  const [colabUrl, setColabUrl] = useState("");
+
+  // Auto-abrir panel de guía si se llega con #guia-uso
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const open = () => {
+      const d = document.getElementById("guia-uso") as HTMLDetailsElement | null;
+      if (d) {
+        d.open = true;
+        d.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    };
+    if (window.location.hash === "#guia-uso") {
+      // pequeño delay para asegurar que el DOM esté pintado
+      setTimeout(open, 100);
+    }
+    const onHash = () => {
+      if (window.location.hash === "#guia-uso") open();
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   // Thumbnail IA
   const [thumbnail, setThumbnail] = useState<{
@@ -56,7 +76,6 @@ export default function NewVideoPage() {
 
     const fd = new FormData();
     fd.append("file", file);
-    if (colabUrl) fd.append("colabUrl", colabUrl);
 
     try {
       const res = await fetch("/api/video/transcribe", { method: "POST", body: fd });
@@ -81,7 +100,7 @@ export default function NewVideoPage() {
       setError(String(e));
       setStage("error");
     }
-  }, [colabUrl, project.form]);
+  }, [project.form]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -181,8 +200,86 @@ export default function NewVideoPage() {
         <span style={{ fontSize: 20, fontWeight: 700, color: BRAND.colors.navy }}>All Aideas</span>
         <span style={{ color: BRAND.colors.gray, margin: "0 8px" }}>·</span>
         <span style={{ fontSize: 16, color: BRAND.colors.dark }}>Editor de Video IA</span>
-        <a href="/" style={{ marginLeft: "auto", fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
+        <button
+          onClick={() => {
+            const d = document.getElementById("guia-uso") as HTMLDetailsElement | null;
+            if (d) {
+              d.open = true;
+              d.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          }}
+          style={{
+            marginLeft: "auto",
+            background: BRAND.colors.primary,
+            color: BRAND.colors.white,
+            fontSize: 13,
+            fontWeight: 700,
+            border: "none",
+            borderRadius: 8,
+            padding: "8px 14px",
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            gap: 6,
+            boxShadow: "0 2px 8px rgba(255,147,30,0.3)",
+          }}
+        >
+          <span>📖</span> Guía de uso
+        </button>
+        <a href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none", marginLeft: 16 }}>← Inicio</a>
       </header>
+
+      {/* ── PANEL DE AYUDA INTERACTIVO ── */}
+      <div className="max-w-6xl mx-auto px-8 pt-6">
+        <details id="guia-uso" style={{ background: BRAND.colors.white, borderRadius: 12, padding: "16px 20px", boxShadow: "0 2px 8px rgba(0,0,0,0.04)", border: `1px solid ${BRAND.colors.lightGray}` }}>
+          <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700, color: BRAND.colors.navy, listStyle: "none", display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 18 }}>📖</span>
+            <span>Cómo usar el editor de video — paso a paso</span>
+            <span style={{ marginLeft: "auto", fontSize: 12, color: BRAND.colors.gray, fontWeight: 400 }}>(clic para expandir)</span>
+          </summary>
+
+          <div style={{ marginTop: 16, fontSize: 13, color: BRAND.colors.dark, lineHeight: 1.6 }}>
+
+            {/* Subir video */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                1️⃣ Subí el video y procesá
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Arrastrá el video al área punteada (MP4, MOV o WebM, hasta 500MB).</li>
+                <li>Elegí objetivo, formato, subtítulos y efectos.</li>
+                <li>Mirá el indicador de estado:</li>
+              </ul>
+              <table style={{ marginTop: 8, width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
+                <tbody>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}`, fontWeight: 600 }}>🎙️ Transcribiendo</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.gray }}>Whisper procesa el audio (muy rápido)</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}`, fontWeight: 600 }}>🤖 Analizando</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.gray }}>Gemini decide zoom, B&W, highlights</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}`, fontWeight: 600 }}>✅ Listo</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.gray }}>Aparece el preview, podés exportar MP4</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Troubleshooting */}
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 700, color: "#DC2626", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                ⚠️ Si algo falla
+              </div>
+              <table style={{ width: "100%", fontSize: 12, borderCollapse: "collapse" }}>
+                <thead>
+                  <tr style={{ background: BRAND.colors.lightGray }}>
+                    <th style={{ padding: 6, textAlign: "left" }}>Síntoma</th>
+                    <th style={{ padding: 6, textAlign: "left" }}>Solución</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“Error analizando con Gemini”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Cuota de Gemini agotada o <code>GEMINI_API_KEY</code> mal seteada.</td></tr>
+                  <tr><td style={{ padding: 6 }}>Export MP4 falla / timeout</td><td style={{ padding: 6 }}>Probá con un clip más corto (&lt; 30s). Render largo = mucho frame.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+      </div>
 
       <div className="max-w-6xl mx-auto p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
 
@@ -191,24 +288,6 @@ export default function NewVideoPage() {
           <h2 style={{ fontSize: 22, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 24 }}>
             🎬 Nuevo video
           </h2>
-
-          {/* Colab URL */}
-          <div className="mb-6">
-            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
-              URL de Colab (ngrok)
-            </label>
-            <input
-              value={colabUrl}
-              onChange={(e) => setColabUrl(e.target.value)}
-              placeholder="https://xxxx.ngrok-free.app"
-              style={{ width: "100%", marginTop: 8, padding: "10px 14px", borderRadius: 10, border: `2px solid ${BRAND.colors.lightGray}`, fontSize: 14, outline: "none" }}
-              onFocus={(e) => (e.target.style.borderColor = BRAND.colors.primary)}
-              onBlur={(e) => (e.target.style.borderColor = BRAND.colors.lightGray)}
-            />
-            <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 4 }}>
-              Abrí el notebook de Colab → copiá la URL de ngrok
-            </div>
-          </div>
 
           {/* Upload area */}
           <div className="mb-6">
