@@ -4,11 +4,20 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
-## Sesión actual — 2026-04-18
+## Sesión actual — 2026-04-26
 
 ### Completado esta sesión
 
-**Export MP4 real (Feature 2 completa):**
+**Migración a Groq API (Reemplazo de Colab):**
+- ✅ Se eliminó la dependencia del notebook de Google Colab y Ngrok para la transcripción con Whisper.
+- ✅ Se agregó `fluent-ffmpeg` para extraer audio ligero localmente antes de enviar a la API.
+- ✅ La ruta `POST /api/video/transcribe` ahora envía el audio a la API de Groq (Whisper-large-v3) con `timestamp_granularities[]="word"`.
+- ✅ Se removió `colabUrl` del frontend y se simplificó el panel de ayuda y manuales.
+- ✅ Nueva variable de entorno `GROQ_API_KEY` reemplaza a `COLAB_WHISPER_URL`.
+
+---
+
+## Sesión anterior — 2026-04-18
 - ✅ `@remotion/bundler` instalado (4.0.448)
 - ✅ `src/remotion/Root.tsx` + `index.ts` — entry con composition "Video" + calculateMetadata (9:16 / 16:9 automático)
 - ✅ `POST /api/video/export` — recibe FormData (file + payload JSON), bundle, selectComposition, renderMedia h264, devuelve MP4 stream con Content-Disposition
@@ -119,5 +128,5 @@ data/
 ```env
 GEMINI_API_KEY=      # Google AI Studio
 UNSPLASH_ACCESS_KEY= # Unsplash Developers
-COLAB_WHISPER_URL=   # ngrok URL del notebook Colab (Feature 2)
+GROQ_API_KEY=        # Groq Console para Whisper API
 ```

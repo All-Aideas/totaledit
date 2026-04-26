@@ -46,7 +46,7 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 - Remotion `@remotion/player` (preview) + `@remotion/bundler` + `@remotion/renderer` (export MP4 server-side)
 - Gemini 2.5-flash → 2.0-flash fallback chain (`src/lib/gemini.ts`)
 - Imagen 3 (`imagen-3.0-generate-002`) para imágenes IA
-- Whisper en Colab + ngrok para transcripción de video
+- Whisper en Groq API para transcripción de video ultra rápida (extrae audio localmente con ffmpeg)
 - JSON local en `data/` (`history.json`, `brandkits.json`)
 
 ---
@@ -69,10 +69,10 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 ```env
 GEMINI_API_KEY=
 UNSPLASH_ACCESS_KEY=
-COLAB_WHISPER_URL=
+GROQ_API_KEY=
 ```
 
-`COLAB_WHISPER_URL` cambia cada vez que el usuario reinicia Colab — la guía del front explica cómo actualizarla.
+`GROQ_API_KEY` es necesaria para la transcripción de video con Whisper.
 
 ---
 
@@ -81,5 +81,4 @@ COLAB_WHISPER_URL=
 | Síntoma | Causa | Fix |
 |---|---|---|
 | Port 3000 en uso pero no responde | Proceso node zombi | `taskkill //PID <PID> //F`, después `npm run dev` |
-| `COLAB_WHISPER_URL no configurado` | `.env.local` vacío o sin reiniciar | Pegar URL nueva + reiniciar `npm run dev` |
-| `ERR_NGROK_3200` | Colab cerró | Reabrir notebook, Ejecutar todas, copiar URL nueva |
+| "GROQ_API_KEY no configurado" | `.env.local` vacío o sin reiniciar | Pegar API Key + reiniciar `npm run dev` |
