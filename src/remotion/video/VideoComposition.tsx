@@ -4,13 +4,44 @@ import {
   AbsoluteFill,
   useCurrentFrame,
   useVideoConfig,
-  Video,
+  Img,
+  OffthreadVideo,
   interpolate,
   spring,
   Sequence,
 } from "remotion";
-import { BRAND } from "@/lib/brand";
-import type { TranscriptionResult, VideoAnalysis, VideoForm } from "@/lib/video-types";
+import { BRAND } from "../../lib/brand";
+import type {
+  TranscriptionResult,
+  VideoAnalysis,
+  VideoForm,
+  AssetKind,
+  TopVisual,
+  ColorPalette,
+} from "../../lib/video-types";
+
+// ─── Paletas ───────────────────────────────────────────────────────────────
+// Devuelve los 3 colores clave (primary, primaryDark, navy) según la paleta
+// elegida en el form. "allAideas" mantiene el brand original; el resto son
+// presets para variar el look sin tocar el brand kit.
+
+function getPaletteColors(palette?: ColorPalette): { primary: string; primaryDark: string; navy: string } {
+  switch (palette ?? "allAideas") {
+    case "bw":
+      return { primary: "#FFFFFF", primaryDark: "#A0A0A0", navy: "#0E0E0E" };
+    case "vibrant":
+      return { primary: "#FF3D71", primaryDark: "#9C27B0", navy: "#1A237E" };
+    case "pastel":
+      return { primary: "#F4978E", primaryDark: "#F08080", navy: "#7A8FB1" };
+    case "allAideas":
+    default:
+      return {
+        primary: BRAND.colors.primary,
+        primaryDark: BRAND.colors.primaryDark,
+        navy: BRAND.colors.navy,
+      };
+  }
+}
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -19,13 +50,15 @@ export interface VideoCompositionProps {
   transcription: TranscriptionResult;
   analysis: VideoAnalysis;
   form: VideoForm;
+  // Mapa id → { url, kind } para imágenes/videos extra (assetPlacements)
+  extraAssets?: Record<string, { url: string; kind: AssetKind }>;
 }
 
 // ─── Subtitle word ────────────────────────────────────────────────────────────
 
 function SubtitleWord({
-  word, startFrame, endFrame, isActive,
-}: { word: string; startFrame: number; endFrame: number; isActive: boolean }) {
+  word, startFrame, isActive, accentColor,
+}: { word: string; startFrame: number; endFrame: number; isActive: boolean; accentColor: string }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -37,7 +70,7 @@ function SubtitleWord({
       display: "inline-block",
       opacity,
       transform: `scale(${interpolate(scale, [0, 1], [0.8, 1])})`,
-      color: isActive ? BRAND.colors.primary : BRAND.colors.white,
+      color: isActive ? accentColor : BRAND.colors.white,
       fontWeight: isActive ? 900 : 700,
       fontSize: isActive ? 52 : 46,
       textShadow: "0 2px 12px rgba(0,0,0,0.8)",
@@ -51,30 +84,58 @@ function SubtitleWord({
 
 // ─── Subtitles layer ──────────────────────────────────────────────────────────
 
-function SubtitlesLayer({ transcription }: { transcription: TranscriptionResult }) {
+function SubtitlesLayer({
+  transcription,
+  position,
+  yPercent,
+  accentColor,
+}: {
+  transcription: TranscriptionResult;
+  position: "top" | "middle" | "bottom" | "custom";
+  yPercent?: number;
+  accentColor: string;
+}) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const currentSec = frame / fps;
 
-  // Find active word index
   const activeIdx = transcription.words.findIndex(
     (w) => currentSec >= w.start && currentSec <= w.end
   );
 
-  // Show a window of ±3 words around active
   const windowStart = Math.max(0, activeIdx - 2);
   const windowEnd = Math.min(transcription.words.length - 1, activeIdx + 4);
   const visibleWords = transcription.words.slice(windowStart, windowEnd + 1);
 
   if (activeIdx < 0 && currentSec > 0.5) return null;
 
+  const positionStyles: React.CSSProperties = (() => {
+    switch (position) {
+      case "top":
+        return { justifyContent: "flex-start", alignItems: "center", paddingTop: 120 };
+      case "middle":
+        return { justifyContent: "center", alignItems: "center" };
+      case "custom": {
+        const y = Math.max(0, Math.min(100, yPercent ?? 80));
+        return {
+          justifyContent: "flex-start",
+          alignItems: "center",
+          paddingTop: `${y}%`,
+        };
+      }
+      case "bottom":
+      default:
+        return { justifyContent: "flex-end", alignItems: "center", paddingBottom: 120 };
+    }
+  })();
+
   return (
-    <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: 120, pointerEvents: "none" }}>
+    <AbsoluteFill style={{ ...positionStyles, pointerEvents: "none", zIndex: 10 }}>
       <div style={{
         maxWidth: "85%",
         textAlign: "center",
         lineHeight: 1.3,
-        background: "rgba(0,0,0,0.35)",
+        background: "rgba(0,0,0,0.55)",
         borderRadius: 16,
         padding: "12px 24px",
       }}>
@@ -85,6 +146,7 @@ function SubtitlesLayer({ transcription }: { transcription: TranscriptionResult 
             startFrame={Math.round(w.start * fps)}
             endFrame={Math.round(w.end * fps)}
             isActive={windowStart + i === activeIdx}
+            accentColor={accentColor}
           />
         ))}
       </div>
@@ -92,42 +154,43 @@ function SubtitlesLayer({ transcription }: { transcription: TranscriptionResult 
   );
 }
 
-// ─── B&W + Zoom effect ────────────────────────────────────────────────────────
+// ─── Hook: efectos activos en este frame, FILTRADOS por form.effects ─────────
+// Esto fija el bug de "marco BW pero no aparece": ahora el render solo aplica
+// los efectos que el usuario tiene tildados en el form.
 
-function EffectsLayer({ analysis, fps }: { analysis: VideoAnalysis; fps: number }) {
+function useActiveEffects(analysis: VideoAnalysis, form: VideoForm) {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
   const currentSec = frame / fps;
 
-  const activeEffects = analysis.effects.filter(
-    (e) => currentSec >= e.startSec && currentSec <= e.endSec
+  const enabled = new Set(form.effects ?? []);
+
+  const active = analysis.effects.filter(
+    (e) => enabled.has(e.type) && currentSec >= e.startSec && currentSec <= e.endSec
   );
 
-  const hasBW = activeEffects.some((e) => e.type === "bw");
-  const hasZoom = activeEffects.some((e) => e.type === "zoom");
+  const hasBW = active.some((e) => e.type === "bw");
+  const hasZoom = active.some((e) => e.type === "zoom");
 
   const zoomScale = hasZoom
     ? interpolate(frame % 30, [0, 15, 30], [1, 1.08, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })
     : 1;
 
-  return (
-    <AbsoluteFill style={{
-      filter: hasBW ? "grayscale(100%) contrast(1.1)" : undefined,
-      transform: `scale(${zoomScale})`,
-      pointerEvents: "none",
-    }} />
-  );
+  return { hasBW, zoomScale };
 }
 
 // ─── Highlight flash ──────────────────────────────────────────────────────────
 
-function HighlightLayer({ analysis, fps }: { analysis: VideoAnalysis; fps: number }) {
+function HighlightLayer({ analysis, form, fps }: { analysis: VideoAnalysis; form: VideoForm; fps: number }) {
   const frame = useCurrentFrame();
   const currentSec = frame / fps;
+
+  const enabled = new Set(form.effects ?? []);
+  if (!enabled.has("highlight")) return null;
 
   const isHighlight = analysis.effects.some(
     (e) => e.type === "highlight" && currentSec >= e.startSec && currentSec <= e.startSec + 0.3
   );
-
   if (!isHighlight) return null;
 
   const flashOpacity = interpolate(
@@ -140,60 +203,507 @@ function HighlightLayer({ analysis, fps }: { analysis: VideoAnalysis; fps: numbe
     <AbsoluteFill style={{
       background: `rgba(255, 147, 30, ${flashOpacity})`,
       pointerEvents: "none",
+      zIndex: 9,
     }} />
   );
 }
 
 // ─── Branding overlay ─────────────────────────────────────────────────────────
 
-function BrandingLayer({ title }: { title: string }) {
+function BrandingLayer({ showWatermark, primary, primaryDark }: { showWatermark: boolean; primary: string; primaryDark: string }) {
   const frame = useCurrentFrame();
   const opacity = interpolate(frame, [0, 20], [0, 1], { extrapolateRight: "clamp" });
 
   return (
-    <AbsoluteFill style={{ pointerEvents: "none" }}>
-      {/* Top bar */}
+    <AbsoluteFill style={{ pointerEvents: "none", zIndex: 11 }}>
+      {/* Barra superior — siempre visible (es estética, no marca registrada) */}
       <div style={{
         position: "absolute", top: 0, left: 0, right: 0, height: 6,
-        background: `linear-gradient(90deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
+        background: `linear-gradient(90deg, ${primaryDark}, ${primary})`,
         opacity,
       }} />
-      {/* Watermark */}
+      {/* Texto de marca — opcional via form.showWatermark */}
+      {showWatermark && (
+        <div style={{
+          position: "absolute", top: 24, right: 24,
+          fontSize: 20, fontWeight: 900, color: BRAND.colors.white,
+          opacity: opacity * 0.6, letterSpacing: 3,
+          textShadow: "0 1px 6px rgba(0,0,0,0.6)",
+        }}>
+          ALL AIDEAS
+        </div>
+      )}
+    </AbsoluteFill>
+  );
+}
+
+// ─── Kinetic typography (fallback / opción C) ────────────────────────────────
+// Animación de palabras del segmento entrando con spring + stagger.
+
+function KineticTypography({ text, localFrame, primary, primaryDark, navy }: { text: string; localFrame: number; primary: string; primaryDark: string; navy: string }) {
+  const { fps } = useVideoConfig();
+  const words = text.split(/\s+/).filter(Boolean).slice(0, 8); // máx 8 palabras visibles
+
+  return (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        background: `linear-gradient(135deg, ${navy} 0%, #0E1116 100%)`,
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "32px 48px",
+        gap: 16,
+        position: "relative",
+        overflow: "hidden",
+      }}
+    >
+      {/* Barra decorativa — usa el primary de la paleta */}
       <div style={{
-        position: "absolute", top: 24, right: 24,
-        fontSize: 20, fontWeight: 900, color: BRAND.colors.white,
-        opacity: opacity * 0.6, letterSpacing: 3,
-        textShadow: "0 1px 6px rgba(0,0,0,0.6)",
-      }}>
-        ALL AIDEAS
+        position: "absolute", left: 0, right: 0, top: 0, height: 6,
+        background: `linear-gradient(90deg, ${primaryDark}, ${primary})`,
+      }} />
+      {words.map((w, i) => {
+        const delay = i * 4;
+        const s = spring({ frame: localFrame - delay, fps, config: { damping: 12, stiffness: 180 } });
+        return (
+          <span
+            key={`${i}-${w}`}
+            style={{
+              display: "inline-block",
+              fontSize: 64,
+              fontWeight: 900,
+              letterSpacing: -1,
+              color: i % 3 === 0 ? primary : BRAND.colors.white,
+              transform: `scale(${interpolate(s, [0, 1], [0.4, 1])}) translateY(${interpolate(s, [0, 1], [40, 0])}px)`,
+              opacity: interpolate(s, [0, 1], [0, 1]),
+              textShadow: "0 4px 16px rgba(0,0,0,0.6)",
+              lineHeight: 1.1,
+            }}
+          >
+            {w}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Ken Burns helper ────────────────────────────────────────────────────────
+// Calcula transform CSS para zoom suave animado en una imagen estática.
+// 4 direcciones rotativas: in (zoom in), out (zoom out), left (pan), right (pan).
+// El zoom es leve (1.0 → 1.08) y el pan ±3% para no marear.
+
+function kenBurnsTransform(
+  localFrame: number,
+  durationFrames: number,
+  directionIdx: number,
+): string {
+  // Progreso 0→1 a lo largo del segmento
+  const t = interpolate(localFrame, [0, Math.max(1, durationFrames - 1)], [0, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const dir = ((directionIdx % 4) + 4) % 4;
+  switch (dir) {
+    case 0: {
+      // zoom-in: 1.0 → 1.08
+      const s = interpolate(t, [0, 1], [1.0, 1.08]);
+      return `scale(${s})`;
+    }
+    case 1: {
+      // zoom-out: 1.08 → 1.0
+      const s = interpolate(t, [0, 1], [1.08, 1.0]);
+      return `scale(${s})`;
+    }
+    case 2: {
+      // pan-left: scale 1.05 + translateX 0 → -3%
+      const x = interpolate(t, [0, 1], [0, -3]);
+      return `scale(1.05) translateX(${x}%)`;
+    }
+    case 3:
+    default: {
+      // pan-right: scale 1.05 + translateX 0 → +3%
+      const x = interpolate(t, [0, 1], [0, 3]);
+      return `scale(1.05) translateX(${x}%)`;
+    }
+  }
+}
+
+// ─── Top panel: render del visual activo según TopVisual ──────────────────────
+
+function TopPanelDynamic({
+  analysis,
+  extraAssets,
+  hasBW,
+  primary,
+  primaryDark,
+  navy,
+}: {
+  analysis: VideoAnalysis;
+  extraAssets: Record<string, { url: string; kind: AssetKind }>;
+  hasBW: boolean;
+  primary: string;
+  primaryDark: string;
+  navy: string;
+}) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const currentSec = frame / fps;
+  const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
+
+  const visuals = analysis.topVisuals ?? [];
+  const activeIdx = visuals.findIndex(
+    (v) => currentSec >= v.atSec && currentSec <= v.atSec + v.durationSec
+  );
+  const active: TopVisual | undefined = activeIdx >= 0 ? visuals[activeIdx] : undefined;
+
+  // Si no hay visual definido todavía → kinetic con título del análisis
+  if (!active) {
+    return <KineticTypography text={analysis.title} localFrame={frame} primary={primary} primaryDark={primaryDark} navy={navy} />
+  }
+
+  const fromFrame = Math.round(active.atSec * fps);
+  const localFrame = frame - fromFrame;
+  const durationFrames = Math.max(15, Math.round(active.durationSec * fps));
+  const entryOpacity = interpolate(localFrame, [0, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const entryScale = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 180 } });
+  // Ken Burns rota dirección por índice de visual para que cada uno se vea distinto
+  const kbTransform = kenBurnsTransform(localFrame, durationFrames, activeIdx);
+  // Combinamos: entry scale (transición de aparición) * Ken Burns scale.
+  // El entry corre los primeros ~15 frames y luego predomina Ken Burns.
+  const entryScaleVal = interpolate(entryScale, [0, 1], [0.95, 1]);
+
+  // ─── kind: kinetic ─────────────────────────────────────────────────────────
+  if (active.kind === "kinetic") {
+    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} />
+  }
+
+  // ─── kind: asset (subido por el usuario) ───────────────────────────────────
+  if (active.kind === "asset" && active.assetId) {
+    const asset = extraAssets[active.assetId];
+    if (asset) {
+      return (
+        <div
+          style={{
+            width: "100%", height: "100%", overflow: "hidden", background: "#000",
+            position: "relative",
+            opacity: entryOpacity,
+            transform: `scale(${entryScaleVal})`,
+          }}
+        >
+          {asset.kind === "image" ? (
+            // Ken Burns wrapper: solo en imágenes (en video queda mareador)
+            <div
+              style={{
+                width: "100%", height: "100%",
+                transform: kbTransform,
+                transformOrigin: "center center",
+                willChange: "transform",
+              }}
+            >
+              <Img src={asset.url} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
+            </div>
+          ) : (
+            <OffthreadVideo
+              src={asset.url}
+              muted
+              volume={0}
+              style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }}
+            />
+          )}
+        </div>
+      );
+    }
+    // asset declarado pero no en mapa → fallback kinetic
+    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} />
+  }
+
+  // ─── kind: unsplash o imagen ───────────────────────────────────────────────
+  if ((active.kind === "unsplash" || active.kind === "imagen") && active.imageUrl) {
+    return (
+      <div
+        style={{
+          width: "100%", height: "100%", overflow: "hidden", background: "#000",
+          position: "relative",
+          opacity: entryOpacity,
+          transform: `scale(${entryScaleVal})`,
+        }}
+      >
+        {/* Ken Burns wrapper sobre la imagen */}
+        <div
+          style={{
+            width: "100%", height: "100%",
+            transform: kbTransform,
+            transformOrigin: "center center",
+            willChange: "transform",
+          }}
+        >
+          <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
+        </div>
+        {/* Caption con la frase del segmento */}
+        <div
+          style={{
+            position: "absolute",
+            bottom: 16,
+            left: 16,
+            right: 16,
+            background: "rgba(0,0,0,0.55)",
+            color: BRAND.colors.white,
+            padding: "8px 16px",
+            borderRadius: 8,
+            fontSize: 22,
+            fontWeight: 700,
+            textAlign: "center",
+            lineHeight: 1.2,
+          }}
+        >
+          {active.text.length > 80 ? active.text.slice(0, 78) + "…" : active.text}
+        </div>
+        {active.kind === "unsplash" && active.credit && (
+          <div style={{
+            position: "absolute", top: 8, right: 12,
+            fontSize: 11, color: "rgba(255,255,255,0.7)",
+            background: "rgba(0,0,0,0.4)", padding: "2px 8px", borderRadius: 4,
+          }}>
+            {active.credit}
+          </div>
+        )}
       </div>
+    );
+  }
+
+  // Default
+  return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} />;
+}
+
+// ─── Bottom panel: video original SIN crop, fitted a la mitad inferior ──────
+
+function BottomPanelSpeaker({
+  videoUrl,
+  hasBW,
+  zoomScale,
+}: {
+  videoUrl: string;
+  hasBW: boolean;
+  zoomScale: number;
+}) {
+  const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
+
+  return (
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        overflow: "hidden",
+        background: "#000",
+        position: "relative",
+      }}
+    >
+      {/* OffthreadVideo: Remotion decodifica server-side con ffmpeg, evita el
+          MEDIA_ELEMENT_ERROR Format error de Chromium con codecs no soportados. */}
+      <OffthreadVideo
+        src={videoUrl}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          objectPosition: "50% 30%",
+          transform: `scale(${zoomScale})`,
+          transformOrigin: "center center",
+          filter: filterStyle,
+        }}
+      />
+    </div>
+  );
+}
+
+// ─── Split layout: 50/50 vertical PERMANENTE ─────────────────────────────────
+
+function SplitLayout({
+  videoUrl,
+  analysis,
+  form,
+  extraAssets,
+  primary,
+  primaryDark,
+  navy,
+}: {
+  videoUrl: string;
+  analysis: VideoAnalysis;
+  form: VideoForm;
+  extraAssets: Record<string, { url: string; kind: AssetKind }>;
+  primary: string;
+  primaryDark: string;
+  navy: string;
+}) {
+  const { hasBW, zoomScale } = useActiveEffects(analysis, form);
+
+  return (
+    <AbsoluteFill style={{ background: "#000" }}>
+      {/* TOP 50% — animaciones / b-roll / imágenes según contexto */}
+      <div
+        style={{
+          position: "absolute",
+          top: 0, left: 0, right: 0,
+          height: "50%",
+          overflow: "hidden",
+        }}
+      >
+        <TopPanelDynamic
+          analysis={analysis}
+          extraAssets={extraAssets}
+          hasBW={hasBW}
+          primary={primary}
+          primaryDark={primaryDark}
+          navy={navy}
+        />
+      </div>
+
+      {/* BOTTOM 50% — speaker (video original sin crop) */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 0, left: 0, right: 0,
+          height: "50%",
+          overflow: "hidden",
+        }}
+      >
+        <BottomPanelSpeaker videoUrl={videoUrl} hasBW={hasBW} zoomScale={zoomScale} />
+      </div>
+
+      {/* Línea divisoria — usa el primary de la paleta activa */}
+      <div
+        style={{
+          position: "absolute",
+          top: "50%", left: 0, right: 0,
+          height: 4,
+          transform: "translateY(-50%)",
+          background: `linear-gradient(90deg, ${primaryDark}, ${primary})`,
+          boxShadow: `0 0 12px ${primary}99`,
+          zIndex: 5,
+        }}
+      />
+    </AbsoluteFill>
+  );
+}
+
+// ─── Single layout: video full-frame con efectos en el Video real ────────────
+
+function SingleLayout({
+  videoUrl,
+  analysis,
+  form,
+  extraAssets,
+  primary,
+}: {
+  videoUrl: string;
+  analysis: VideoAnalysis;
+  form: VideoForm;
+  extraAssets: Record<string, { url: string; kind: AssetKind }>;
+  primary: string;
+}) {
+  const { hasBW, zoomScale } = useActiveEffects(analysis, form);
+  const { fps } = useVideoConfig();
+  const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
+
+  return (
+    <AbsoluteFill style={{ background: "#000" }}>
+      <OffthreadVideo
+        src={videoUrl}
+        style={{
+          width: "100%", height: "100%",
+          objectFit: "cover",
+          transform: `scale(${zoomScale})`,
+          transformOrigin: "center center",
+          filter: filterStyle,
+        }}
+      />
+
+      {(analysis.assetPlacements ?? []).map((p, idx) => {
+        const asset = extraAssets[p.assetId];
+        if (!asset) return null;
+        const fromFrame = Math.round(p.atSec * fps);
+        const durFrames = Math.max(15, Math.round(p.durationSec * fps));
+        const isFullscreen = p.mode === "fullscreen";
+        const wrapperStyle: React.CSSProperties = isFullscreen
+          ? { width: "100%", height: "100%" }
+          : {
+              position: "absolute",
+              right: 32, bottom: 220,
+              width: "32%", aspectRatio: "1 / 1",
+              border: `4px solid ${primary}`,
+              borderRadius: 12,
+              boxShadow: "0 8px 32px rgba(0,0,0,0.5)",
+              overflow: "hidden", background: "#000",
+            };
+
+        return (
+          <Sequence key={`${p.assetId}-${idx}`} from={fromFrame} durationInFrames={durFrames} layout="none">
+            <AbsoluteFill style={{ pointerEvents: "none" }}>
+              <div style={wrapperStyle}>
+                {asset.kind === "image" ? (
+                  <Img src={asset.url} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
+                ) : (
+                  <OffthreadVideo src={asset.url} muted volume={0} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
+                )}
+              </div>
+            </AbsoluteFill>
+          </Sequence>
+        );
+      })}
     </AbsoluteFill>
   );
 }
 
 // ─── Main composition ─────────────────────────────────────────────────────────
 
-export function VideoComposition({ videoUrl, transcription, analysis, form }: VideoCompositionProps) {
-  const { fps, width, height } = useVideoConfig();
+export function VideoComposition({ videoUrl, transcription, analysis, form, extraAssets }: VideoCompositionProps) {
+  const { fps } = useVideoConfig();
+  const assets = extraAssets ?? {};
+  const layout = form.layout ?? "split";
+  const showWatermark = form.showWatermark ?? true;
+  const { primary, primaryDark, navy } = getPaletteColors(form.palette);
+
+  const subtitlePosition =
+    form.subtitlePosition ?? (layout === "split" ? "middle" : "bottom");
 
   return (
     <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
-      {/* Base video */}
-      <Video src={videoUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-
-      {/* Effects (BW / zoom) — applied as CSS filters on overlay */}
-      <EffectsLayer analysis={analysis} fps={fps} />
-
-      {/* Highlight flash */}
-      <HighlightLayer analysis={analysis} fps={fps} />
-
-      {/* Subtitles */}
-      {form.subtitleStyle !== "none" && (
-        <SubtitlesLayer transcription={transcription} />
+      {layout === "split" ? (
+        <SplitLayout
+          videoUrl={videoUrl}
+          analysis={analysis}
+          form={form}
+          extraAssets={assets}
+          primary={primary}
+          primaryDark={primaryDark}
+          navy={navy}
+        />
+      ) : (
+        <SingleLayout
+          videoUrl={videoUrl}
+          analysis={analysis}
+          form={form}
+          extraAssets={assets}
+          primary={primary}
+        />
       )}
 
-      {/* Branding */}
-      <BrandingLayer title={analysis.title} />
+      <HighlightLayer analysis={analysis} form={form} fps={fps} />
+
+      {form.subtitleStyle !== "none" && (
+        <SubtitlesLayer
+          transcription={transcription}
+          position={subtitlePosition}
+          yPercent={form.subtitleYPercent}
+          accentColor={primary}
+        />
+      )}
+
+      <BrandingLayer showWatermark={showWatermark} primary={primary} primaryDark={primaryDark} />
     </AbsoluteFill>
   );
 }

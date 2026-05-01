@@ -40,6 +40,11 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Caption y hashtags** generados automáticamente
 - **Thumbnail con IA**: Gemini analiza transcripción → headline + imagen generada con Imagen 3 (16:9) + descarga directa
 - **Formatos**: 9:16 vertical / 16:9 horizontal / ambos
+- **Top panel dinámico (split layout)** con 4 estrategias rotativas: 📎 asset / 🌄 Unsplash / 🤖 Imagen IA / ✨ Kinetic typography
+- **Ken Burns sutil** en el panel superior — zoom-in/out + pan-left/right alternando por segmento
+- **Editor por-visual** — corregir lo que la IA eligió: subir foto propia o volver a texto animado
+- **Watermark toggle + 4 paletas** (All Aideas / B&N / Vibrante / Pastel)
+- **Export async con polling** — barra de progreso real, hasta 30 min, streaming MP4 al finalizar
 
 ### 🏠 Home dashboard
 - Stats del historial en tiempo real (publicaciones + slides)
@@ -47,6 +52,17 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - Última publicación generada con caption preview
 
 ### Completado recientemente
+
+**Sprint 4 — Export robusto + edición fina (2026-04-30):**
+- **Export async con barra de progreso real** — `POST /api/video/export` retorna `202 + { jobId }`, frontend pollea `/status` cada 800ms (hasta 30 min) y descarga vía `/download` streaming.
+- **Servidor http efímero** para Remotion (`startTmpServer` en `127.0.0.1:0`) — resuelve `Can only download URLs starting with http://` cuando los assets están en tmp.
+- **Timeouts Remotion** subidos a 5 min para `selectComposition` y `renderMedia` — fix `delayRender ... not cleared after 28000ms` con videos pesados.
+- **Top visuals con Ken Burns sutil** — 4 direcciones rotativas (zoom-in, zoom-out, pan-left, pan-right) por segmento; combina con kinetic typography.
+- **Editor por-visual del top panel** — corregir lo que la IA eligió: subir foto propia (`📎 Reemplazar`) o quitar imagen (`✖ Usar texto`). Barra indeterminada durante reconfección.
+- **Watermark toggle** — apagar marca "ALL AIDEAS" desde el form (`form.showWatermark`).
+- **Paletas de colores** — 4 presets (`allAideas`, `bw`, `vibrant`, `pastel`) que reemplazan acentos de subtítulos, divider, branding.
+
+**Sprints anteriores:**
 - **Export MP4 real** con `@remotion/bundler` + `renderMedia` — render server-side h264, download directo
 - **Thumbnails 128×128 con título visible** — strip de miniaturas con badges de número/status y hover lift
 - **Hero en home** con gradient navy→orange y pill "Content Studio con IA"

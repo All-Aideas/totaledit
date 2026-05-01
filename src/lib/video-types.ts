@@ -25,6 +25,47 @@ export interface VideoEffect {
   label?: string;      // descripción del momento (de Gemini)
 }
 
+// ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
+
+export type AssetKind = "image" | "video";
+export type AssetMode = "fullscreen" | "overlay";
+
+export interface ExtraAssetMeta {
+  id: string;            // identificador estable (ej. "asset-0", "asset-1")
+  kind: AssetKind;
+  filename: string;
+  durationSec?: number;  // solo para video — duración real del archivo
+  preferredDurationSec?: number;  // override del usuario para el placement (1-10s)
+  preferredMode?: AssetMode;       // override del usuario: fullscreen | overlay | undefined (lo decide Gemini)
+}
+
+export interface AssetPlacement {
+  assetId: string;       // id del ExtraAssetMeta
+  atSec: number;         // segundo del video principal donde aparece
+  durationSec: number;   // cuánto se ve en pantalla
+  mode: AssetMode;       // "fullscreen" reemplaza visualmente; "overlay" pip esquina
+  label?: string;        // descripción del momento (de Gemini)
+}
+
+// ─── Top visuals (panel superior del split) ───────────────────────────────────
+// Cada TopVisual es un segmento del video donde el panel superior muestra UN
+// contenido distinto al speaker (asset extra, foto Unsplash, imagen IA, o
+// tipografía animada). Se generan a partir del texto transcripto por Whisper.
+
+export type TopVisualKind = "asset" | "unsplash" | "imagen" | "kinetic";
+
+export interface TopVisual {
+  atSec: number;          // segundo donde arranca este visual
+  durationSec: number;    // cuánto dura en pantalla
+  kind: TopVisualKind;
+  text: string;           // texto/frase del segmento (sirve como prompt + caption)
+  // Opcionales según kind:
+  assetId?: string;       // si kind="asset" → id del ExtraAssetMeta
+  imageUrl?: string;      // si kind="unsplash" o "imagen" → URL final (regular o data:base64)
+  query?: string;         // keyword usado para Unsplash, o prompt para Imagen
+  credit?: string;        // si Unsplash, atribución del fotógrafo
+}
+
 // ─── AI Analysis ──────────────────────────────────────────────────────────────
 
 export interface VideoAnalysis {
@@ -33,19 +74,40 @@ export interface VideoAnalysis {
   caption: string;      // caption para RRSS
   hashtags: string[];
   splitScreenAt?: number[];  // timestamps en segundos donde poner split-screen
+  assetPlacements?: AssetPlacement[];  // dónde insertar las imágenes/b-roll extra
+  topVisuals?: TopVisual[];  // secuencia de visuales para el panel superior (split layout)
 }
 
 // ─── Video Form ───────────────────────────────────────────────────────────────
 
 export type VideoFormat = "9:16" | "16:9" | "both";
 export type SubtitleStyle = "word-by-word" | "sentence" | "none";
+// Posición vertical de los subtítulos en el video. "custom" usa subtitleYPercent (0-100).
+export type SubtitlePosition = "top" | "middle" | "bottom" | "custom";
+// "split" = vertical split permanente (top dinámico, bottom speaker face-crop) — propuesta de valor
+// "single" = video full-frame clásico
+export type VideoLayout = "split" | "single";
+
+// Estrategias para llenar el top panel del split-screen.
+// El usuario activa/desactiva cada una y el server alterna round-robin entre las activas.
+export type TopStrategy = "asset" | "unsplash" | "imagen" | "kinetic";
+
+// Paletas pre-definidas que reemplazan a los colores del brand kit en el render.
+// "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel.
+export type ColorPalette = "allAideas" | "bw" | "vibrant" | "pastel";
 
 export interface VideoForm {
   objective: "virality" | "educational" | "promotional";
   tone: "formal" | "conversational" | "motivational";
   format: VideoFormat;
+  layout?: VideoLayout;                  // default: "split"
   subtitleStyle: SubtitleStyle;
+  subtitlePosition?: SubtitlePosition;  // default: "middle" en split, "bottom" en single
+  subtitleYPercent?: number;             // 0-100, sólo si subtitlePosition === "custom"
   effects: EffectType[];
+  topStrategies?: TopStrategy[];         // default: ["asset","unsplash","imagen","kinetic"]
+  showWatermark?: boolean;               // default: true — si false oculta "ALL AIDEAS" en BrandingLayer
+  palette?: ColorPalette;                // default: "allAideas"
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────

@@ -1,44 +1,205 @@
 import { NextRequest, NextResponse } from "next/server";
-import { promises as fs } from "fs";
+import { createReadStream, promises as fs, statSync } from "fs";
+import http from "http";
+import { AddressInfo } from "net";
 import path from "path";
 import os from "os";
-import type { TranscriptionResult, VideoAnalysis, VideoForm } from "@/lib/video-types";
+import type { TranscriptionResult, VideoAnalysis, VideoForm, ExtraAssetMeta, AssetKind } from "@/lib/video-types";
+import { createJob, setJobState, setJobCleanup, type ExportJobStep } from "@/lib/export-jobs";
+
+// Mini HTTP server efímero que sirve los archivos de tmpDir.
+// Remotion exige URLs http(s); no acepta file://.
+function startTmpServer(tmpDir: string): Promise<{ baseUrl: string; close: () => Promise<void> }> {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const reqPath = decodeURIComponent((req.url ?? "/").split("?")[0]);
+        const safeName = path.basename(reqPath);
+        const filePath = path.join(tmpDir, safeName);
+        if (!filePath.startsWith(tmpDir)) {
+          res.statusCode = 403;
+          res.end("Forbidden");
+          return;
+        }
+        const st = statSync(filePath);
+        const ext = path.extname(safeName).toLowerCase();
+        const contentType =
+          ext === ".mp4" || ext === ".mov" ? "video/mp4" :
+          ext === ".webm" ? "video/webm" :
+          ext === ".png" ? "image/png" :
+          ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" :
+          "application/octet-stream";
+        res.setHeader("Content-Type", contentType);
+        res.setHeader("Content-Length", String(st.size));
+        res.setHeader("Accept-Ranges", "bytes");
+        const range = req.headers.range;
+        if (range) {
+          const m = /bytes=(\d+)-(\d*)/.exec(range);
+          if (m) {
+            const start = parseInt(m[1], 10);
+            const end = m[2] ? parseInt(m[2], 10) : st.size - 1;
+            res.statusCode = 206;
+            res.setHeader("Content-Range", `bytes ${start}-${end}/${st.size}`);
+            res.setHeader("Content-Length", String(end - start + 1));
+            createReadStream(filePath, { start, end }).pipe(res);
+            return;
+          }
+        }
+        createReadStream(filePath).pipe(res);
+      } catch {
+        res.statusCode = 404;
+        res.end("Not found");
+      }
+    });
+
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address() as AddressInfo;
+      const baseUrl = `http://127.0.0.1:${addr.port}`;
+      resolve({
+        baseUrl,
+        close: () => new Promise<void>((res) => server.close(() => res())),
+      });
+    });
+  });
+}
 
 // Runtime node obligatorio: Remotion usa Puppeteer/Chromium, no funciona en edge
 export const runtime = "nodejs";
 export const maxDuration = 300; // 5 min
 
+const CHROMIUM_OPTIONS = {
+  disableWebSecurity: true,
+  ignoreCertificateErrors: true,
+} as const;
+
+function hintForStep(step: ExportJobStep | "parse_form_data"): string {
+  switch (step) {
+    case "init": return "Inicialización falló. Reintentá.";
+    case "tmp_write_input": return "No se pudo guardar el video en tmp. Revisá espacio en disco.";
+    case "tmp_write_assets": return "No se pudo guardar los assets extra en tmp.";
+    case "start_tmp_server": return "No se pudo levantar el servidor http efímero para servir los archivos a Remotion.";
+    case "remotion_bundle": return "Bundle de Remotion falló. Revisá imports en src/remotion/* (sin alias @/).";
+    case "remotion_select_composition": return "selectComposition falló. Revisá los inputProps de la composición.";
+    case "remotion_render": return "Render falló. Mirá la consola del server para el stack de Remotion.";
+    case "tmp_read_output": return "No se pudo leer el MP4 generado de tmp.";
+    case "parse_form_data": return "Body inválido. Reintentá la subida del video.";
+    default: return "Reintentá. Si persiste, mirá la terminal de dev.";
+  }
+}
+
+// POST: devuelve inmediatamente { jobId } y arranca el render en background.
+// El cliente debe pollear /api/video/export/status?jobId=X y descargar
+// con /api/video/export/download?jobId=X cuando state.status === "done".
 export async function POST(req: NextRequest) {
-  let tmpVideoPath = "";
-  let tmpOutputPath = "";
+  let tmpDir = "";
   try {
     const fd = await req.formData();
     const file = fd.get("file");
     const payloadRaw = fd.get("payload");
     if (!(file instanceof Blob)) {
-      return NextResponse.json({ error: "Archivo de video requerido" }, { status: 400 });
+      return NextResponse.json({ error: "Archivo de video requerido", step: "parse_form_data", hint: hintForStep("parse_form_data") }, { status: 400 });
     }
     if (typeof payloadRaw !== "string") {
-      return NextResponse.json({ error: "Payload de render requerido" }, { status: 400 });
+      return NextResponse.json({ error: "Payload de render requerido", step: "parse_form_data", hint: hintForStep("parse_form_data") }, { status: 400 });
     }
 
     const payload = JSON.parse(payloadRaw) as {
       transcription: TranscriptionResult;
       analysis: VideoAnalysis;
       form: VideoForm;
+      extraAssetsMeta?: ExtraAssetMeta[];
     };
 
-    // Guardar el video en tmp
+    // Sincronía obligatoria: parse formData + write tmp deben pasar ANTES de
+    // devolver al cliente (los Blobs viven en el scope del request).
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "te-video-"));
+    const tmpVideoPath = path.join(tmpDir, "input.mp4");
+    const tmpOutputPath = path.join(tmpDir, "output.mp4");
+
     const buf = Buffer.from(await file.arrayBuffer());
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "te-video-"));
-    tmpVideoPath = path.join(tmpDir, "input.mp4");
-    tmpOutputPath = path.join(tmpDir, "output.mp4");
     await fs.writeFile(tmpVideoPath, buf);
 
-    // Import dinámico — evita bundling de bundler/renderer en el cliente
+    const extraAssets: Record<string, { url: string; kind: AssetKind }> = {};
+    const assetFilenames: Record<string, string> = {};
+    const meta = payload.extraAssetsMeta ?? [];
+    for (const m of meta) {
+      const blob = fd.get(`extra_${m.id}`);
+      if (!(blob instanceof Blob)) continue;
+      const ext = m.filename.includes(".") ? m.filename.slice(m.filename.lastIndexOf(".")) : "";
+      const assetFilename = `${m.id}${ext || (m.kind === "image" ? ".png" : ".mp4")}`;
+      const assetPath = path.join(tmpDir, assetFilename);
+      const assetBuf = Buffer.from(await blob.arrayBuffer());
+      await fs.writeFile(assetPath, assetBuf);
+      assetFilenames[m.id] = assetFilename;
+      extraAssets[m.id] = { url: "", kind: m.kind };
+    }
+
+    const jobId = createJob();
+    const tmpDirCaptured = tmpDir;
+    const filename = `total-edit-${Date.now()}.mp4`;
+
+    // Cleanup: se ejecuta tras /download, o por GC de jobs viejos.
+    setJobCleanup(jobId, async () => {
+      await fs.rm(tmpDirCaptured, { recursive: true, force: true }).catch(() => {});
+    });
+
+    // Render en background — NO awaiteamos.
+    void runExportJob({
+      jobId,
+      tmpDir: tmpDirCaptured,
+      tmpVideoPath,
+      tmpOutputPath,
+      filename,
+      payload,
+      extraAssets,
+      assetFilenames,
+    });
+
+    return NextResponse.json({ jobId, filename }, { status: 202 });
+  } catch (err) {
+    if (tmpDir) {
+      fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`[/api/video/export] parse_form_data FAILED:`, msg);
+    return NextResponse.json(
+      { error: msg, step: "parse_form_data", hint: hintForStep("parse_form_data") },
+      { status: 500 }
+    );
+  }
+}
+
+// ─── Render job (corre en background, actualiza el job state) ────────────────
+async function runExportJob(args: {
+  jobId: string;
+  tmpDir: string;
+  tmpVideoPath: string;
+  tmpOutputPath: string;
+  filename: string;
+  payload: { transcription: TranscriptionResult; analysis: VideoAnalysis; form: VideoForm; extraAssetsMeta?: ExtraAssetMeta[] };
+  extraAssets: Record<string, { url: string; kind: AssetKind }>;
+  assetFilenames: Record<string, string>;
+}) {
+  const { jobId, tmpDir, tmpVideoPath, tmpOutputPath, filename, payload, extraAssets, assetFilenames } = args;
+  let step: ExportJobStep = "init";
+  let tmpServer: { baseUrl: string; close: () => Promise<void> } | null = null;
+
+  try {
+    step = "start_tmp_server";
+    setJobState(jobId, { status: "running", step, progress: 0.02, message: "Levantando servidor http efímero..." });
+    tmpServer = await startTmpServer(tmpDir);
+    for (const id of Object.keys(extraAssets)) {
+      extraAssets[id].url = `${tmpServer.baseUrl}/${assetFilenames[id]}`;
+    }
+
+    void tmpVideoPath; // ya no construimos URL desde el path; va por baseUrl
+
     const { bundle } = await import("@remotion/bundler");
     const { renderMedia, selectComposition } = await import("@remotion/renderer");
 
+    step = "remotion_bundle";
+    setJobState(jobId, { status: "running", step, progress: 0.05, message: "Bundleando composición..." });
     const entryPoint = path.join(process.cwd(), "src", "remotion", "index.ts");
     const bundleLocation = await bundle({
       entryPoint,
@@ -46,47 +207,77 @@ export async function POST(req: NextRequest) {
     });
 
     const inputProps = {
-      videoUrl: `file://${tmpVideoPath.replace(/\\/g, "/")}`,
+      videoUrl: `${tmpServer.baseUrl}/input.mp4`,
       transcription: payload.transcription,
       analysis: payload.analysis,
       form: payload.form,
+      extraAssets,
     };
 
+    step = "remotion_select_composition";
+    setJobState(jobId, { status: "running", step, progress: 0.10, message: "Seleccionando composición..." });
     const composition = await selectComposition({
       serveUrl: bundleLocation,
       id: "Video",
       inputProps,
+      chromiumOptions: CHROMIUM_OPTIONS,
+      // Default 28s alcanza para metadatos pero falla con videos pesados.
+      // 5 min cubre casos extremos sin quedarse colgado para siempre.
+      timeoutInMilliseconds: 5 * 60 * 1000,
     });
 
+    step = "remotion_render";
+    setJobState(jobId, { status: "running", step, progress: 0.12, message: "Renderizando frames..." });
     await renderMedia({
       composition,
       serveUrl: bundleLocation,
       codec: "h264",
       outputLocation: tmpOutputPath,
       inputProps,
-    });
-
-    const output = await fs.readFile(tmpOutputPath);
-    const outputArr = new Uint8Array(output);
-
-    // Limpieza en background (no bloquea la respuesta)
-    fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-
-    return new NextResponse(outputArr, {
-      status: 200,
-      headers: {
-        "Content-Type": "video/mp4",
-        "Content-Disposition": `attachment; filename="total-edit-${Date.now()}.mp4"`,
-        "Content-Length": String(outputArr.byteLength),
+      chromiumOptions: CHROMIUM_OPTIONS,
+      // Sube el timeout de delayRender (default 28s). Cubre fetch del input.mp4
+      // por el proxy interno de Remotion en videos pesados o cuando ffmpeg
+      // tarda más en decodificar.
+      timeoutInMilliseconds: 5 * 60 * 1000,
+      // Remotion expone progress 0-1 en el callback. Lo mapeamos al rango 0.12–0.95
+      // para dejar margen para los pasos de bundle/select previos y de read final.
+      onProgress: ({ progress }) => {
+        const pct = 0.12 + progress * 0.83;
+        setJobState(jobId, {
+          status: "running",
+          step: "remotion_render",
+          progress: pct,
+          message: `Renderizando... ${Math.round(progress * 100)}% de frames`,
+        });
       },
     });
-  } catch (err) {
-    // Cleanup best-effort
-    if (tmpVideoPath) {
-      const dir = path.dirname(tmpVideoPath);
-      fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+
+    step = "tmp_read_output";
+    setJobState(jobId, { status: "running", step, progress: 0.97, message: "Finalizando..." });
+    // No leemos el archivo a memoria — lo deja en tmpOutputPath y /download lo streamea
+    const st = await fs.stat(tmpOutputPath);
+    if (st.size === 0) {
+      throw new Error("MP4 generado tiene 0 bytes");
     }
+
+    setJobState(jobId, {
+      status: "done",
+      outputPath: tmpOutputPath,
+      filename,
+    });
+  } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return NextResponse.json({ error: "Render falló", detail: msg }, { status: 500 });
+    console.error(`[export job ${jobId}] step=${step} FAILED:`, msg);
+    setJobState(jobId, {
+      status: "error",
+      step,
+      error: msg,
+      hint: hintForStep(step),
+    });
+  } finally {
+    // Cerrar servidor http efímero (siempre)
+    if (tmpServer) {
+      await tmpServer.close().catch(() => {});
+    }
   }
 }

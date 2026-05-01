@@ -4,14 +4,54 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
-import type { VideoProject, VideoForm, EffectType, VideoStage } from "@/lib/video-types";
+import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, ColorPalette } from "@/lib/video-types";
+
+// ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
+// Estructura local en el cliente: además del meta, guardamos el File y un objectURL
+// para previsualizar. Cuando llamamos /analyze mandamos el meta; cuando llamamos
+// /export adjuntamos los Files como FormData.
+interface ExtraAssetLocal extends ExtraAssetMeta {
+  file: File;
+  previewUrl: string;
+}
+
+function detectAssetKind(file: File): AssetKind {
+  return file.type.startsWith("video/") ? "video" : "image";
+}
 
 const defaultForm: VideoForm = {
   objective: "virality",
   tone: "conversational",
   format: "9:16",
+  layout: "split",
   subtitleStyle: "word-by-word",
   effects: ["zoom", "bw", "highlight"],
+  topStrategies: ["asset", "unsplash", "imagen", "kinetic"],
+  showWatermark: true,
+  palette: "allAideas",
+};
+
+const STRATEGY_LABEL: Record<TopStrategy, string> = {
+  asset: "📎 Material extra (foto que vos subiste)",
+  unsplash: "🌄 Unsplash (foto real buscada en internet)",
+  imagen: "🤖 Gemini Imagen (imagen generada por IA)",
+  kinetic: "✨ Texto animado (frase con tipografía cinética)",
+};
+
+// Paletas de color disponibles para el render. allAideas mantiene el brand.
+const PALETTE_LABEL: Record<ColorPalette, string> = {
+  allAideas: "🎨 All Aideas (naranja + slate)",
+  bw: "⬛ Blanco y negro",
+  vibrant: "🌈 Vibrante (magenta + violeta)",
+  pastel: "🌸 Pastel (coral + lavanda)",
+};
+
+// Swatches de cada paleta para el preview en los botones (primary, primaryDark, navy)
+const PALETTE_SWATCHES: Record<ColorPalette, [string, string, string]> = {
+  allAideas: ["#FFA800", "#FF6F00", "#425066"],
+  bw: ["#FFFFFF", "#A0A0A0", "#0E0E0E"],
+  vibrant: ["#FF3D71", "#9C27B0", "#1A237E"],
+  pastel: ["#F4978E", "#F08080", "#7A8FB1"],
 };
 
 const STAGE_LABELS: Record<VideoStage, string> = {
@@ -59,12 +99,99 @@ export default function NewVideoPage() {
   const [thumbnailError, setThumbnailError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  // Material extra (imágenes / b-roll). Se intercala en el video según Gemini.
+  const [extraAssets, setExtraAssets] = useState<ExtraAssetLocal[]>([]);
+  const [reanalyzing, setReanalyzing] = useState(false);
+  const [topVisualsLoading, setTopVisualsLoading] = useState(false);
+  const [topVisualsError, setTopVisualsError] = useState<string | null>(null);
+  const extraFileRef = useRef<HTMLInputElement>(null);
+
+  const addExtraAssets = useCallback((files: File[]) => {
+    const fresh: ExtraAssetLocal[] = files.map((file, i) => ({
+      id: `asset-${Date.now()}-${i}`,
+      kind: detectAssetKind(file),
+      filename: file.name,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setExtraAssets((prev) => [...prev, ...fresh]);
+  }, []);
+
+  const removeExtraAsset = useCallback((id: string) => {
+    setExtraAssets((prev) => {
+      const target = prev.find((a) => a.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((a) => a.id !== id);
+    });
+  }, []);
+
+  const updateExtraAsset = useCallback((id: string, patch: Partial<Pick<ExtraAssetLocal, "preferredDurationSec" | "preferredMode">>) => {
+    setExtraAssets((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  }, []);
+
+  // ─── Editor por-visual del top panel ────────────────────────────────────
+  // El usuario puede corregir cada visual elegido por la IA: reemplazarlo con
+  // su propia foto (se suma a extraAssets como kind=asset) o sacar la foto y
+  // dejar solo texto animado (kind=kinetic). Mantiene atSec/durationSec/text.
+
+  const replaceTopVisualWithUpload = useCallback((visualIdx: number, file: File) => {
+    const id = `asset-replace-${Date.now()}-${visualIdx}`;
+    const newAsset: ExtraAssetLocal = {
+      id,
+      kind: detectAssetKind(file),
+      filename: file.name,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    };
+    setExtraAssets((prev) => [...prev, newAsset]);
+    setProject((p) => {
+      if (!p.analysis?.topVisuals) return p;
+      const visuals = p.analysis.topVisuals.map((v, i) =>
+        i === visualIdx ? { ...v, kind: "asset" as const, assetId: id, imageUrl: undefined, query: undefined, credit: undefined } : v
+      );
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+    });
+  }, []);
+
+  const removeTopVisualImage = useCallback((visualIdx: number) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals) return p;
+      const visuals = p.analysis.topVisuals.map((v, i) =>
+        i === visualIdx ? { ...v, kind: "kinetic" as const, assetId: undefined, imageUrl: undefined, query: undefined, credit: undefined } : v
+      );
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+    });
+  }, []);
+
+  // Cleanup de los object URLs al desmontar
+  useEffect(() => {
+    return () => {
+      extraAssets.forEach((a) => URL.revokeObjectURL(a.previewUrl));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const FPS = 30;
   const totalFrames = project.transcription
     ? Math.ceil(project.transcription.duration * FPS)
     : 300;
 
   // ─── Upload + transcribe ──────────────────────────────────────────────────
+
+  // Parsea la respuesta de forma segura. Si el server devuelve HTML (error Next.js)
+  // en vez de JSON, devuelve el texto crudo como `detail` para que sea debuggeable.
+  async function safeJson(res: Response): Promise<{ ok: boolean; data: Record<string, unknown> }> {
+    const text = await res.text();
+    try {
+      return { ok: res.ok, data: JSON.parse(text) };
+    } catch {
+      return {
+        ok: false,
+        data: { error: `HTTP ${res.status} — respuesta no es JSON`, detail: text.slice(0, 300) },
+      };
+    }
+  }
+
   const handleFile = useCallback(async (file: File) => {
     setStage("uploading");
     setError(undefined);
@@ -78,29 +205,121 @@ export default function NewVideoPage() {
     fd.append("file", file);
 
     try {
+      // PASO 1 — Transcripción
       const res = await fetch("/api/video/transcribe", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) { setError(data.error); setStage("error"); return; }
+      const { ok: ok1, data } = await safeJson(res);
+      if (!ok1) {
+        setError(`✅ Video subido · ❌ Transcripción falló: ${data.detail ?? data.error}`);
+        setStage("error");
+        return;
+      }
 
-      setProject((p) => ({ ...p, transcription: data }));
+      setProject((p) => ({ ...p, transcription: data as unknown as TranscriptionResult }));
       setStage("analyzing");
 
-      // Auto-analyze
+      // PASO 2 — Análisis con Gemini
+      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
+        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+      }));
       const res2 = await fetch("/api/video/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transcription: data, form: project.form ?? defaultForm }),
+        body: JSON.stringify({ transcription: data, form: project.form ?? defaultForm, extraAssets: extraAssetsMeta }),
       });
-      const analysis = await res2.json();
-      if (!res2.ok) { setError(analysis.error); setStage("error"); return; }
+      const { ok: ok2, data: analysis } = await safeJson(res2);
+      if (!ok2) {
+        setError(`✅ Transcripto · ❌ Análisis IA falló: ${analysis.detail ?? analysis.error}`);
+        setStage("error");
+        return;
+      }
 
-      setProject((p) => ({ ...p, analysis }));
+      const analysisTyped = analysis as unknown as VideoAnalysis;
+      setProject((p) => ({ ...p, analysis: analysisTyped }));
+
+      // PASO 3 — Generar top visuals (Unsplash/Imagen/Kinetic alternados)
+      const transcriptionTyped = data as unknown as TranscriptionResult;
+      const visuals = await generateTopVisualsFor(transcriptionTyped, extraAssetsMeta, (project.form ?? defaultForm).topStrategies);
+      if (visuals) {
+        setProject((p) => ({
+          ...p,
+          analysis: { ...(p.analysis as VideoAnalysis | undefined ?? analysisTyped), topVisuals: visuals },
+        }));
+      }
+
       setStage("ready");
     } catch (e) {
-      setError(String(e));
+      setError(`❌ Error de red inesperado: ${String(e)}`);
       setStage("error");
     }
-  }, [project.form]);
+  }, [project.form, extraAssets]);
+
+  // ─── Generar topVisuals (alternando estrategias) ─────────────────────────
+  // Llamado tras transcribe+analyze, y opcionalmente cuando el usuario re-analiza
+  // o cambia las estrategias activas.
+  async function generateTopVisualsFor(
+    transcription: TranscriptionResult,
+    extraAssetsMeta: ExtraAssetMeta[],
+    strategies?: TopStrategy[],
+  ): Promise<TopVisual[] | null> {
+    setTopVisualsLoading(true);
+    setTopVisualsError(null);
+    try {
+      const res = await fetch("/api/video/segment-visuals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transcription, extraAssets: extraAssetsMeta, strategies }),
+      });
+      const { ok, data } = await safeJson(res);
+      if (!ok) {
+        setTopVisualsError(`✅ Analizado · ❌ Visuales top falló: ${data.detail ?? data.error}`);
+        return null;
+      }
+      return (data as { topVisuals: TopVisual[] }).topVisuals;
+    } catch (e) {
+      setTopVisualsError(`❌ Visuales top error de red: ${String(e)}`);
+      return null;
+    } finally {
+      setTopVisualsLoading(false);
+    }
+  }
+
+  // Botón para regenerar SOLO los visuales del top (sin re-transcribir ni re-analizar).
+  // Útil cuando el usuario tilda/destilda estrategias.
+  const regenerateTopVisuals = useCallback(async () => {
+    if (!project.transcription) return;
+    const meta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
+      id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+    }));
+    const visuals = await generateTopVisualsFor(project.transcription, meta, (project.form ?? defaultForm).topStrategies);
+    if (visuals) {
+      setProject((p) => ({
+        ...p,
+        analysis: p.analysis ? { ...p.analysis, topVisuals: visuals } : p.analysis,
+      }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.transcription, project.form, extraAssets]);
+
+  // Re-analyze cuando cambian los assets extra después de la transcripción inicial
+  const reanalyzeWithAssets = useCallback(async () => {
+    if (!project.transcription) return;
+    setReanalyzing(true);
+    try {
+      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
+        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+      }));
+      const res = await fetch("/api/video/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transcription: project.transcription, form: project.form ?? defaultForm, extraAssets: extraAssetsMeta }),
+      });
+      const { ok, data: analysis } = await safeJson(res);
+      if (ok) setProject((p) => ({ ...p, analysis: analysis as unknown as VideoAnalysis }));
+      else setError(`✅ Transcripto · ❌ Re-análisis falló: ${analysis.detail ?? analysis.error}`);
+    } finally {
+      setReanalyzing(false);
+    }
+  }, [project.transcription, project.form, extraAssets]);
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -123,33 +342,101 @@ export default function NewVideoPage() {
 
   const isReady = stage === "ready" && project.transcription && project.analysis && project.videoUrl;
 
-  // ─── Export MP4 ─────────────────────────────────────────────────────────
+  // ─── Export MP4 (job async + polling) ────────────────────────────────────
   const [exportLoading, setExportLoading] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  // Progreso 0-1 + mensaje legible. Se actualiza con polling a /status.
+  const [exportProgress, setExportProgress] = useState<number>(0);
+  const [exportMessage, setExportMessage] = useState<string>("");
 
   async function handleExport() {
     if (!project.videoFile || !project.transcription || !project.analysis) return;
     setExportLoading(true);
     setExportError(null);
+    setExportProgress(0);
+    setExportMessage("Subiendo video...");
     try {
       const fd = new FormData();
       fd.append("file", project.videoFile);
+      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
+        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+      }));
       fd.append("payload", JSON.stringify({
         transcription: project.transcription,
         analysis: project.analysis,
         form: project.form ?? defaultForm,
+        extraAssetsMeta,
       }));
+      for (const a of extraAssets) {
+        fd.append(`extra_${a.id}`, a.file, a.filename);
+      }
+
+      // PASO 1 — Encolar job (devuelve { jobId } inmediatamente)
       const res = await fetch("/api/video/export", { method: "POST", body: fd });
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        setExportError(`Error ${res.status}: ${err.detail ?? err.error ?? "render falló"}`);
+        const { data: err } = await safeJson(res);
+        setExportError(`✅ Transcripto · ✅ Analizado · ❌ Render falló: ${err.detail ?? err.error ?? "error desconocido"}`);
         return;
       }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
+      const { data } = await safeJson(res);
+      const jobId = (data as { jobId?: string }).jobId;
+      const filename = (data as { filename?: string }).filename ?? `total-edit-${Date.now()}.mp4`;
+      if (!jobId) {
+        setExportError("❌ Server no devolvió jobId — refrescá y reintentá");
+        return;
+      }
+
+      // PASO 2 — Polling cada 800ms hasta done|error
+      setExportMessage("Render encolado...");
+      const POLL_MS = 800;
+      // Timeout máximo: 30 minutos. Renders largos con OffthreadVideo + ffmpeg
+      // pueden pasar de 10 min en videos de >2 min con muchos efectos.
+      const MAX_POLLS = (30 * 60 * 1000) / POLL_MS;
+      let polls = 0;
+      while (true) {
+        if (polls++ > MAX_POLLS) {
+          setExportError("❌ Render tardó más de 10 minutos — abortando polling");
+          return;
+        }
+        await new Promise((r) => setTimeout(r, POLL_MS));
+        const sRes = await fetch(`/api/video/export/status?jobId=${encodeURIComponent(jobId)}`);
+        const { ok, data: sData } = await safeJson(sRes);
+        if (!ok) {
+          setExportError(`❌ Polling falló: ${sData.error ?? "estado desconocido"}`);
+          return;
+        }
+        const status = (sData as { status?: string }).status;
+        if (status === "done") {
+          setExportProgress(1);
+          setExportMessage("✅ Listo, descargando...");
+          break;
+        }
+        if (status === "error") {
+          const e = sData as { step?: string; error?: string; hint?: string };
+          setExportError(`❌ Render falló en paso "${e.step}": ${e.error ?? "error desconocido"}${e.hint ? ` — ${e.hint}` : ""}`);
+          return;
+        }
+        // running / queued
+        const p = typeof (sData as { progress?: unknown }).progress === "number"
+          ? (sData as { progress: number }).progress
+          : 0;
+        const msg = (sData as { message?: string }).message ?? "Procesando...";
+        setExportProgress(p);
+        setExportMessage(msg);
+      }
+
+      // PASO 3 — Descargar el MP4 final
+      const dRes = await fetch(`/api/video/export/download?jobId=${encodeURIComponent(jobId)}`);
+      if (!dRes.ok) {
+        const { data: err } = await safeJson(dRes);
+        setExportError(`✅ Render OK · ❌ Descarga falló: ${err.detail ?? err.error ?? "error desconocido"}`);
+        return;
+      }
+      const finalBlob = await dRes.blob();
+      const url = URL.createObjectURL(finalBlob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `total-edit-${Date.now()}.mp4`;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -231,14 +518,14 @@ export default function NewVideoPage() {
 
       {/* ── PANEL DE AYUDA INTERACTIVO ── */}
       <div className="max-w-6xl mx-auto px-8 pt-6">
-        <details id="guia-uso" style={{ background: BRAND.colors.white, borderRadius: 12, padding: "16px 20px", boxShadow: "0 2px 8px rgba(0,0,0,0.04)", border: `1px solid ${BRAND.colors.lightGray}` }}>
-          <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700, color: BRAND.colors.navy, listStyle: "none", display: "flex", alignItems: "center", gap: 8 }}>
+        <details id="guia-uso" style={{ background: BRAND.colors.white, borderRadius: 12, boxShadow: "0 2px 8px rgba(0,0,0,0.04)", border: `1px solid ${BRAND.colors.lightGray}`, overflow: "hidden" }}>
+          <summary style={{ cursor: "pointer", fontSize: 14, fontWeight: 700, color: BRAND.colors.white, listStyle: "none", display: "flex", alignItems: "center", gap: 8, padding: "14px 20px", background: "linear-gradient(90deg, #FF6F00 0%, #FFA800 100%)" }}>
             <span style={{ fontSize: 18 }}>📖</span>
             <span>Cómo usar el editor de video — paso a paso</span>
-            <span style={{ marginLeft: "auto", fontSize: 12, color: BRAND.colors.gray, fontWeight: 400 }}>(clic para expandir)</span>
+            <span style={{ marginLeft: "auto", fontSize: 12, fontWeight: 500, opacity: 0.9 }}>(clic para expandir)</span>
           </summary>
 
-          <div style={{ marginTop: 16, fontSize: 13, color: BRAND.colors.dark, lineHeight: 1.6 }}>
+          <div style={{ padding: "16px 20px 20px", fontSize: 13, color: BRAND.colors.dark, lineHeight: 1.6 }}>
 
             {/* Subir video */}
             <div style={{ marginBottom: 18 }}>
@@ -259,6 +546,28 @@ export default function NewVideoPage() {
               </table>
             </div>
 
+            {/* Reiniciar todo */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🔄 Cómo reiniciar todo (si quedó trabado)
+              </div>
+              <ol style={{ marginLeft: 20, marginTop: 4 }}>
+                <li><strong>Frená el servidor de Next.js</strong> — en la terminal donde corre <code style={{ background: BRAND.colors.lightGray, padding: "1px 6px", borderRadius: 4 }}>npm run dev</code> apretá <kbd>Ctrl + C</kbd>.</li>
+                <li><strong>Cerrá la pestaña</strong> de localhost:3000 en el navegador.</li>
+                <li><strong>Abrí una terminal nueva</strong> y ubicate en el proyecto:
+                  <pre style={{ background: BRAND.colors.lightGray, padding: 8, borderRadius: 6, fontSize: 12, marginTop: 4 }}>cd C:\Users\ASUS\Documents\TotalEdit</pre>
+                </li>
+                <li><strong>Verificá <code>.env.local</code></strong> — debe tener <code>GROQ_API_KEY</code> y <code>GEMINI_API_KEY</code> seteadas (sin espacios, sin comillas).</li>
+                <li><strong>Levantá el server</strong>:
+                  <pre style={{ background: BRAND.colors.lightGray, padding: 8, borderRadius: 6, fontSize: 12, marginTop: 4 }}>npm run dev</pre>
+                </li>
+                <li>Esperá <em>“Ready in Xs”</em> y abrí <a href="http://localhost:3000/video/new" style={{ color: BRAND.colors.primaryDark, fontWeight: 600 }}>http://localhost:3000/video/new</a>.</li>
+              </ol>
+              <div style={{ marginTop: 6, fontSize: 12, color: BRAND.colors.gray, fontStyle: "italic" }}>
+                Si <code>localhost:3000</code> no carga, otro proyecto puede estar usando el puerto. Cerrá las otras terminales con <code>npm run dev</code> abiertas y reintentá.
+              </div>
+            </div>
+
             {/* Troubleshooting */}
             <div>
               <div style={{ fontSize: 13, fontWeight: 700, color: "#DC2626", textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -272,7 +581,11 @@ export default function NewVideoPage() {
                   </tr>
                 </thead>
                 <tbody>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>localhost:3000 no carga</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Otro proyecto está usando el puerto. Cerrá otras terminales con <code>npm run dev</code> y reintentá. O cambiá el puerto: <code>npm run dev -- -p 3001</code>.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“GROQ_API_KEY no configurado”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Faltó setear la key en <code>.env.local</code>. Pegala y reiniciá <code>npm run dev</code>.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Trabado en “🎙️ Transcribiendo”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Probablemente Groq tardó o se cortó. Refrescá y reintentá. Si persiste, mirá la consola del navegador (F12).</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“Error analizando con Gemini”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Cuota de Gemini agotada o <code>GEMINI_API_KEY</code> mal seteada.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Imágenes IA con naranjas raros</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Ya forzamos paleta oficial (#FFA800 / #FF6F00) en el prompt. Si insiste, regenerá una vez más; Imagen 3 es estocástico.</td></tr>
                   <tr><td style={{ padding: 6 }}>Export MP4 falla / timeout</td><td style={{ padding: 6 }}>Probá con un clip más corto (&lt; 30s). Render largo = mucho frame.</td></tr>
                 </tbody>
               </table>
@@ -285,9 +598,44 @@ export default function NewVideoPage() {
 
         {/* ── FORM ── */}
         <div style={{ background: BRAND.colors.white, borderRadius: 16, padding: 32, boxShadow: "0 2px 16px rgba(0,0,0,0.06)" }}>
-          <h2 style={{ fontSize: 22, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 24 }}>
-            🎬 Nuevo video
-          </h2>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24 }}>
+            <h2 style={{ fontSize: 22, fontWeight: 700, color: BRAND.colors.navy, margin: 0 }}>
+              🎬 Nuevo video
+            </h2>
+            {project.videoFile && (
+              <button
+                onClick={() => {
+                  if (!confirm("¿Empezar de cero? Se va a perder el video y los visuales generados.")) return;
+                  // Revocar object URLs
+                  if (project.videoUrl) URL.revokeObjectURL(project.videoUrl);
+                  extraAssets.forEach((a) => URL.revokeObjectURL(a.previewUrl));
+                  setProject({ form: defaultForm });
+                  setExtraAssets([]);
+                  setStage("idle");
+                  setError(undefined);
+                  setExportError(null);
+                  setTopVisualsError(null);
+                  setThumbnail(null);
+                  setThumbnailError(null);
+                  if (fileRef.current) fileRef.current.value = "";
+                  if (extraFileRef.current) extraFileRef.current.value = "";
+                }}
+                style={{
+                  background: BRAND.colors.white,
+                  color: BRAND.colors.dark,
+                  border: `2px solid ${BRAND.colors.lightGray}`,
+                  borderRadius: 8,
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+                title="Limpia todo y vuelve al estado inicial"
+              >
+                🔄 Empezar de cero
+              </button>
+            )}
+          </div>
 
           {/* Upload area */}
           <div className="mb-6">
@@ -326,6 +674,149 @@ export default function NewVideoPage() {
             </div>
           </div>
 
+          {/* Material extra (b-roll / imágenes) */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+              Material extra (opcional)
+            </label>
+            <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 4, marginBottom: 8 }}>
+              Imágenes o videos cortos que la IA va a intercalar como b-roll en los momentos relevantes.
+            </div>
+
+            <div
+              onClick={() => extraFileRef.current?.click()}
+              onDrop={(e) => {
+                e.preventDefault();
+                const files = Array.from(e.dataTransfer.files).filter(
+                  (f) => f.type.startsWith("image/") || f.type.startsWith("video/")
+                );
+                if (files.length > 0) addExtraAssets(files);
+              }}
+              onDragOver={(e) => e.preventDefault()}
+              style={{
+                border: `2px dashed ${BRAND.colors.lightGray}`,
+                borderRadius: 12, padding: 16, textAlign: "center", cursor: "pointer",
+                background: BRAND.colors.lightGray,
+              }}
+            >
+              <div style={{ fontSize: 24 }}>📎</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.dark, marginTop: 4 }}>
+                Sumar imágenes o videos
+              </div>
+              <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2 }}>
+                JPG, PNG, MP4, MOV — hasta 50MB c/u
+              </div>
+              <input
+                ref={extraFileRef}
+                type="file"
+                accept="image/*,video/*"
+                multiple
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  if (files.length > 0) addExtraAssets(files);
+                  e.target.value = ""; // permitir re-seleccionar el mismo archivo
+                }}
+              />
+            </div>
+
+            {/* Lista de assets ya agregados — ahora cada uno con duración + modo */}
+            {extraAssets.length > 0 && (
+              <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                {extraAssets.map((a) => (
+                  <div key={a.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: 8, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white }}>
+                    {/* Thumb */}
+                    <div style={{ position: "relative", flexShrink: 0, width: 64, height: 64, borderRadius: 6, overflow: "hidden", background: "#000" }}>
+                      {a.kind === "image" ? (
+                        <img src={a.previewUrl} alt={a.filename} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      ) : (
+                        <video src={a.previewUrl} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                      )}
+                    </div>
+
+                    {/* Controles */}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: BRAND.colors.dark, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {a.kind === "image" ? "🖼" : "🎞"} {a.filename}
+                      </div>
+
+                      <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        {/* Duración */}
+                        <label style={{ fontSize: 10, color: BRAND.colors.gray, display: "flex", alignItems: "center", gap: 4 }}>
+                          <span>⏱</span>
+                          <input
+                            type="number"
+                            min={1}
+                            max={10}
+                            step={0.5}
+                            value={a.preferredDurationSec ?? ""}
+                            placeholder="auto"
+                            onChange={(e) => {
+                              const v = e.target.value === "" ? undefined : Math.max(1, Math.min(10, Number(e.target.value)));
+                              updateExtraAsset(a.id, { preferredDurationSec: v });
+                            }}
+                            style={{ width: 56, padding: "2px 6px", fontSize: 11, borderRadius: 4, border: `1px solid ${BRAND.colors.lightGray}` }}
+                          />
+                          <span>s</span>
+                        </label>
+
+                        {/* Modo */}
+                        <div style={{ display: "flex", gap: 2, padding: 2, background: BRAND.colors.lightGray, borderRadius: 6 }}>
+                          {(["auto", "fullscreen", "overlay"] as const).map((m) => {
+                            const value = m === "auto" ? undefined : m;
+                            const active = (a.preferredMode ?? "auto") === m;
+                            return (
+                              <button
+                                key={m}
+                                onClick={(e) => { e.stopPropagation(); updateExtraAsset(a.id, { preferredMode: value }); }}
+                                title={m === "auto" ? "Gemini decide" : m === "fullscreen" ? "Cubre todo" : "Picture in picture esquina"}
+                                style={{
+                                  padding: "2px 8px", fontSize: 10, fontWeight: 600, cursor: "pointer", border: "none",
+                                  borderRadius: 4,
+                                  background: active ? BRAND.colors.primary : "transparent",
+                                  color: active ? BRAND.colors.white : BRAND.colors.dark,
+                                }}
+                              >
+                                {m === "auto" ? "auto" : m === "fullscreen" ? "🟧 full" : "📐 PiP"}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Quitar */}
+                        <button
+                          onClick={(e) => { e.stopPropagation(); removeExtraAsset(a.id); }}
+                          title="Quitar"
+                          style={{
+                            marginLeft: "auto", padding: "2px 8px", fontSize: 11, fontWeight: 600, cursor: "pointer",
+                            border: `1px solid ${BRAND.colors.lightGray}`, borderRadius: 4,
+                            background: BRAND.colors.white, color: "#DC2626",
+                          }}
+                        >× quitar</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Botón re-analyze cuando ya hay analysis previo */}
+            {extraAssets.length > 0 && project.transcription && project.analysis && (
+              <button
+                onClick={reanalyzeWithAssets}
+                disabled={reanalyzing}
+                style={{
+                  marginTop: 10, padding: "6px 12px", fontSize: 12, fontWeight: 600,
+                  borderRadius: 6, border: `1px solid ${BRAND.colors.primary}`,
+                  background: reanalyzing ? BRAND.colors.lightGray : BRAND.colors.white,
+                  color: BRAND.colors.primaryDark, cursor: reanalyzing ? "wait" : "pointer",
+                }}
+              >
+                {reanalyzing ? "↻ Re-analizando..." : "↻ Re-analizar con estos extras"}
+              </button>
+            )}
+          </div>
+
           {/* Objective */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Objetivo</label>
@@ -358,6 +849,189 @@ export default function NewVideoPage() {
             </div>
           </div>
 
+          {/* Layout — propuesta de valor: split permanente */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Layout</label>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {([
+                { v: "split",  l: "🔀 Split (top dinámico + speaker abajo)" },
+                { v: "single", l: "📱 Pantalla completa" },
+              ] as const).map(({ v, l }) => {
+                const active = (form.layout ?? "split") === v;
+                return (
+                  <button key={v} onClick={() => setForm({ layout: v })}
+                    style={{ padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                      border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                      background: active ? `${BRAND.colors.primary}20` : BRAND.colors.white,
+                      color: active ? BRAND.colors.primaryDark : BRAND.colors.dark }}>
+                    {l}
+                  </button>
+                );
+              })}
+            </div>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6 }}>
+              Split divide vertical 50/50: arriba aparecen imágenes/animaciones generadas a partir del texto que decís (Whisper); abajo se ve el speaker.
+            </p>
+          </div>
+
+          {/* Top strategies — qué generar para el panel superior del split */}
+          {(form.layout ?? "split") === "split" && (
+            <div className="mb-6">
+              <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                Visual del panel superior
+              </label>
+              <div className="flex flex-wrap gap-2 mt-2">
+                {(["asset", "unsplash", "imagen", "kinetic"] as const).map((s) => {
+                  const active = (form.topStrategies ?? []).includes(s);
+                  return (
+                    <button
+                      key={s}
+                      onClick={() => {
+                        const cur = form.topStrategies ?? [];
+                        const next = cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s];
+                        setForm({ topStrategies: next });
+                      }}
+                      style={{ padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                        border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                        background: active ? `${BRAND.colors.primary}20` : BRAND.colors.white,
+                        color: active ? BRAND.colors.primaryDark : BRAND.colors.dark }}
+                    >
+                      {STRATEGY_LABEL[s]}
+                    </button>
+                  );
+                })}
+              </div>
+              <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6 }}>
+                Activá las que quieras — se alternan por segmento de la transcripción. Si todas fallan, cae a “Texto animado”.
+              </p>
+              {project.transcription && (
+                <button
+                  onClick={regenerateTopVisuals}
+                  disabled={topVisualsLoading}
+                  style={{
+                    marginTop: 8,
+                    background: BRAND.colors.white,
+                    color: BRAND.colors.primaryDark,
+                    border: `2px solid ${BRAND.colors.primary}`,
+                    borderRadius: 8,
+                    padding: "6px 12px",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: topVisualsLoading ? "wait" : "pointer",
+                    opacity: topVisualsLoading ? 0.6 : 1,
+                  }}
+                >
+                  {topVisualsLoading ? "⏳ Generando visuales…" : "🔁 Regenerar visuales del top"}
+                </button>
+              )}
+              {topVisualsLoading && (
+                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: `${BRAND.colors.primary}10`, border: `1px solid ${BRAND.colors.primary}` }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 6 }}>
+                    🎨 Reconfeccionando visuales del top…
+                  </div>
+                  <div style={{ height: 6, borderRadius: 4, background: `${BRAND.colors.primary}30`, overflow: "hidden", position: "relative" }}>
+                    <div style={{
+                      position: "absolute", top: 0, left: 0, height: "100%", width: "40%",
+                      background: `linear-gradient(90deg, ${BRAND.colors.primary}, ${BRAND.colors.primaryDark})`,
+                      borderRadius: 4,
+                      animation: "te-indeterminate 1.4s ease-in-out infinite",
+                    }} />
+                  </div>
+                  <div style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 6 }}>
+                    Llamando a Unsplash / Imagen / kinetic según la estrategia activa.
+                  </div>
+                  <style>{`@keyframes te-indeterminate { 0% { left: -40%; } 100% { left: 100%; } }`}</style>
+                </div>
+              )}
+              {topVisualsError && (
+                <div style={{ marginTop: 8, fontSize: 12, color: "#c62828" }}>{topVisualsError}</div>
+              )}
+
+              {/* ── Editor por-visual del top panel ─────────────────────────────
+                   Lista cada visual elegido por la IA con preview, frase y
+                   botones para reemplazar con foto propia o quitar la imagen
+                   (cae a texto animado). */}
+              {project.analysis?.topVisuals && project.analysis.topVisuals.length > 0 && (
+                <div style={{ marginTop: 16, padding: 12, borderRadius: 10, background: "#FAFAFA", border: `1px solid ${BRAND.colors.lightGray}` }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
+                    Corregir visuales (segmento por segmento)
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 360, overflowY: "auto" }}>
+                    {project.analysis.topVisuals.map((v, i) => {
+                      const localAsset = v.assetId ? extraAssets.find((a) => a.id === v.assetId) : undefined;
+                      const previewSrc = localAsset?.previewUrl ?? v.imageUrl;
+                      const kindLabel = v.kind === "asset" ? "📎 Foto subida"
+                        : v.kind === "unsplash" ? "🌄 Unsplash"
+                        : v.kind === "imagen" ? "🤖 IA"
+                        : "✨ Texto";
+                      return (
+                        <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: 8, background: BRAND.colors.white, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}` }}>
+                          {/* Preview thumbnail */}
+                          <div style={{ width: 64, height: 64, borderRadius: 6, overflow: "hidden", flexShrink: 0, background: BRAND.colors.lightGray, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, color: BRAND.colors.gray }}>
+                            {previewSrc ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img src={previewSrc} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            ) : (
+                              <span>Aa</span>
+                            )}
+                          </div>
+                          {/* Info + actions */}
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 2 }}>
+                              {String(i + 1).padStart(2, "0")} · {v.atSec.toFixed(1)}s–{(v.atSec + v.durationSec).toFixed(1)}s · {kindLabel}
+                            </div>
+                            <div style={{ fontSize: 12, color: BRAND.colors.dark, lineHeight: 1.3, marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v.text}>
+                              {v.text}
+                            </div>
+                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                              <label style={{
+                                display: "inline-flex", alignItems: "center", gap: 4,
+                                padding: "4px 8px", fontSize: 11, fontWeight: 600,
+                                background: BRAND.colors.white,
+                                color: BRAND.colors.primaryDark,
+                                border: `1px solid ${BRAND.colors.primary}`,
+                                borderRadius: 6, cursor: "pointer",
+                              }}>
+                                📎 Reemplazar con mi foto
+                                <input
+                                  type="file"
+                                  accept="image/*,video/*"
+                                  style={{ display: "none" }}
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) replaceTopVisualWithUpload(i, f);
+                                    e.target.value = ""; // permite re-elegir el mismo archivo
+                                  }}
+                                />
+                              </label>
+                              {v.kind !== "kinetic" && (
+                                <button
+                                  onClick={() => removeTopVisualImage(i)}
+                                  style={{
+                                    padding: "4px 8px", fontSize: 11, fontWeight: 600,
+                                    background: BRAND.colors.white,
+                                    color: BRAND.colors.gray,
+                                    border: `1px solid ${BRAND.colors.lightGray}`,
+                                    borderRadius: 6, cursor: "pointer",
+                                  }}
+                                >
+                                  ✖ Quitar foto (usar texto)
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 8, lineHeight: 1.4 }}>
+                    Cada cambio se aplica al render final. La foto que subís acá se sube como asset extra al exportar.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Subtitles */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Subtítulos</label>
@@ -376,6 +1050,56 @@ export default function NewVideoPage() {
                 </button>
               ))}
             </div>
+
+            {/* Posición vertical de los subtítulos (solo visible si subtítulos activos) */}
+            {form.subtitleStyle !== "none" && (
+              <div style={{ marginTop: 12 }}>
+                <label style={{ fontSize: 11, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                  Posición en pantalla
+                </label>
+                <div className="flex flex-wrap gap-2 mt-1">
+                  {([
+                    { v: "top",    l: "⬆️ Arriba" },
+                    { v: "middle", l: "↕️ Centro" },
+                    { v: "bottom", l: "⬇️ Abajo" },
+                    { v: "custom", l: "🎚️ Personalizada" },
+                  ] as const).map(({ v, l }) => {
+                    const active = (form.subtitlePosition ?? "bottom") === v;
+                    return (
+                      <button
+                        key={v}
+                        onClick={() => setForm({ subtitlePosition: v })}
+                        style={{
+                          padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                          border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                          background: active ? `${BRAND.colors.primary}20` : BRAND.colors.white,
+                          color: active ? BRAND.colors.primaryDark : BRAND.colors.dark,
+                        }}
+                      >
+                        {l}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {form.subtitlePosition === "custom" && (
+                  <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 12 }}>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={form.subtitleYPercent ?? 80}
+                      onChange={(e) => setForm({ subtitleYPercent: Number(e.target.value) })}
+                      style={{ flex: 1, accentColor: BRAND.colors.primary }}
+                    />
+                    <span style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, minWidth: 36 }}>
+                      {form.subtitleYPercent ?? 80}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Effects */}
@@ -399,6 +1123,67 @@ export default function NewVideoPage() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Marca y paleta */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+              Marca y paleta
+            </label>
+
+            {/* Watermark toggle */}
+            <div style={{ marginTop: 8 }}>
+              <button
+                onClick={() => setForm({ showWatermark: !(form.showWatermark ?? true) })}
+                style={{
+                  padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                  border: `2px solid ${(form.showWatermark ?? true) ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                  background: (form.showWatermark ?? true) ? `${BRAND.colors.primary}20` : BRAND.colors.white,
+                  color: (form.showWatermark ?? true) ? BRAND.colors.primaryDark : BRAND.colors.dark,
+                }}
+              >
+                {(form.showWatermark ?? true) ? "💧 Mostrar marca ALL AIDEAS" : "🚫 Sin marca de agua"}
+              </button>
+              <p style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 4, lineHeight: 1.4 }}>
+                Apagá la marca si vas a publicar el video sin branding.
+              </p>
+            </div>
+
+            {/* Palette selector */}
+            <div style={{ marginTop: 12 }}>
+              <label style={{ fontSize: 11, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                Paleta de colores
+              </label>
+              <div className="flex flex-wrap gap-2 mt-1">
+                {(Object.keys(PALETTE_LABEL) as ColorPalette[]).map((p) => {
+                  const active = (form.palette ?? "allAideas") === p;
+                  const swatches = PALETTE_SWATCHES[p];
+                  return (
+                    <button
+                      key={p}
+                      onClick={() => setForm({ palette: p })}
+                      style={{
+                        padding: "8px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                        border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                        background: active ? `${BRAND.colors.primary}15` : BRAND.colors.white,
+                        color: active ? BRAND.colors.primaryDark : BRAND.colors.dark,
+                        display: "flex", alignItems: "center", gap: 8,
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", gap: 2 }}>
+                        {swatches.map((c, i) => (
+                          <span key={i} style={{ width: 12, height: 12, borderRadius: 3, background: c, border: "1px solid rgba(0,0,0,0.15)" }} />
+                        ))}
+                      </span>
+                      <span>{PALETTE_LABEL[p]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 6, lineHeight: 1.4 }}>
+                La paleta reemplaza los acentos de subtítulos, divider del split y branding en el render final.
+              </p>
             </div>
           </div>
 
@@ -430,7 +1215,9 @@ export default function NewVideoPage() {
                   background: exportLoading ? BRAND.colors.gray : `linear-gradient(135deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
                   color: BRAND.colors.white, fontSize: 16, fontWeight: 700, cursor: exportLoading ? "not-allowed" : "pointer",
                 }}>
-                {exportLoading ? "⏳ Renderizando… (1–5 min)" : "🎬 Exportar MP4"}
+                {exportLoading
+                  ? `⏳ Renderizando… ${Math.round(exportProgress * 100)}%`
+                  : "🎬 Exportar MP4"}
               </button>
               {exportError && (
                 <div style={{ marginTop: 10, padding: "10px 14px", borderRadius: 10, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", fontSize: 12 }}>
@@ -438,8 +1225,28 @@ export default function NewVideoPage() {
                 </div>
               )}
               {exportLoading && (
-                <div style={{ marginTop: 10, padding: "10px 14px", borderRadius: 10, background: "#EFF6FF", border: "1px solid #BFDBFE", color: "#1E3A8A", fontSize: 12 }}>
-                  🎞️ Render en curso — Remotion está procesando los frames. No cierres esta pestaña.
+                <div style={{ marginTop: 10, padding: "12px 14px", borderRadius: 10, background: "#EFF6FF", border: "1px solid #BFDBFE", color: "#1E3A8A", fontSize: 12 }}>
+                  {/* Barra de progreso */}
+                  <div style={{ width: "100%", height: 8, background: "#DBEAFE", borderRadius: 999, overflow: "hidden", marginBottom: 8 }}>
+                    <div
+                      style={{
+                        width: `${Math.max(2, Math.round(exportProgress * 100))}%`,
+                        height: "100%",
+                        background: `linear-gradient(90deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
+                        borderRadius: 999,
+                        transition: "width 0.4s ease-out",
+                      }}
+                    />
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12 }}>
+                    <span style={{ fontWeight: 600 }}>{exportMessage || "🎞️ Render en curso..."}</span>
+                    <span style={{ fontVariantNumeric: "tabular-nums", opacity: 0.75 }}>
+                      {Math.round(exportProgress * 100)}%
+                    </span>
+                  </div>
+                  <div style={{ marginTop: 6, fontSize: 11, opacity: 0.7 }}>
+                    No cierres esta pestaña. La descarga arranca sola al terminar.
+                  </div>
                 </div>
               )}
             </>
@@ -463,6 +1270,9 @@ export default function NewVideoPage() {
                     transcription: project.transcription!,
                     analysis: project.analysis!,
                     form,
+                    extraAssets: Object.fromEntries(
+                      extraAssets.map((a) => [a.id, { url: a.previewUrl, kind: a.kind }])
+                    ),
                   }}
                   durationInFrames={totalFrames}
                   fps={FPS}

@@ -4,7 +4,57 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
-## Sesión actual — 2026-04-26
+## Sesión actual — 2026-04-30 — Sprint 4: Export robusto + edición fina del top panel
+
+### Completado esta sesión
+
+**Async export pipeline (1) — barra de progreso real:**
+- ✅ `src/lib/export-jobs.ts` — store in-memory de jobs (`globalThis.__teExportJobs`) que sobrevive HMR; auto-GC > 30 min.
+- ✅ `POST /api/video/export` ahora retorna **202 + `{ jobId, filename }`** y corre `runExportJob` en background.
+- ✅ `GET /api/video/export/status?jobId=X` — devuelve `{ status, step, progress, message }` para polling cada ~800ms.
+- ✅ `GET /api/video/export/download?jobId=X` — streamea el MP4 con `Readable.toWeb()` y dispara cleanup al cerrar.
+- ✅ Frontend con polling hasta **30 min**, barra gradient 8px + % + mensaje del step actual.
+- ✅ Convención `te-trace`: `step` breadcrumbs + `{ error, step, hint }` + helper `safeJson(res)`.
+
+**Servidor http efímero para Remotion:**
+- ✅ `startTmpServer(tmpDir)` levanta `http.createServer` en `127.0.0.1:0` y sirve `input.mp4` + assets extra (Range bytes incluido).
+- ✅ Resuelve el error `Can only download URLs starting with http:// or https://` (Remotion rechaza `file://` y `data:`).
+- ✅ Cierre del server en `finally` del job, cleanup de tmpDir tras /download.
+
+**Timeouts Remotion bumped:**
+- ✅ `selectComposition` y `renderMedia`: `timeoutInMilliseconds: 5 * 60 * 1000` (default era 28s, fallaba con videos pesados por proxy interno de fetch).
+- ✅ `onProgress: ({ progress }) => setJobState(jobId, { progress: 0.12 + progress * 0.83 })` — mapea el 0–1 de Remotion al rango visible para el usuario.
+
+**Top visuals con Ken Burns sutil (2):**
+- ✅ `kenBurnsTransform(localFrame, durationFrames, directionIdx)` — 4 direcciones rotativas (zoom-in 1.0→1.08, zoom-out 1.08→1.0, pan-left, pan-right).
+- ✅ `TopPanelDynamic` aplica wrapper a `Img` para `kind: asset | unsplash | imagen`; rota dirección por `activeIdx`.
+- ✅ Movimiento leve, no brusco; combina bien con kinetic typography.
+- ❌ Hyperframes descartado — overlap completo con Remotion (HyperFrames es alternativa, no complemento). Kinetic typography da resultados suficientes.
+
+**Editor por-visual del top panel:**
+- ✅ Lista de los visuales elegidos por la IA con preview thumbnail (o "Aa" placeholder), frase, badge de tipo (📎 foto / 🌄 Unsplash / 🤖 IA / ✨ texto), rango temporal.
+- ✅ Botón **"📎 Reemplazar con mi foto"** — sube como nuevo asset extra y muta `analysis.topVisuals[i].kind = "asset"`.
+- ✅ Botón **"✖ Quitar foto (usar texto)"** — muta a `kind: "kinetic"` para que caiga al texto animado.
+- ✅ Barra de progreso indeterminada (`@keyframes te-indeterminate`) durante reconfección de visuales (cuando `topVisualsLoading=true`).
+
+**Watermark toggle + paleta de colores (4):**
+- ✅ `VideoForm.showWatermark?: boolean` — default `true`. `BrandingLayer` recibe el flag y oculta "ALL AIDEAS" si `false`.
+- ✅ `VideoForm.palette?: ColorPalette` — `"allAideas" | "bw" | "vibrant" | "pastel"`.
+- ✅ `getPaletteColors(palette)` devuelve `{primary, primaryDark, navy}` y se threadea por toda la composición (subtítulos, divider del split, branding, kinetic typography, asset border).
+- ✅ UI en page.tsx: botón watermark + 4 botones paleta con 3 swatches cada uno.
+
+### Archivos tocados
+- `src/lib/export-jobs.ts` (NUEVO)
+- `src/app/api/video/export/route.ts` (refactor a job pattern + ephemeral http server + timeouts)
+- `src/app/api/video/export/status/route.ts` (NUEVO)
+- `src/app/api/video/export/download/route.ts` (NUEVO)
+- `src/lib/video-types.ts` (+ `ColorPalette`, `showWatermark`, `palette`)
+- `src/remotion/video/VideoComposition.tsx` (Ken Burns, palette threading, watermark conditional)
+- `src/app/video/new/page.tsx` (polling 30min, progress bar, editor por-visual, palette + watermark UI, regen progress)
+
+---
+
+## Sesión anterior — 2026-04-26
 
 ### Completado esta sesión
 

@@ -40,7 +40,7 @@ Vas a ver un formulario con los siguientes campos:
 
 | Tema | Estilo | Cuándo usarlo |
 |---|---|---|
-| 🟠 **All Aideas** | Naranja y azul marino | Contenido de marca All Aideas |
+| 🟠 **All Aideas** | Naranja oficial (`#FFA800`) + Slate (`#425066`) — paleta del manual de marca | Contenido de marca All Aideas |
 | 🟣 **Dark** | Violeta oscuro premium | Contenido tech, nocturno o impactante |
 | 🔵 **Light** | Azul cielo limpio | Contenido corporativo o educativo |
 | 🟢 **Bold** | Verde esmeralda vibrante | Contenido de salud, sustentabilidad o energía |
@@ -176,6 +176,23 @@ Antes de subir el video, necesitás configurar la clave de API de Groq (Whisper)
 
 ---
 
+### Paso 3.5 (opcional): Sumar material extra (b-roll)
+
+Antes de procesar podés agregar imágenes y videos cortos para que la IA los intercale en momentos relevantes del video principal:
+
+1. En el bloque **"📎 Material extra (opcional)"**, hacé clic o arrastrá archivos (JPG, PNG, MP4, MOV — hasta 50MB c/u).
+2. Aparecen como miniaturas con botón ✕ para quitar.
+3. Por cada asset podés ajustar:
+   - **Duración** (1.0–10.0s) — cuánto se ve en pantalla. Por defecto 2.5s.
+   - **Modo**:
+     - 🟧 **fullscreen**: cubre todo el video por esos segundos (b-roll clásico).
+     - 📐 **overlay**: picture-in-picture en la esquina, sin tapar el video.
+4. Si ya analizaste el video, hacé clic en **"↻ Re-analizar con estos extras"** para que Gemini decida los mejores momentos.
+
+> Gemini analiza la transcripción + el nombre del archivo (ej: "evidencia-grafico.png" → lo ubica donde se mencionan datos) y decide cuándo aparece cada uno.
+
+---
+
 ### Paso 4: Procesar
 
 Hacé clic en **"Procesar Video"**. El proceso tiene varias etapas:
@@ -200,12 +217,55 @@ Cuando el video esté listo vas a ver:
 
 ---
 
+### Paso 5.5 (opcional): Corregir el panel superior del split
+
+En el layout **"split"** (default), el video se divide en dos: arriba aparece un visual generado por IA, abajo tu cara. La IA elige automáticamente entre 4 estrategias rotativas:
+
+| Icono | Estrategia | Qué muestra |
+|---|---|---|
+| 📎 | **Asset** | Una de las imágenes/videos extras que subiste |
+| 🌄 | **Unsplash** | Foto de stock relacionada al texto del segmento |
+| 🤖 | **Imagen IA** | Imagen generada con Imagen 3 a partir del texto |
+| ✨ | **Kinetic** | Tipografía animada con el texto del segmento |
+
+Las imágenes (📎/🌄/🤖) tienen **Ken Burns sutil** — un zoom o paneo leve que rota dirección por segmento, así no se ven estáticas.
+
+#### Cambiar lo que la IA eligió
+
+Debajo del selector de estrategias, en **"Corregir visuales (segmento por segmento)"** vas a ver la lista de cada visual con:
+
+- Preview de la imagen (o "Aa" si es texto animado)
+- Frase del segmento + rango temporal (ej: `02 · 4.2s–7.8s · 🌄 Unsplash`)
+- Botón **"📎 Reemplazar con mi foto"** — subí tu propia imagen/video y queda como asset extra del render
+- Botón **"✖ Quitar foto (usar texto)"** — vuelve a tipografía animada
+
+Mientras se reconfeccionan los visuales (al regenerar o tocar estrategias) vas a ver una **barra animada** indicando que está procesando.
+
+---
+
+### Paso 5.7 (opcional): Marca y paleta
+
+Al final del formulario tenés la sección **"Marca y paleta"**:
+
+- **💧 Mostrar marca ALL AIDEAS** / **🚫 Sin marca de agua** — apagá la marca si vas a publicar el video sin branding (ej. para un cliente).
+- **Paleta de colores** — 4 presets que reemplazan los acentos en el render final (subtítulos, divider del split, branding):
+  - 🟧 **All Aideas** — naranja oficial + slate (default)
+  - ⬛ **Blanco y negro** — minimalista, alto contraste
+  - 🌈 **Vibrante** — colores saturados para llamar la atención
+  - 🍑 **Pastel** — tonos suaves, look soft
+
+---
+
 ### Paso 6: Exportar
 
 - Hacé clic en **"🎬 Exportar MP4"** para renderizar y descargar el video final
-- El render tarda entre **1 y 5 minutos** según la duración del video (la herramienta usa Remotion + ffmpeg server-side)
-- Durante el render vas a ver un banner azul de progreso — no cierres la pestaña
-- Cuando termina, el MP4 se descarga automáticamente a tu carpeta de Descargas
+- El render usa **trabajo asíncrono con barra de progreso real** — vas a ver el % concreto avanzando, no un spinner ciego
+- Tarda **1 a 5 minutos** según la duración (videos largos pueden llegar hasta 30 min — el frontend pollea hasta 30 min sin abortar)
+- Durante el render vas a ver:
+  - Barra gradient con porcentaje
+  - Mensaje del paso actual (ej: "Renderizando... 47% de frames")
+- Cuando termina, el MP4 se descarga automáticamente vía streaming a tu carpeta de Descargas
+- Si algo falla, vas a ver el paso exacto donde reventó + un hint de qué chequear (ej: "Bundle de Remotion falló — revisá imports en `src/remotion/*` sin alias `@/`")
 - El formato (9:16 vertical o 16:9 horizontal) se elige desde el formulario antes de subir el video
 
 ---
@@ -240,6 +300,27 @@ Cuando el video esté listo vas a ver:
 | "GROQ_API_KEY no configurado" | Setealo en `.env.local` y reiniciá `npm run dev`. |
 | "Error analizando con Gemini" | Verificá `GEMINI_API_KEY` en `.env.local` o si llegaste al límite de cuota. |
 | El export MP4 falla con timeout | Render largo: probá un clip más corto (< 30s) primero. Remotion + ffmpeg necesitan Chromium instalado. |
+| Imágenes IA con tonos naranjas raros | Ya forzamos paleta oficial (`#FFA800` / `#FF6F00`) en el prompt de Imagen 3. Si insiste, regenerá: el modelo es estocástico. |
+| Material extra no aparece en el video | Verificá que tocaste **"↻ Re-analizar con estos extras"** después de subirlos (la primera análisis no los ve). |
+
+---
+
+## 🔄 Cómo reiniciar todo (si quedó trabado)
+
+1. **Frená el servidor de Next.js** — en la terminal donde corre `npm run dev` apretá <kbd>Ctrl + C</kbd>.
+2. **Cerrá la pestaña** de localhost:3000 en el navegador.
+3. **Abrí una terminal nueva** y ubicate en el proyecto:
+   ```
+   cd C:\Users\ASUS\Documents\TotalEdit
+   ```
+4. **Verificá `.env.local`** — debe tener `GROQ_API_KEY` y `GEMINI_API_KEY` seteadas (sin espacios, sin comillas).
+5. **Levantá el server**:
+   ```
+   npm run dev
+   ```
+6. Esperá *"Ready in Xs"* y abrí http://localhost:3000/video/new.
+
+> Si `localhost:3000` no carga, otro proyecto puede estar usando el puerto. Cerrá las otras terminales con `npm run dev` abiertas y reintentá.
 
 ---
 
