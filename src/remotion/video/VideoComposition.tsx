@@ -273,7 +273,7 @@ function KineticTypography({ text, localFrame, primary, primaryDark, navy }: { t
             key={`${i}-${w}`}
             style={{
               display: "inline-block",
-              fontSize: 64,
+              fontSize: 96,
               fontWeight: 900,
               letterSpacing: -1,
               color: i % 3 === 0 ? primary : BRAND.colors.white,
@@ -341,6 +341,7 @@ function TopPanelDynamic({
   primary,
   primaryDark,
   navy,
+  showCaption,
 }: {
   analysis: VideoAnalysis;
   extraAssets: Record<string, { url: string; kind: AssetKind }>;
@@ -348,6 +349,9 @@ function TopPanelDynamic({
   primary: string;
   primaryDark: string;
   navy: string;
+  // Si los subtítulos globales están activos, no mostramos el caption interno
+  // del top panel (sería un subtítulo duplicado encima de la foto).
+  showCaption: boolean;
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -443,25 +447,28 @@ function TopPanelDynamic({
         >
           <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
         </div>
-        {/* Caption con la frase del segmento */}
-        <div
-          style={{
-            position: "absolute",
-            bottom: 16,
-            left: 16,
-            right: 16,
-            background: "rgba(0,0,0,0.55)",
-            color: BRAND.colors.white,
-            padding: "8px 16px",
-            borderRadius: 8,
-            fontSize: 22,
-            fontWeight: 700,
-            textAlign: "center",
-            lineHeight: 1.2,
-          }}
-        >
-          {active.text.length > 80 ? active.text.slice(0, 78) + "…" : active.text}
-        </div>
+        {/* Caption con la frase del segmento — sólo si los subtítulos globales
+            están apagados (sino se ve duplicado: uno acá y otro al centro/abajo). */}
+        {showCaption && (
+          <div
+            style={{
+              position: "absolute",
+              bottom: 16,
+              left: 16,
+              right: 16,
+              background: "rgba(0,0,0,0.55)",
+              color: BRAND.colors.white,
+              padding: "8px 16px",
+              borderRadius: 8,
+              fontSize: 22,
+              fontWeight: 700,
+              textAlign: "center",
+              lineHeight: 1.2,
+            }}
+          >
+            {active.text.length > 80 ? active.text.slice(0, 78) + "…" : active.text}
+          </div>
+        )}
         {active.kind === "unsplash" && active.credit && (
           <div style={{
             position: "absolute", top: 8, right: 12,
@@ -559,6 +566,7 @@ function SplitLayout({
           primary={primary}
           primaryDark={primaryDark}
           navy={navy}
+          showCaption={form.subtitleStyle === "none"}
         />
       </div>
 
