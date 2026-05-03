@@ -509,6 +509,34 @@ export default function NewVideoPage() {
   return (
     <div className="min-h-screen" style={{ background: BRAND.colors.lightGray, fontFamily: `${BRAND.fonts.body}, sans-serif` }}>
 
+      {/* Botón Export flotante (sticky) — visible cuando el video está procesado */}
+      {isReady && !exportLoading && (
+        <div style={{
+          position: "fixed", bottom: 24, right: 24, zIndex: 100,
+          display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6,
+        }}>
+          <div style={{
+            fontSize: 11, color: BRAND.colors.white, background: "rgba(0,0,0,0.55)",
+            borderRadius: 6, padding: "3px 8px", backdropFilter: "blur(4px)",
+          }}>
+            Cambiá opciones y re-exportá sin volver a subir
+          </div>
+          <button
+            onClick={handleExport}
+            title="Exportar MP4 con las opciones actuales. No re-sube ni re-procesa el video."
+            style={{
+              padding: "14px 22px", borderRadius: 14, border: "none",
+              background: `linear-gradient(135deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
+              color: BRAND.colors.white, fontSize: 15, fontWeight: 700,
+              cursor: "pointer", boxShadow: "0 4px 20px rgba(255,111,0,0.45)",
+              display: "flex", alignItems: "center", gap: 8,
+            }}
+          >
+            🎬 Exportar MP4
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <header style={{ background: BRAND.colors.white, borderBottom: `3px solid ${BRAND.colors.primary}`, padding: "16px 32px", display: "flex", alignItems: "center", gap: 12 }}>
         <div style={{ width: 8, height: 32, background: `linear-gradient(180deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`, borderRadius: 4 }} />
@@ -1076,6 +1104,25 @@ export default function NewVideoPage() {
                   </p>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Banner: podés cambiar cualquier opción y re-exportar sin volver a subir */}
+          {isReady && (
+            <div style={{
+              marginBottom: 20, padding: "12px 16px", borderRadius: 10,
+              background: "#F0FDF4", border: "1px solid #86EFAC",
+              display: "flex", gap: 10, alignItems: "flex-start",
+            }}>
+              <span style={{ fontSize: 18, lineHeight: 1 }}>✅</span>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: "#166534" }}>
+                  Video procesado — sin volver a subir
+                </div>
+                <div style={{ fontSize: 12, color: "#166534", marginTop: 2, lineHeight: 1.5 }}>
+                  Cambiá cualquier opción de abajo (efectos, subtítulos, intro/outro, chyron, paleta…) y hacé clic en <strong>Exportar MP4</strong> de nuevo. La transcripción y el análisis de Gemini ya están listos.
+                </div>
+              </div>
             </div>
           )}
 
