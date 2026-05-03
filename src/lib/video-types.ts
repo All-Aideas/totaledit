@@ -81,7 +81,8 @@ export interface VideoAnalysis {
 // ─── Video Form ───────────────────────────────────────────────────────────────
 
 export type VideoFormat = "9:16" | "16:9" | "both";
-export type SubtitleStyle = "word-by-word" | "sentence" | "none";
+// "highlighted" = sentence-level con la keyword más fuerte agrandada y coloreada con la paleta (estilo Opus Clip / Captions.ai).
+export type SubtitleStyle = "word-by-word" | "sentence" | "highlighted" | "none";
 // Posición vertical de los subtítulos en el video. "custom" usa subtitleYPercent (0-100).
 export type SubtitlePosition = "top" | "middle" | "bottom" | "custom";
 // "split" = vertical split permanente (top dinámico, bottom speaker face-crop) — propuesta de valor

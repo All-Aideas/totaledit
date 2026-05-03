@@ -6,6 +6,7 @@ import {
   useVideoConfig,
   Img,
   OffthreadVideo,
+  Audio,
   interpolate,
   spring,
   Sequence,
@@ -52,6 +53,8 @@ export interface VideoCompositionProps {
   form: VideoForm;
   // Mapa id → { url, kind } para imágenes/videos extra (assetPlacements)
   extraAssets?: Record<string, { url: string; kind: AssetKind }>;
+  // URL de la pista de música de fondo (opcional). Se sirve desde el tmpServer.
+  musicUrl?: string;
 }
 
 // ─── Subtitle word ────────────────────────────────────────────────────────────
@@ -149,6 +152,166 @@ function SubtitlesLayer({
             accentColor={accentColor}
           />
         ))}
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+// ─── Highlighted subtitles (estilo Opus Clip / Captions.ai) ──────────────────
+// Agrupa palabras en frases cortas (5–7 palabras o hasta corte por puntuación),
+// detecta la "keyword" de cada frase (palabra más larga no-stopword) y la pinta
+// con fontSize mayor + accentColor + un bounce sutil. Sólo se muestra la frase
+// activa al segundo actual.
+
+const ES_STOPWORDS = new Set([
+  "el","la","los","las","un","una","unos","unas","de","del","al","a","en","y","o","u","que","como","mas","más",
+  "es","son","ser","esta","está","este","estos","estas","ese","esa","eso","esto","por","para","con","sin","sobre",
+  "yo","tu","tú","el","él","ella","nosotros","ustedes","ellos","ellas","mi","mis","tus","su","sus","nuestro",
+  "lo","le","les","me","te","se","si","sí","no","ni","pero","porque","cuando","donde","ya","muy","tan","todo","todos",
+]);
+
+interface HighlightedPhrase {
+  start: number;     // sec
+  end: number;       // sec
+  words: { text: string; isKeyword: boolean }[];
+}
+
+function buildHighlightedPhrases(words: TranscriptionResult["words"]): HighlightedPhrase[] {
+  const phrases: HighlightedPhrase[] = [];
+  let bucket: TranscriptionResult["words"] = [];
+
+  const flush = () => {
+    if (bucket.length === 0) return;
+    // Score keyword: longer + non-stopword wins. Tie-break: earlier word.
+    let bestIdx = 0;
+    let bestScore = -1;
+    for (let i = 0; i < bucket.length; i++) {
+      const raw = bucket[i].word.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+      if (!raw) continue;
+      const isStop = ES_STOPWORDS.has(raw);
+      const score = (isStop ? 0 : raw.length) + raw.length * 0.1;
+      if (score > bestScore) { bestScore = score; bestIdx = i; }
+    }
+    phrases.push({
+      start: bucket[0].start,
+      end: bucket[bucket.length - 1].end,
+      words: bucket.map((w, i) => ({ text: w.word, isKeyword: i === bestIdx })),
+    });
+    bucket = [];
+  };
+
+  for (const w of words) {
+    bucket.push(w);
+    const endsSentence = /[.!?…]$/.test(w.word.trim());
+    if (endsSentence || bucket.length >= 6) flush();
+  }
+  flush();
+  return phrases;
+}
+
+function HighlightedSubtitlesLayer({
+  transcription,
+  position,
+  yPercent,
+  accentColor,
+}: {
+  transcription: TranscriptionResult;
+  position: "top" | "middle" | "bottom" | "custom";
+  yPercent?: number;
+  accentColor: string;
+}) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const currentSec = frame / fps;
+
+  // Memo via module-level wouldn't work because input depends on transcription.
+  // Cheap to recompute per render: small N.
+  const phrases = buildHighlightedPhrases(transcription.words);
+  const active = phrases.find((p) => currentSec >= p.start && currentSec <= p.end);
+  if (!active) return null;
+
+  const positionStyles: React.CSSProperties = (() => {
+    switch (position) {
+      case "top":    return { justifyContent: "flex-start", alignItems: "center", paddingTop: 120 };
+      case "middle": return { justifyContent: "center", alignItems: "center" };
+      case "custom": {
+        const y = Math.max(0, Math.min(100, yPercent ?? 80));
+        return { justifyContent: "flex-start", alignItems: "center", paddingTop: `${y}%` };
+      }
+      case "bottom":
+      default:       return { justifyContent: "flex-end", alignItems: "center", paddingBottom: 120 };
+    }
+  })();
+
+  const phraseStartFrame = Math.round(active.start * fps);
+  const enter = spring({
+    frame: frame - phraseStartFrame,
+    fps,
+    config: { damping: 14, stiffness: 220 },
+  });
+  const enterScale = interpolate(enter, [0, 1], [0.85, 1]);
+  const enterOpacity = interpolate(enter, [0, 1], [0, 1]);
+
+  return (
+    <AbsoluteFill style={{ ...positionStyles, pointerEvents: "none", zIndex: 10 }}>
+      <div
+        style={{
+          maxWidth: "85%",
+          textAlign: "center",
+          lineHeight: 1.15,
+          padding: "16px 28px",
+          background: "rgba(0,0,0,0.62)",
+          borderRadius: 18,
+          opacity: enterOpacity,
+          transform: `scale(${enterScale})`,
+        }}
+      >
+        {active.words.map((w, i) => {
+          if (!w.isKeyword) {
+            return (
+              <span
+                key={i}
+                style={{
+                  display: "inline-block",
+                  margin: "0 6px",
+                  fontSize: 56,
+                  fontWeight: 800,
+                  color: BRAND.colors.white,
+                  textShadow: "0 2px 12px rgba(0,0,0,0.85)",
+                  textTransform: "uppercase",
+                  letterSpacing: -0.5,
+                }}
+              >
+                {w.text}
+              </span>
+            );
+          }
+          // Keyword: bouncy + bigger + paleta primary
+          const keyBounce = spring({
+            frame: frame - phraseStartFrame - 3,
+            fps,
+            config: { damping: 8, stiffness: 260 },
+          });
+          const keyScale = interpolate(keyBounce, [0, 1], [0.6, 1.08]);
+          return (
+            <span
+              key={i}
+              style={{
+                display: "inline-block",
+                margin: "0 8px",
+                fontSize: 88,
+                fontWeight: 900,
+                color: accentColor,
+                textShadow: `0 0 18px ${accentColor}80, 0 2px 14px rgba(0,0,0,0.85)`,
+                textTransform: "uppercase",
+                letterSpacing: -1,
+                transform: `scale(${keyScale})`,
+              }}
+            >
+              {w.text}
+            </span>
+          );
+        })}
       </div>
     </AbsoluteFill>
   );
@@ -668,7 +831,8 @@ function SingleLayout({
 
 // ─── Main composition ─────────────────────────────────────────────────────────
 
-export function VideoComposition({ videoUrl, transcription, analysis, form, extraAssets }: VideoCompositionProps) {
+export function VideoComposition({ videoUrl, transcription, analysis, form, extraAssets, musicUrl }: VideoCompositionProps) {
+  const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const assets = extraAssets ?? {};
   const layout = form.layout ?? "split";
@@ -678,8 +842,22 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
   const subtitlePosition =
     form.subtitlePosition ?? (layout === "split" ? "middle" : "bottom");
 
+  // Auto-ducking: baja el volumen de la música mientras hay palabras detectadas.
+  // BASE = 0.45 (música audible en silencios), DUCK = 0.08 (casi inaudible con voz).
+  const MUSIC_BASE = 0.45;
+  const MUSIC_DUCK = 0.08;
+  const currentSec = frame / fps;
+  const isSpeaking = transcription.words.some(
+    (w) => currentSec >= w.start - 0.1 && currentSec <= w.end + 0.1
+  );
+  const musicVolume = isSpeaking ? MUSIC_DUCK : MUSIC_BASE;
+
   return (
     <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
+      {musicUrl && (
+        <Audio src={musicUrl} volume={musicVolume} loop />
+      )}
+
       {layout === "split" ? (
         <SplitLayout
           videoUrl={videoUrl}
@@ -702,14 +880,21 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
 
       <HighlightLayer analysis={analysis} form={form} fps={fps} />
 
-      {form.subtitleStyle !== "none" && (
+      {form.subtitleStyle === "highlighted" ? (
+        <HighlightedSubtitlesLayer
+          transcription={transcription}
+          position={subtitlePosition}
+          yPercent={form.subtitleYPercent}
+          accentColor={primary}
+        />
+      ) : form.subtitleStyle !== "none" ? (
         <SubtitlesLayer
           transcription={transcription}
           position={subtitlePosition}
           yPercent={form.subtitleYPercent}
           accentColor={primary}
         />
-      )}
+      ) : null}
 
       <BrandingLayer showWatermark={showWatermark} primary={primary} primaryDark={primaryDark} />
     </AbsoluteFill>

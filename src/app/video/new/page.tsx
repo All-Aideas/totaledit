@@ -38,6 +38,15 @@ const STRATEGY_LABEL: Record<TopStrategy, string> = {
   kinetic: "✨ Texto animado (frase con tipografía cinética)",
 };
 
+// Texto que se muestra al pasar el mouse por cada estrategia del panel superior.
+// Pensado para alguien que NO es diseñador.
+const STRATEGY_HELP: Record<TopStrategy, string> = {
+  asset: "Usa las fotos o videos cortos que subiste manualmente en 'Material extra'. La IA elige cuál poner en cada momento del video.",
+  unsplash: "La IA busca en Unsplash (banco de fotos gratis) una imagen real relacionada con lo que estás diciendo en ese segmento.",
+  imagen: "La IA (Gemini Imagen) genera una imagen original a partir del texto del segmento. Útil cuando no hay foto stock buena.",
+  kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras 3 estrategias fallan, esta es el fallback seguro.",
+};
+
 // Paletas de color disponibles para el render. allAideas mantiene el brand.
 const PALETTE_LABEL: Record<ColorPalette, string> = {
   allAideas: "🎨 All Aideas (naranja + slate)",
@@ -52,6 +61,14 @@ const PALETTE_SWATCHES: Record<ColorPalette, [string, string, string]> = {
   bw: ["#FFFFFF", "#A0A0A0", "#0E0E0E"],
   vibrant: ["#FF3D71", "#9C27B0", "#1A237E"],
   pastel: ["#F4978E", "#F08080", "#7A8FB1"],
+};
+
+// Texto de ayuda por paleta — explica el uso recomendado para no-diseñadores.
+const PALETTE_HELP: Record<ColorPalette, string> = {
+  allAideas: "Naranja + slate. Identidad de la marca All Aideas. Usá esta para contenido institucional o de la agencia.",
+  bw: "Blanco y negro. Look minimal y moderno. Funciona bien para contenido serio o reflexivo donde el color distrae.",
+  vibrant: "Magenta + violeta. Look energético tipo Gen-Z / TikTok. Ideal para virales, tendencias y contenido divertido.",
+  pastel: "Coral + lavanda. Look suave y aspiracional. Funciona para contenido lifestyle, bienestar o femenino.",
 };
 
 const STAGE_LABELS: Record<VideoStage, string> = {
@@ -105,6 +122,12 @@ export default function NewVideoPage() {
   const [topVisualsLoading, setTopVisualsLoading] = useState(false);
   const [topVisualsError, setTopVisualsError] = useState<string | null>(null);
   const extraFileRef = useRef<HTMLInputElement>(null);
+
+  // Música de fondo opcional. Se sube como FormData y el server la sirve junto
+  // con el video; Remotion la mete en un <Audio> con auto-ducking sobre las
+  // palabras del speaker (volumen baja cuando hay habla).
+  const [musicFile, setMusicFile] = useState<File | null>(null);
+  const musicFileRef = useRef<HTMLInputElement>(null);
 
   const addExtraAssets = useCallback((files: File[]) => {
     const fresh: ExtraAssetLocal[] = files.map((file, i) => ({
@@ -369,6 +392,9 @@ export default function NewVideoPage() {
       }));
       for (const a of extraAssets) {
         fd.append(`extra_${a.id}`, a.file, a.filename);
+      }
+      if (musicFile) {
+        fd.append("music", musicFile, musicFile.name);
       }
 
       // PASO 1 — Encolar job (devuelve { jobId } inmediatamente)
@@ -820,14 +846,21 @@ export default function NewVideoPage() {
           {/* Objective */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Objetivo</label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 4, marginBottom: 6 }}>
+              Le dice a la IA con qué intención escribir el caption y los hashtags. Pasá el mouse por cada botón para ver para qué sirve.
+            </p>
             <div className="flex flex-wrap gap-2 mt-2">
-              {(["virality", "educational", "promotional"] as const).map((v) => (
-                <button key={v} onClick={() => setForm({ objective: v })}
+              {([
+                { v: "virality" as const,    l: "🚀 Viralidad",    title: "Caption + hashtags pensados para llegar a la mayor cantidad posible de gente. Tono enganchador, hooks fuertes, palabras clave de tendencia." },
+                { v: "educational" as const, l: "📚 Educativo",    title: "Caption explicativo, paso-a-paso. Hashtags de nicho. Útil cuando enseñás algo (cómo hacer X, qué es Y)." },
+                { v: "promotional" as const, l: "💡 Promocional",  title: "Caption con call-to-action (visitá, escribime, agendá). Pensado para vender un servicio o producto." },
+              ]).map(({ v, l, title }) => (
+                <button key={v} onClick={() => setForm({ objective: v })} title={title}
                   style={{ padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                     border: `2px solid ${form.objective === v ? BRAND.colors.navy : BRAND.colors.lightGray}`,
                     background: form.objective === v ? BRAND.colors.navy : BRAND.colors.white,
                     color: form.objective === v ? BRAND.colors.white : BRAND.colors.dark }}>
-                  {v === "virality" ? "🚀 Viralidad" : v === "educational" ? "📚 Educativo" : "💡 Promocional"}
+                  {l}
                 </button>
               ))}
             </div>
@@ -836,14 +869,21 @@ export default function NewVideoPage() {
           {/* Format */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Formato de export</label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 4, marginBottom: 6 }}>
+              Define la forma del video final. Vertical para Reels/TikTok, horizontal para YouTube/LinkedIn.
+            </p>
             <div className="flex flex-wrap gap-2 mt-2">
-              {(["9:16", "16:9", "both"] as const).map((v) => (
-                <button key={v} onClick={() => setForm({ format: v })}
+              {([
+                { v: "9:16" as const, l: "📱 9:16 Vertical",   title: "Para Instagram Reels, TikTok, YouTube Shorts. Es el formato más usado en mobile." },
+                { v: "16:9" as const, l: "🖥️ 16:9 Horizontal", title: "Para YouTube tradicional, LinkedIn, presentaciones. Pantalla apaisada de toda la vida." },
+                { v: "both" as const, l: "✨ Ambos",            title: "Renderiza dos archivos (uno vertical y uno horizontal). Tarda el doble pero te ahorra reeditar." },
+              ]).map(({ v, l, title }) => (
+                <button key={v} onClick={() => setForm({ format: v })} title={title}
                   style={{ padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                     border: `2px solid ${form.format === v ? BRAND.colors.primary : BRAND.colors.lightGray}`,
                     background: form.format === v ? `${BRAND.colors.primary}20` : BRAND.colors.white,
                     color: form.format === v ? BRAND.colors.primaryDark : BRAND.colors.dark }}>
-                  {v === "9:16" ? "📱 9:16 Vertical" : v === "16:9" ? "🖥️ 16:9 Horizontal" : "✨ Ambos"}
+                  {l}
                 </button>
               ))}
             </div>
@@ -854,12 +894,12 @@ export default function NewVideoPage() {
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Layout</label>
             <div className="flex flex-wrap gap-2 mt-2">
               {([
-                { v: "split",  l: "🔀 Split (top dinámico + speaker abajo)" },
-                { v: "single", l: "📱 Pantalla completa" },
-              ] as const).map(({ v, l }) => {
+                { v: "split"  as const, l: "🔀 Split (top dinámico + speaker abajo)", title: "El video queda dividido en dos mitades: arriba aparecen imágenes/animaciones generadas por IA según lo que estés diciendo; abajo se ve tu cara hablando. Es nuestra propuesta de valor — engancha más en Reels que un talking-head simple." },
+                { v: "single" as const, l: "📱 Pantalla completa",                     title: "Video clásico: tu cara ocupa toda la pantalla. Sin panel superior ni visuales de IA. Útil si querés un look minimalista." },
+              ]).map(({ v, l, title }) => {
                 const active = (form.layout ?? "split") === v;
                 return (
-                  <button key={v} onClick={() => setForm({ layout: v })}
+                  <button key={v} onClick={() => setForm({ layout: v })} title={title}
                     style={{ padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                       border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
                       background: active ? `${BRAND.colors.primary}20` : BRAND.colors.white,
@@ -880,12 +920,16 @@ export default function NewVideoPage() {
               <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
                 Visual del panel superior
               </label>
+              <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 4, marginBottom: 6 }}>
+                Cada vez que decís una frase distinta, el panel de arriba muestra algo nuevo. Acá decidís de dónde puede sacar ese contenido (podés activar varias y se alternan).
+              </p>
               <div className="flex flex-wrap gap-2 mt-2">
                 {(["asset", "unsplash", "imagen", "kinetic"] as const).map((s) => {
                   const active = (form.topStrategies ?? []).includes(s);
                   return (
                     <button
                       key={s}
+                      title={STRATEGY_HELP[s]}
                       onClick={() => {
                         const cur = form.topStrategies ?? [];
                         const next = cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s];
@@ -908,6 +952,7 @@ export default function NewVideoPage() {
                 <button
                   onClick={regenerateTopVisuals}
                   disabled={topVisualsLoading}
+                  title="Vuelve a llamar a la IA para que elija de cero qué imagen/animación va en cada segmento del panel superior. Útil si cambiaste las estrategias activas o no te gustaron las que eligió antes."
                   style={{
                     marginTop: 8,
                     background: BRAND.colors.white,
@@ -1035,13 +1080,17 @@ export default function NewVideoPage() {
           {/* Subtitles */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Subtítulos</label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 4, marginBottom: 6 }}>
+              Texto de lo que estás diciendo, sobreimpreso en el video. La mayoría de la gente mira sin sonido — los subtítulos disparan retención.
+            </p>
             <div className="flex flex-wrap gap-2 mt-2">
               {([
-                { v: "word-by-word", l: "✨ Palabra a palabra" },
-                { v: "sentence",     l: "📝 Por oración" },
-                { v: "none",         l: "🚫 Sin subtítulos" },
-              ] as const).map(({ v, l }) => (
-                <button key={v} onClick={() => setForm({ subtitleStyle: v })}
+                { v: "word-by-word" as const, l: "✨ Palabra a palabra", title: "Cada palabra aparece y se anima en el momento exacto que la decís (sincro con Whisper). Look TikTok/Reels moderno — máxima atención." },
+                { v: "highlighted"  as const, l: "🔥 Con palabra clave destacada", title: "Estilo Opus Clip / Captions.ai: la palabra más importante de cada frase aparece más grande y en color de la paleta. Alto impacto." },
+                { v: "sentence"     as const, l: "📝 Por oración",        title: "Aparece la oración completa al mismo tiempo. Más sobrio, ideal para contenido educativo o profesional." },
+                { v: "none"         as const, l: "🚫 Sin subtítulos",     title: "Sin texto sobre el video. Útil si vas a sumar subtítulos manualmente en otra herramienta." },
+              ]).map(({ v, l, title }) => (
+                <button key={v} onClick={() => setForm({ subtitleStyle: v })} title={title}
                   style={{ padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                     border: `2px solid ${form.subtitleStyle === v ? BRAND.colors.primary : BRAND.colors.lightGray}`,
                     background: form.subtitleStyle === v ? `${BRAND.colors.primary}20` : BRAND.colors.white,
@@ -1059,16 +1108,17 @@ export default function NewVideoPage() {
                 </label>
                 <div className="flex flex-wrap gap-2 mt-1">
                   {([
-                    { v: "top",    l: "⬆️ Arriba" },
-                    { v: "middle", l: "↕️ Centro" },
-                    { v: "bottom", l: "⬇️ Abajo" },
-                    { v: "custom", l: "🎚️ Personalizada" },
-                  ] as const).map(({ v, l }) => {
+                    { v: "top"    as const, l: "⬆️ Arriba",       title: "Subtítulos en la parte superior. Útil si la parte de abajo del video tiene info importante." },
+                    { v: "middle" as const, l: "↕️ Centro",        title: "Subtítulos al medio del video. En layout split, aparecen sobre la línea que divide los dos paneles." },
+                    { v: "bottom" as const, l: "⬇️ Abajo",        title: "Subtítulos abajo, posición clásica. Lo más común para videos de talking-head." },
+                    { v: "custom" as const, l: "🎚️ Personalizada", title: "Elegís la altura exacta con un slider 0-100%. 0% = arriba del todo, 100% = abajo del todo." },
+                  ]).map(({ v, l, title }) => {
                     const active = (form.subtitlePosition ?? "bottom") === v;
                     return (
                       <button
                         key={v}
                         onClick={() => setForm({ subtitlePosition: v })}
+                        title={title}
                         style={{
                           padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
                           border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
@@ -1105,16 +1155,20 @@ export default function NewVideoPage() {
           {/* Effects */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Efectos visuales</label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 6, lineHeight: 1.4 }}>
+              Marcadores que la IA aplica en momentos clave del video. Pasá el mouse sobre cada uno para ver qué hace.
+            </p>
             <div className="flex flex-wrap gap-2 mt-2">
               {([
-                { v: "zoom",       l: "🔍 Zoom dinámico" },
-                { v: "bw",         l: "⬛ Blanco y negro" },
-                { v: "highlight",  l: "🟠 Flash highlight" },
-                { v: "splitscreen",l: "🔀 Split-screen" },
-              ] as const).map(({ v, l }) => {
+                { v: "zoom",       l: "🔍 Zoom dinámico", title: "La IA detecta el momento más importante y mete un zoom suave a la cara del speaker. Sirve para crear énfasis sin tocar nada manual." },
+                { v: "bw",         l: "⬛ Blanco y negro", title: "Aplica un filtro B&N en momentos de tensión o frase fuerte. La IA elige el segundo, vos solo activás el efecto." },
+                { v: "highlight",  l: "🟠 Flash highlight", title: "Un destello del color primario sobre la frase clave. Llama la atención al ojo del usuario en redes." },
+                { v: "splitscreen",l: "🔀 Split-screen",   title: "Marca momentos donde aparece visual extra (foto / b-roll) sobre el video. Esto sólo agrega marcadores extra; el split como layout permanente se elige más arriba." },
+              ] as const).map(({ v, l, title }) => {
                 const active = form.effects.includes(v);
                 return (
                   <button key={v} onClick={() => toggleEffect(v)}
+                    title={title}
                     style={{ padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                       border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
                       background: active ? `${BRAND.colors.primary}20` : BRAND.colors.white,
@@ -1124,6 +1178,56 @@ export default function NewVideoPage() {
                 );
               })}
             </div>
+          </div>
+
+          {/* Música de fondo */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+              Música de fondo (opcional)
+            </label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 6, lineHeight: 1.4 }}>
+              Subí un MP3 / WAV. El sistema baja el volumen automáticamente cuando vos hablás (auto-ducking) y lo sube en silencios. Sin clipping.
+            </p>
+            <input
+              ref={musicFileRef}
+              type="file"
+              accept="audio/*"
+              onChange={(e) => setMusicFile(e.target.files?.[0] ?? null)}
+              style={{ display: "none" }}
+            />
+            {!musicFile ? (
+              <button
+                onClick={() => musicFileRef.current?.click()}
+                title="Cargá un audio (mp3, wav, m4a). Se mezcla por debajo de tu voz; vos no tenés que ajustar volúmenes."
+                style={{
+                  padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                  border: `2px dashed ${BRAND.colors.lightGray}`,
+                  background: BRAND.colors.white, color: BRAND.colors.dark,
+                }}
+              >
+                🎵 Subir música
+              </button>
+            ) : (
+              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span style={{
+                  padding: "8px 12px", borderRadius: 8, fontSize: 12,
+                  background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark,
+                  border: `2px solid ${BRAND.colors.primary}`, fontWeight: 600,
+                }}>
+                  🎵 {musicFile.name}
+                </span>
+                <button
+                  onClick={() => { setMusicFile(null); if (musicFileRef.current) musicFileRef.current.value = ""; }}
+                  title="Quitar la música. El video quedará solo con tu voz."
+                  style={{
+                    padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                    border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.dark,
+                  }}
+                >
+                  ✖ Quitar
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Marca y paleta */}
@@ -1136,6 +1240,7 @@ export default function NewVideoPage() {
             <div style={{ marginTop: 8 }}>
               <button
                 onClick={() => setForm({ showWatermark: !(form.showWatermark ?? true) })}
+                title="Activado: aparece la firma “ALL AIDEAS” discreta en una esquina del video. Apagado: video limpio sin marca, listo para usar con otro branding."
                 style={{
                   padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
                   border: `2px solid ${(form.showWatermark ?? true) ? BRAND.colors.primary : BRAND.colors.lightGray}`,
@@ -1163,6 +1268,7 @@ export default function NewVideoPage() {
                     <button
                       key={p}
                       onClick={() => setForm({ palette: p })}
+                      title={PALETTE_HELP[p]}
                       style={{
                         padding: "8px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
                         border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,

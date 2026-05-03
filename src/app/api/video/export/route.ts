@@ -120,6 +120,18 @@ export async function POST(req: NextRequest) {
     const buf = Buffer.from(await file.arrayBuffer());
     await fs.writeFile(tmpVideoPath, buf);
 
+    // Música de fondo opcional. Si vino, la guardamos en tmpDir para que el
+    // tmpServer la sirva con un URL http (Remotion no acepta file://).
+    let musicFilename: string | null = null;
+    const musicBlob = fd.get("music");
+    if (musicBlob instanceof Blob) {
+      const rawName = (musicBlob as File).name ?? "music.mp3";
+      const ext = rawName.includes(".") ? rawName.slice(rawName.lastIndexOf(".")) : ".mp3";
+      musicFilename = `music${ext}`;
+      const musicBuf = Buffer.from(await musicBlob.arrayBuffer());
+      await fs.writeFile(path.join(tmpDir, musicFilename), musicBuf);
+    }
+
     const extraAssets: Record<string, { url: string; kind: AssetKind }> = {};
     const assetFilenames: Record<string, string> = {};
     const meta = payload.extraAssetsMeta ?? [];
@@ -154,6 +166,7 @@ export async function POST(req: NextRequest) {
       payload,
       extraAssets,
       assetFilenames,
+      musicFilename,
     });
 
     return NextResponse.json({ jobId, filename }, { status: 202 });
@@ -180,8 +193,9 @@ async function runExportJob(args: {
   payload: { transcription: TranscriptionResult; analysis: VideoAnalysis; form: VideoForm; extraAssetsMeta?: ExtraAssetMeta[] };
   extraAssets: Record<string, { url: string; kind: AssetKind }>;
   assetFilenames: Record<string, string>;
+  musicFilename: string | null;
 }) {
-  const { jobId, tmpDir, tmpVideoPath, tmpOutputPath, filename, payload, extraAssets, assetFilenames } = args;
+  const { jobId, tmpDir, tmpVideoPath, tmpOutputPath, filename, payload, extraAssets, assetFilenames, musicFilename } = args;
   let step: ExportJobStep = "init";
   let tmpServer: { baseUrl: string; close: () => Promise<void> } | null = null;
 
@@ -212,6 +226,7 @@ async function runExportJob(args: {
       analysis: payload.analysis,
       form: payload.form,
       extraAssets,
+      musicUrl: musicFilename ? `${tmpServer.baseUrl}/${musicFilename}` : undefined,
     };
 
     step = "remotion_select_composition";
