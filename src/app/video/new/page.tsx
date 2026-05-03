@@ -30,7 +30,7 @@ const defaultForm: VideoForm = {
   showWatermark: true,
   palette: "allAideas",
   showLowerThird: false,
-  showIntroOutro: false,
+  introOutroMode: "none",
 };
 
 const STRATEGY_LABEL: Record<TopStrategy, string> = {
@@ -1335,23 +1335,86 @@ export default function NewVideoPage() {
           {/* Intro / Outro */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
-              Intro / Outro All Aideas
+              Intro / Outro con logo
             </label>
-            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 8, lineHeight: 1.4 }}>
-              Agrega 1.5 segundos de branding All Aideas al inicio (logo animado que se desvanece para revelar el video) y al final (logo + allaideas.com). Ideal para videos institucionales o de cliente.
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 10, lineHeight: 1.4 }}>
+              1.5s de branding animado al inicio y/o al final. Si subís un logo propio, se usa ese; si no, usa el rombo All Aideas por defecto.
             </p>
-            <button
-              onClick={() => setForm({ showIntroOutro: !form.showIntroOutro })}
-              title={form.showIntroOutro ? "Quitar intro y outro de All Aideas." : "Agregar intro 1.5s + outro 1.5s con logo All Aideas animado."}
-              style={{
-                padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
-                border: `2px solid ${form.showIntroOutro ? BRAND.colors.primary : BRAND.colors.lightGray}`,
-                background: form.showIntroOutro ? `${BRAND.colors.primary}15` : BRAND.colors.white,
-                color: form.showIntroOutro ? BRAND.colors.primaryDark : BRAND.colors.dark,
-              }}
-            >
-              {form.showIntroOutro ? "✅ Intro/outro activado" : "🎬 Activar intro/outro"}
-            </button>
+
+            {/* Posición: ninguno / solo intro / solo outro / ambos */}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+              {([
+                { v: "none"  as const, l: "🚫 Sin intro/outro",  title: "No agrega nada al principio ni al final del video." },
+                { v: "intro" as const, l: "▶️ Solo intro",        title: "Agrega 1.5s de logo animado al INICIO. El overlay se desvanece para revelar el video." },
+                { v: "outro" as const, l: "⏹ Solo outro",         title: "Agrega 1.5s de logo animado al FINAL del video." },
+                { v: "both"  as const, l: "🎬 Intro + outro",     title: "Agrega 1.5s al inicio Y 1.5s al final. Total: 3s extra de branding." },
+              ]).map(({ v, l, title }) => {
+                const active = (form.introOutroMode ?? "none") === v;
+                return (
+                  <button
+                    key={v}
+                    onClick={() => setForm({ introOutroMode: v })}
+                    title={title}
+                    style={{
+                      padding: "8px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                      border: `2px solid ${active ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                      background: active ? `${BRAND.colors.primary}15` : BRAND.colors.white,
+                      color: active ? BRAND.colors.primaryDark : BRAND.colors.dark,
+                    }}
+                  >
+                    {l}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Logo upload — visible solo si hay intro/outro activo */}
+            {(form.introOutroMode ?? "none") !== "none" && (
+              <div style={{ marginTop: 8 }}>
+                <p style={{ fontSize: 11, color: BRAND.colors.gray, marginBottom: 6 }}>
+                  Logo (PNG/SVG con fondo transparente recomendado). Si no subís nada, usa el rombo All Aideas.
+                </p>
+                {!form.introLogoUrl ? (
+                  <button
+                    onClick={() => {
+                      const inp = document.createElement("input");
+                      inp.type = "file";
+                      inp.accept = "image/*";
+                      inp.onchange = () => {
+                        const f = inp.files?.[0];
+                        if (!f) return;
+                        const reader = new FileReader();
+                        reader.onload = (e) => setForm({ introLogoUrl: e.target?.result as string });
+                        reader.readAsDataURL(f);
+                      };
+                      inp.click();
+                    }}
+                    title="Subí tu logo (PNG o SVG con fondo transparente). Aparecerá centrado en el overlay de intro/outro."
+                    style={{
+                      padding: "8px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                      border: `2px dashed ${BRAND.colors.lightGray}`,
+                      background: BRAND.colors.white, color: BRAND.colors.dark,
+                    }}
+                  >
+                    🖼️ Subir logo propio
+                  </button>
+                ) : (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    <img src={form.introLogoUrl} alt="logo" style={{ height: 48, objectFit: "contain", borderRadius: 6, border: `1px solid ${BRAND.colors.lightGray}`, background: "#f8f8f8", padding: 4 }} />
+                    <button
+                      onClick={() => setForm({ introLogoUrl: undefined })}
+                      title="Quitar el logo y volver al rombo All Aideas por defecto."
+                      style={{
+                        padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                        border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.dark,
+                      }}
+                    >
+                      ✖ Quitar logo
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Marca y paleta */}

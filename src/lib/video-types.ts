@@ -114,7 +114,8 @@ export interface VideoForm {
   speakerHandle?: string;                // handle/cargo (ej. "@maralopez" o "Directora Creativa")
   showLowerThird?: boolean;              // default: false — activa el chyron animado
   // Intro / outro
-  showIntroOutro?: boolean;              // default: false — agrega 1.5s All Aideas al inicio y al final
+  introOutroMode?: "none" | "intro" | "outro" | "both"; // default: "none"
+  introLogoUrl?: string;                 // base64 o object URL del logo (opcional — si vacío usa rombo All Aideas)
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────

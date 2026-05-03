@@ -439,7 +439,27 @@ function LowerThirdLayer({
 // Outro: 1.5s overlay que aparece al final con logo y URL.
 // Animación pura con spring/interpolate (sin Lottie ni archivos externos).
 
-function IntroLayer({ primary, primaryDark, navy }: { primary: string; primaryDark: string; navy: string }) {
+// Logo compartido entre intro y outro: imagen si viene logoUrl, sino rombo de marca.
+function BrandLogo({ primary, primaryDark, logoUrl, size = 72 }: { primary: string; primaryDark: string; logoUrl?: string; size?: number }) {
+  if (logoUrl) {
+    return (
+      <Img
+        src={logoUrl}
+        style={{ width: size, height: size, objectFit: "contain", filter: "drop-shadow(0 0 16px rgba(0,0,0,0.5))" }}
+      />
+    );
+  }
+  return (
+    <div style={{
+      width: size, height: size,
+      background: `linear-gradient(135deg, ${primaryDark}, ${primary})`,
+      borderRadius: size * 0.25, transform: "rotate(45deg)",
+      boxShadow: `0 0 40px ${primary}60`,
+    }} />
+  );
+}
+
+function IntroLayer({ primary, primaryDark, navy, logoUrl }: { primary: string; primaryDark: string; navy: string; logoUrl?: string }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const HOLD  = Math.round(fps * 0.8);
@@ -457,25 +477,24 @@ function IntroLayer({ primary, primaryDark, navy }: { primary: string; primaryDa
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16,
       }}>
         <div style={{ transform: `scale(${logoScale}) translateY(${logoY}px)`, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-          <div style={{
-            width: 72, height: 72,
-            background: `linear-gradient(135deg, ${primaryDark}, ${primary})`,
-            borderRadius: 18, transform: "rotate(45deg)",
-            boxShadow: `0 0 40px ${primary}60`,
-          }} />
-          <div style={{ fontSize: 52, fontWeight: 900, letterSpacing: 6, color: BRAND.colors.white, marginTop: 24, textShadow: "0 2px 12px rgba(0,0,0,0.5)" }}>
-            ALL AIDEAS
-          </div>
-          <div style={{ fontSize: 22, fontWeight: 500, letterSpacing: 3, color: primary, opacity: 0.9 }}>
-            CONTENT STUDIO CON IA
-          </div>
+          <BrandLogo primary={primary} primaryDark={primaryDark} logoUrl={logoUrl} size={96} />
+          {!logoUrl && (
+            <>
+              <div style={{ fontSize: 52, fontWeight: 900, letterSpacing: 6, color: BRAND.colors.white, marginTop: 24, textShadow: "0 2px 12px rgba(0,0,0,0.5)" }}>
+                ALL AIDEAS
+              </div>
+              <div style={{ fontSize: 22, fontWeight: 500, letterSpacing: 3, color: primary, opacity: 0.9 }}>
+                CONTENT STUDIO CON IA
+              </div>
+            </>
+          )}
         </div>
       </div>
     </AbsoluteFill>
   );
 }
 
-function OutroLayer({ primary, primaryDark, navy }: { primary: string; primaryDark: string; navy: string }) {
+function OutroLayer({ primary, primaryDark, navy, logoUrl }: { primary: string; primaryDark: string; navy: string; logoUrl?: string }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const FADE_IN = Math.round(fps * 0.4);
@@ -491,18 +510,17 @@ function OutroLayer({ primary, primaryDark, navy }: { primary: string; primaryDa
         display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16,
       }}>
         <div style={{ transform: `scale(${Math.max(0, logoScale)})`, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-          <div style={{
-            width: 60, height: 60,
-            background: `linear-gradient(135deg, ${primaryDark}, ${primary})`,
-            borderRadius: 14, transform: "rotate(45deg)",
-            boxShadow: `0 0 32px ${primary}60`,
-          }} />
-          <div style={{ fontSize: 44, fontWeight: 900, letterSpacing: 6, color: BRAND.colors.white, marginTop: 20 }}>
-            ALL AIDEAS
-          </div>
-          <div style={{ fontSize: 20, fontWeight: 500, letterSpacing: 2, color: primary }}>
-            allaideas.com
-          </div>
+          <BrandLogo primary={primary} primaryDark={primaryDark} logoUrl={logoUrl} size={80} />
+          {!logoUrl && (
+            <>
+              <div style={{ fontSize: 44, fontWeight: 900, letterSpacing: 6, color: BRAND.colors.white, marginTop: 20 }}>
+                ALL AIDEAS
+              </div>
+              <div style={{ fontSize: 20, fontWeight: 500, letterSpacing: 2, color: primary }}>
+                allaideas.com
+              </div>
+            </>
+          )}
         </div>
       </div>
     </AbsoluteFill>
@@ -1047,14 +1065,14 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
 
       <BrandingLayer showWatermark={showWatermark} primary={primary} primaryDark={primaryDark} />
 
-      {form.showIntroOutro && (
+      {(form.introOutroMode === "intro" || form.introOutroMode === "both") && (
         <Sequence from={0} durationInFrames={introFrames}>
-          <IntroLayer primary={primary} primaryDark={primaryDark} navy={navy} />
+          <IntroLayer primary={primary} primaryDark={primaryDark} navy={navy} logoUrl={form.introLogoUrl} />
         </Sequence>
       )}
-      {form.showIntroOutro && (
+      {(form.introOutroMode === "outro" || form.introOutroMode === "both") && (
         <Sequence from={outroStart} durationInFrames={outroFrames}>
-          <OutroLayer primary={primary} primaryDark={primaryDark} navy={navy} />
+          <OutroLayer primary={primary} primaryDark={primaryDark} navy={navy} logoUrl={form.introLogoUrl} />
         </Sequence>
       )}
     </AbsoluteFill>
