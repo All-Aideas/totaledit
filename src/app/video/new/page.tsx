@@ -4,7 +4,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
-import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, ColorPalette } from "@/lib/video-types";
+import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
 // Estructura local en el cliente: además del meta, guardamos el File y un objectURL
@@ -49,12 +49,19 @@ const STRATEGY_HELP: Record<TopStrategy, string> = {
   kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras 3 estrategias fallan, esta es el fallback seguro.",
 };
 
+const DEFAULT_CUSTOM_PALETTE: CustomPaletteColors = {
+  primary: "#FF6B35",
+  primaryDark: "#C0392B",
+  navy: "#1A1A2E",
+};
+
 // Paletas de color disponibles para el render. allAideas mantiene el brand.
 const PALETTE_LABEL: Record<ColorPalette, string> = {
   allAideas: "🎨 All Aideas (naranja + slate)",
   bw: "⬛ Blanco y negro",
   vibrant: "🌈 Vibrante (magenta + violeta)",
   pastel: "🌸 Pastel (coral + lavanda)",
+  custom: "✏️ Mi paleta",
 };
 
 // Swatches de cada paleta para el preview en los botones (primary, primaryDark, navy)
@@ -63,6 +70,7 @@ const PALETTE_SWATCHES: Record<ColorPalette, [string, string, string]> = {
   bw: ["#FFFFFF", "#A0A0A0", "#0E0E0E"],
   vibrant: ["#FF3D71", "#9C27B0", "#1A237E"],
   pastel: ["#F4978E", "#F08080", "#7A8FB1"],
+  custom: ["#FF6B35", "#C0392B", "#1A1A2E"],
 };
 
 // Texto de ayuda por paleta — explica el uso recomendado para no-diseñadores.
@@ -71,6 +79,7 @@ const PALETTE_HELP: Record<ColorPalette, string> = {
   bw: "Blanco y negro. Look minimal y moderno. Funciona bien para contenido serio o reflexivo donde el color distrae.",
   vibrant: "Magenta + violeta. Look energético tipo Gen-Z / TikTok. Ideal para virales, tendencias y contenido divertido.",
   pastel: "Coral + lavanda. Look suave y aspiracional. Funciona para contenido lifestyle, bienestar o femenino.",
+  custom: "Tus propios colores. Elegí los 3 colores de tu marca y el render los usa en subtítulos, divider y branding.",
 };
 
 const STAGE_LABELS: Record<VideoStage, string> = {
@@ -107,6 +116,23 @@ export default function NewVideoPage() {
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // Cargar logo y paleta custom desde localStorage al montar
+  useEffect(() => {
+    try {
+      const savedLogo = localStorage.getItem("te_brand_logo");
+      const savedPalette = localStorage.getItem("te_custom_palette");
+      const patch: Partial<VideoForm> = {};
+      if (savedLogo) patch.brandLogoUrl = savedLogo;
+      if (savedPalette) {
+        try { patch.customPalette = JSON.parse(savedPalette); } catch { /* ignore */ }
+      }
+      if (Object.keys(patch).length > 0) {
+        setProject((p) => ({ ...p, form: { ...(p.form ?? defaultForm), ...patch } }));
+      }
+    } catch { /* localStorage no disponible en SSR */ }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Thumbnail IA
@@ -360,8 +386,19 @@ export default function NewVideoPage() {
   }, [handleFile]);
 
   const form = project.form ?? defaultForm;
-  const setForm = (f: Partial<VideoForm>) =>
+  const setForm = (f: Partial<VideoForm>) => {
     setProject((p) => ({ ...p, form: { ...form, ...f } }));
+    try {
+      if (f.brandLogoUrl !== undefined) {
+        if (f.brandLogoUrl) localStorage.setItem("te_brand_logo", f.brandLogoUrl);
+        else localStorage.removeItem("te_brand_logo");
+      }
+      if (f.customPalette !== undefined) {
+        if (f.customPalette) localStorage.setItem("te_custom_palette", JSON.stringify(f.customPalette));
+        else localStorage.removeItem("te_custom_palette");
+      }
+    } catch { /* ignore */ }
+  };
 
   const toggleEffect = (effect: EffectType) => {
     const current = form.effects ?? [];
@@ -1408,53 +1445,6 @@ export default function NewVideoPage() {
               })}
             </div>
 
-            {/* Logo upload — visible solo si hay intro/outro activo */}
-            {(form.introOutroMode ?? "none") !== "none" && (
-              <div style={{ marginTop: 8 }}>
-                <p style={{ fontSize: 11, color: BRAND.colors.gray, marginBottom: 6 }}>
-                  Logo (PNG/SVG con fondo transparente recomendado). Si no subís nada, usa el rombo All Aideas.
-                </p>
-                {!form.introLogoUrl ? (
-                  <button
-                    onClick={() => {
-                      const inp = document.createElement("input");
-                      inp.type = "file";
-                      inp.accept = "image/*";
-                      inp.onchange = () => {
-                        const f = inp.files?.[0];
-                        if (!f) return;
-                        const reader = new FileReader();
-                        reader.onload = (e) => setForm({ introLogoUrl: e.target?.result as string });
-                        reader.readAsDataURL(f);
-                      };
-                      inp.click();
-                    }}
-                    title="Subí tu logo (PNG o SVG con fondo transparente). Aparecerá centrado en el overlay de intro/outro."
-                    style={{
-                      padding: "8px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
-                      border: `2px dashed ${BRAND.colors.lightGray}`,
-                      background: BRAND.colors.white, color: BRAND.colors.dark,
-                    }}
-                  >
-                    🖼️ Subir logo propio
-                  </button>
-                ) : (
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <img src={form.introLogoUrl} alt="logo" style={{ height: 48, objectFit: "contain", borderRadius: 6, border: `1px solid ${BRAND.colors.lightGray}`, background: "#f8f8f8", padding: 4 }} />
-                    <button
-                      onClick={() => setForm({ introLogoUrl: undefined })}
-                      title="Quitar el logo y volver al rombo All Aideas por defecto."
-                      style={{
-                        padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
-                        border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.dark,
-                      }}
-                    >
-                      ✖ Quitar logo
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
           </div>
 
           {/* Marca y paleta */}
@@ -1517,6 +1507,83 @@ export default function NewVideoPage() {
               <p style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 6, lineHeight: 1.4 }}>
                 La paleta reemplaza los acentos de subtítulos, divider del split y branding en el render final.
               </p>
+
+              {/* Custom palette color pickers */}
+              {(form.palette ?? "allAideas") === "custom" && (
+                <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "flex-end" }}>
+                  {(["primary", "primaryDark", "navy"] as const).map((role) => {
+                    const labels = { primary: "Principal", primaryDark: "Variante oscura", navy: "Fondo/texto" };
+                    const current = form.customPalette ?? DEFAULT_CUSTOM_PALETTE;
+                    return (
+                      <label key={role} style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 11, color: BRAND.colors.gray, fontWeight: 600 }}>
+                        {labels[role]}
+                        <input
+                          type="color"
+                          value={current[role]}
+                          onChange={(e) => {
+                            const updated = { ...DEFAULT_CUSTOM_PALETTE, ...(form.customPalette ?? {}), [role]: e.target.value };
+                            setForm({ customPalette: updated, palette: "custom" });
+                          }}
+                          style={{ width: 40, height: 32, borderRadius: 6, border: `1px solid ${BRAND.colors.lightGray}`, cursor: "pointer", padding: 2 }}
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Logo de marca */}
+            <div style={{ marginTop: 14 }}>
+              <label style={{ fontSize: 11, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                Logo
+              </label>
+              <p style={{ fontSize: 10, color: BRAND.colors.gray, margin: "4px 0 8px", lineHeight: 1.4 }}>
+                PNG o SVG con fondo transparente. Se usa en intro/outro y como watermark. Se guarda para tu proxima sesion.
+              </p>
+              {!(form.brandLogoUrl ?? form.introLogoUrl) ? (
+                <button
+                  onClick={() => {
+                    const inp = document.createElement("input");
+                    inp.type = "file";
+                    inp.accept = "image/*";
+                    inp.onchange = () => {
+                      const f = inp.files?.[0];
+                      if (!f) return;
+                      const reader = new FileReader();
+                      reader.onload = (e) => setForm({ brandLogoUrl: e.target?.result as string });
+                      reader.readAsDataURL(f);
+                    };
+                    inp.click();
+                  }}
+                  title="Subi tu logo. Queda guardado para la proxima sesion."
+                  style={{
+                    padding: "8px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                    border: `2px dashed ${BRAND.colors.lightGray}`,
+                    background: BRAND.colors.white, color: BRAND.colors.dark,
+                  }}
+                >
+                  Subir logo propio
+                </button>
+              ) : (
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <img
+                    src={form.brandLogoUrl ?? form.introLogoUrl}
+                    alt="logo"
+                    style={{ height: 48, objectFit: "contain", borderRadius: 6, border: `1px solid ${BRAND.colors.lightGray}`, background: "#f8f8f8", padding: 4 }}
+                  />
+                  <button
+                    onClick={() => setForm({ brandLogoUrl: undefined, introLogoUrl: undefined })}
+                    title="Quitar el logo y volver al rombo All Aideas por defecto."
+                    style={{
+                      padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
+                      border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.dark,
+                    }}
+                  >
+                    Quitar logo
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 

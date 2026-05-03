@@ -19,6 +19,7 @@ import type {
   AssetKind,
   TopVisual,
   ColorPalette,
+  CustomPaletteColors,
 } from "../../lib/video-types";
 
 // ─── Paletas ───────────────────────────────────────────────────────────────
@@ -26,7 +27,7 @@ import type {
 // elegida en el form. "allAideas" mantiene el brand original; el resto son
 // presets para variar el look sin tocar el brand kit.
 
-function getPaletteColors(palette?: ColorPalette): { primary: string; primaryDark: string; navy: string } {
+function getPaletteColors(palette?: ColorPalette, custom?: CustomPaletteColors): { primary: string; primaryDark: string; navy: string } {
   switch (palette ?? "allAideas") {
     case "bw":
       return { primary: "#FFFFFF", primaryDark: "#A0A0A0", navy: "#0E0E0E" };
@@ -34,6 +35,12 @@ function getPaletteColors(palette?: ColorPalette): { primary: string; primaryDar
       return { primary: "#FF3D71", primaryDark: "#9C27B0", navy: "#1A237E" };
     case "pastel":
       return { primary: "#F4978E", primaryDark: "#F08080", navy: "#7A8FB1" };
+    case "custom":
+      return {
+        primary: custom?.primary ?? BRAND.colors.primary,
+        primaryDark: custom?.primaryDark ?? BRAND.colors.primaryDark,
+        navy: custom?.navy ?? BRAND.colors.navy,
+      };
     case "allAideas":
     default:
       return {
@@ -993,7 +1000,7 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
   const assets = extraAssets ?? {};
   const layout = form.layout ?? "split";
   const showWatermark = form.showWatermark ?? true;
-  const { primary, primaryDark, navy } = getPaletteColors(form.palette);
+  const { primary, primaryDark, navy } = getPaletteColors(form.palette, form.customPalette);
 
   const subtitlePosition =
     form.subtitlePosition ?? (layout === "split" ? "middle" : "bottom");
@@ -1067,12 +1074,12 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
 
       {(form.introOutroMode === "intro" || form.introOutroMode === "both") && (
         <Sequence from={0} durationInFrames={introFrames}>
-          <IntroLayer primary={primary} primaryDark={primaryDark} navy={navy} logoUrl={form.introLogoUrl} />
+          <IntroLayer primary={primary} primaryDark={primaryDark} navy={navy} logoUrl={form.brandLogoUrl ?? form.introLogoUrl} />
         </Sequence>
       )}
       {(form.introOutroMode === "outro" || form.introOutroMode === "both") && (
         <Sequence from={outroStart} durationInFrames={outroFrames}>
-          <OutroLayer primary={primary} primaryDark={primaryDark} navy={navy} logoUrl={form.introLogoUrl} />
+          <OutroLayer primary={primary} primaryDark={primaryDark} navy={navy} logoUrl={form.brandLogoUrl ?? form.introLogoUrl} />
         </Sequence>
       )}
     </AbsoluteFill>

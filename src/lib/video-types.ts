@@ -94,8 +94,15 @@ export type VideoLayout = "split" | "single";
 export type TopStrategy = "asset" | "unsplash" | "imagen" | "kinetic";
 
 // Paletas pre-definidas que reemplazan a los colores del brand kit en el render.
-// "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel.
-export type ColorPalette = "allAideas" | "bw" | "vibrant" | "pastel";
+// "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel, o colores personalizados.
+export type ColorPalette = "allAideas" | "bw" | "vibrant" | "pastel" | "custom";
+
+// Colores de una paleta personalizada (3 roles = primary, primaryDark, navy).
+export interface CustomPaletteColors {
+  primary: string;      // color principal (ej. subtítulos activos, keyword highlight)
+  primaryDark: string;  // variante oscura / gradiente
+  navy: string;         // color de fondo / texto principal
+}
 
 export interface VideoForm {
   objective: "virality" | "educational" | "promotional";
@@ -109,13 +116,15 @@ export interface VideoForm {
   topStrategies?: TopStrategy[];         // default: ["asset","unsplash","imagen","kinetic"]
   showWatermark?: boolean;               // default: true — si false oculta "ALL AIDEAS" en BrandingLayer
   palette?: ColorPalette;                // default: "allAideas"
+  customPalette?: CustomPaletteColors;   // solo se usa cuando palette === "custom"
+  brandLogoUrl?: string;                 // base64 del logo — se usa en watermark, intro y outro
   // Lower third / chyron
   speakerName?: string;                  // nombre visible en el chyron (ej. "Mara López")
   speakerHandle?: string;                // handle/cargo (ej. "@maralopez" o "Directora Creativa")
   showLowerThird?: boolean;              // default: false — activa el chyron animado
   // Intro / outro
   introOutroMode?: "none" | "intro" | "outro" | "both"; // default: "none"
-  introLogoUrl?: string;                 // base64 o object URL del logo (opcional — si vacío usa rombo All Aideas)
+  introLogoUrl?: string;                 // alias de brandLogoUrl — retrocompatibilidad
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────
