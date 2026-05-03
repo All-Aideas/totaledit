@@ -84,6 +84,12 @@ Una vez generado, vas a ver:
 - **📷 Nueva Unsplash** → busca una foto real relacionada al tema del slide
 - **✨ Generar con IA** → la IA crea una imagen original. Podés escribir qué querés que tenga la imagen antes de hacer clic.
 
+**🎙️ Lower third en portada (opcional):**
+- Antes del botón "Generar", hay 2 campos: **Nombre** y **Handle o cargo**
+- Si los completás, aparece en el primer slide (portada) una barra animada con el nombre en blanco y el handle/cargo en el color del brand kit
+- Ejemplo: "Mara López" + "@maralopez · CEO All Aideas"
+- El preview del carrusel lo muestra en tiempo real al tipear
+
 **🎨 Brand Kit por cliente:**
 - Activá el toggle **"Usar colores de marca propios"** en el formulario
 - En el dropdown **"Cargar kit guardado"** aparece **All Aideas ⭐** precargado — hacé clic para cargar sus colores automáticamente
@@ -266,6 +272,18 @@ También podés cambiar **la posición**: Arriba / Centro / Abajo / Personalizad
 
 ---
 
+### Paso 5.55 (opcional): Lower third / chyron
+
+En la sección **"Lower third (chyron)"**:
+
+1. Clic en **"🎙️ Activar chyron"**
+2. Escribís el **nombre** (ej: "Mara López") y el **handle o cargo** (ej: "@maralopez · Directora Creativa")
+3. Al exportar, aparece en la parte inferior del video: entra deslizándose desde la izquierda a los 0.5s, se queda 4 segundos y desaparece
+
+El color del handle sigue la paleta de colores elegida en el form.
+
+---
+
 ### Paso 5.65 (opcional): Música de fondo
 
 En la sección **"Música de fondo"**:
@@ -279,7 +297,24 @@ En la sección **"Música de fondo"**:
 
 ---
 
-### Paso 5.7 (opcional): Marca y paleta
+### Paso 5.7 (opcional): Intro / Outro con logo
+
+En la sección **"Intro / Outro con logo"** elegís:
+
+| Botón | Qué agrega |
+|---|---|
+| 🚫 Sin intro/outro | Nada (default) |
+| ▶️ Solo intro | 1.5s de logo animado al INICIO — se desvanece para revelar el video |
+| ⏹ Solo outro | 1.5s de logo animado al FINAL |
+| 🎬 Intro + outro | 1.5s al inicio + 1.5s al final (3s extra total) |
+
+**Logo propio**: si activás intro u outro, aparece un botón "🖼️ Subir logo propio". Subís un PNG o SVG (fondo transparente recomendado) y se muestra centrado. Si no subís nada, usa el rombo naranja de All Aideas.
+
+> **Tip**: Para clientes, usá su logo + paleta personalizada + sin watermark → video 100% branded del cliente.
+
+---
+
+### Paso 5.75 (opcional): Marca y paleta
 
 Al final del formulario tenés la sección **"Marca y paleta"**:
 
@@ -289,6 +324,18 @@ Al final del formulario tenés la sección **"Marca y paleta"**:
   - ⬛ **Blanco y negro** — minimalista, alto contraste
   - 🌈 **Vibrante** — colores saturados para llamar la atención
   - 🍑 **Pastel** — tonos suaves, look soft
+
+---
+
+### Preview en tiempo real
+
+Mientras configurás las opciones del form, el **Player de la derecha se queda visible** (sticky) y se actualiza automáticamente con cada cambio — subtítulos, paleta, efectos, chyron. No necesitás exportar para ver cómo va quedando.
+
+### Re-exportar sin volver a subir
+
+Una vez que el video está procesado, podés **cambiar cualquier opción y exportar de nuevo** sin subir el video ni volver a transcribir. Vas a ver:
+- Un **banner verde** que lo aclara arriba de las opciones
+- Un **botón "🎬 Exportar MP4" flotante** en la esquina inferior derecha, visible en cualquier punto del scroll
 
 ---
 

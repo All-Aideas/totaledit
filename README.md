@@ -49,6 +49,11 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Captions estilizados pro** — estilo "🔥 Con palabra clave destacada": la keyword de cada frase aparece más grande y en el color de la paleta (tipo Opus Clip / Captions.ai), con bounce spring
 - **Audio mixing con auto-ducking** — subís un MP3/WAV, se mezcla automáticamente; volumen baja a 0.08 cuando hablás y sube a 0.45 en silencios
 - **Generación de imágenes IA** — usa `gemini-2.5-flash-image` vía `generateContent` (Imagen 3 no disponible con API key estándar)
+- **Lower third / chyron animado** — nombre + handle/cargo del speaker: slide-in desde izquierda a los 0.5s, hold 4s, slide-out; barra vertical de acento + nombre blanco + handle en color paleta
+- **Intro / outro con logo propio** — 1.5s al inicio y/o final; elegís Sin / Solo intro / Solo outro / Intro+outro; subís PNG/SVG propio o usa rombo All Aideas por defecto
+- **Preview sticky en tiempo real** — la columna del Player se queda visible mientras scrolleás el form; cada cambio de opción se refleja inmediatamente sin exportar
+- **UX re-exportar sin re-subir** — banner explicativo + botón Exportar flotante (sticky bottom-right) cuando el video está procesado
+- **Lower third en carruseles (Feature 1)** — nombre + handle en la portada (hook slide) con la misma estética que el video
 
 ### 🏠 Home dashboard
 - Stats del historial en tiempo real (publicaciones + slides)

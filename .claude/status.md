@@ -4,6 +4,41 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
+## Sesión — 2026-05-02 (continuación) — Sprint 6A: Lower third carruseles + Preview sticky + Intro/outro logo + UX re-export
+
+### Completado esta sesión (cont.)
+
+**Intro/outro — logo propio + posición elegible:**
+- ✅ `VideoForm.showIntroOutro` → reemplazado por `introOutroMode: "none"|"intro"|"outro"|"both"` + `introLogoUrl?: string`
+- ✅ `BrandLogo` — componente compartido: usa `<Img>` si hay logoUrl, sino rombo gradiente All Aideas
+- ✅ `IntroLayer` + `OutroLayer` reciben `logoUrl`; si hay logo se muestra centrado sin texto de marca
+- ✅ UI: 4 botones (Sin / Solo intro / Solo outro / Intro+outro) + upload logo inline con preview y botón Quitar
+- ✅ Logo se lee como DataURL (base64) — no requiere servidor extra
+
+**UX re-exportar sin volver a subir:**
+- ✅ Banner verde encima de opciones del form cuando `isReady`: explica que podés cambiar y re-exportar sin re-subir
+- ✅ Botón `🎬 Exportar MP4` flotante sticky (position:fixed, bottom-right) visible en cualquier punto del scroll
+- ✅ Mini-label arriba del botón flotante: "Cambiá opciones y re-exportá sin volver a subir"
+- ✅ Desaparece automáticamente mientras `exportLoading`
+
+**Preview en tiempo real sticky (Tarea 1 Sprint 6A):**
+- ✅ Columna derecha del editor de video: `position: sticky; top: 16px; alignSelf: start`
+- ✅ El Player ya recibía `form` como inputProps reactivo — ahora se mantiene visible al scrollear el form
+- ✅ Cambiás subtítulos, paleta, efectos, chyron, intro/outro → preview se actualiza inmediatamente sin exportar
+
+**Lower third en Feature 1 — carruseles (Tarea 2 Sprint 6A):**
+- ✅ `PostForm`: nuevos campos `speakerName?: string` + `speakerHandle?: string` en `src/lib/types.ts`
+- ✅ `SlideComposition`: nueva prop `speakerName` + `speakerHandle`; renderiza barra vertical acento + nombre blanco 28px + handle en accentColor 20px; visible solo en slide tipo `hook` (portada) o `index === 0`
+- ✅ Player de preview en `/post/new` pasa ambos campos como `inputProps` → live update
+- ✅ UI en `/post/new`: 2 inputs antes del botón Generar con tooltips descriptivos
+
+**Commits:**
+- `bc1feba` — intro/outro logo propio + posición elegible
+- `d365cd6` — UX banner re-exportar + botón flotante sticky
+- `8e34fb7` — preview sticky + lower third carruseles
+
+---
+
 ## Sesión — 2026-05-02 — Sprint 5: UX tooltips + Captions pro + Audio mixing + fix IA
 
 ### Completado esta sesión
