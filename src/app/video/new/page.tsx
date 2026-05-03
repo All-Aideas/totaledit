@@ -29,6 +29,8 @@ const defaultForm: VideoForm = {
   topStrategies: ["asset", "unsplash", "imagen", "kinetic"],
   showWatermark: true,
   palette: "allAideas",
+  showLowerThird: false,
+  showIntroOutro: false,
 };
 
 const STRATEGY_LABEL: Record<TopStrategy, string> = {
@@ -1228,6 +1230,81 @@ export default function NewVideoPage() {
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Lower third / chyron */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+              Lower third (chyron)
+            </label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 8, lineHeight: 1.4 }}>
+              Nombre y cargo que aparecen animados en la parte inferior del video, como en los noticieros o entrevistas. Se desliza desde la izquierda a los 0.5s y desaparece a los 4.5s.
+            </p>
+            <button
+              onClick={() => setForm({ showLowerThird: !form.showLowerThird })}
+              title={form.showLowerThird ? "Desactivar el chyron animado." : "Activar nombre + cargo animado en la parte inferior del video."}
+              style={{
+                padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                border: `2px solid ${form.showLowerThird ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                background: form.showLowerThird ? `${BRAND.colors.primary}15` : BRAND.colors.white,
+                color: form.showLowerThird ? BRAND.colors.primaryDark : BRAND.colors.dark,
+                marginBottom: 10,
+              }}
+            >
+              {form.showLowerThird ? "✅ Chyron activado" : "🎙️ Activar chyron"}
+            </button>
+            {form.showLowerThird && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <input
+                  type="text"
+                  placeholder="Nombre (ej: Mara López)"
+                  value={form.speakerName ?? ""}
+                  onChange={(e) => setForm({ speakerName: e.target.value })}
+                  title="Nombre completo del speaker. Aparece en blanco en el chyron."
+                  style={{
+                    padding: "10px 14px", borderRadius: 8, fontSize: 14,
+                    border: `1.5px solid ${BRAND.colors.lightGray}`,
+                    outline: "none", color: BRAND.colors.dark,
+                    background: BRAND.colors.white,
+                  }}
+                />
+                <input
+                  type="text"
+                  placeholder="Handle o cargo (ej: @maralopez · Directora Creativa)"
+                  value={form.speakerHandle ?? ""}
+                  onChange={(e) => setForm({ speakerHandle: e.target.value })}
+                  title="Handle de redes o cargo. Aparece debajo del nombre en el color de la paleta."
+                  style={{
+                    padding: "10px 14px", borderRadius: 8, fontSize: 14,
+                    border: `1.5px solid ${BRAND.colors.lightGray}`,
+                    outline: "none", color: BRAND.colors.dark,
+                    background: BRAND.colors.white,
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Intro / Outro */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+              Intro / Outro All Aideas
+            </label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 8, lineHeight: 1.4 }}>
+              Agrega 1.5 segundos de branding All Aideas al inicio (logo animado que se desvanece para revelar el video) y al final (logo + allaideas.com). Ideal para videos institucionales o de cliente.
+            </p>
+            <button
+              onClick={() => setForm({ showIntroOutro: !form.showIntroOutro })}
+              title={form.showIntroOutro ? "Quitar intro y outro de All Aideas." : "Agregar intro 1.5s + outro 1.5s con logo All Aideas animado."}
+              style={{
+                padding: "8px 16px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                border: `2px solid ${form.showIntroOutro ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                background: form.showIntroOutro ? `${BRAND.colors.primary}15` : BRAND.colors.white,
+                color: form.showIntroOutro ? BRAND.colors.primaryDark : BRAND.colors.dark,
+              }}
+            >
+              {form.showIntroOutro ? "✅ Intro/outro activado" : "🎬 Activar intro/outro"}
+            </button>
           </div>
 
           {/* Marca y paleta */}

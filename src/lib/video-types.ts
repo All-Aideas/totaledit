@@ -109,6 +109,12 @@ export interface VideoForm {
   topStrategies?: TopStrategy[];         // default: ["asset","unsplash","imagen","kinetic"]
   showWatermark?: boolean;               // default: true — si false oculta "ALL AIDEAS" en BrandingLayer
   palette?: ColorPalette;                // default: "allAideas"
+  // Lower third / chyron
+  speakerName?: string;                  // nombre visible en el chyron (ej. "Mara López")
+  speakerHandle?: string;                // handle/cargo (ej. "@maralopez" o "Directora Creativa")
+  showLowerThird?: boolean;              // default: false — activa el chyron animado
+  // Intro / outro
+  showIntroOutro?: boolean;              // default: false — agrega 1.5s All Aideas al inicio y al final
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────

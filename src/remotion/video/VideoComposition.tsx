@@ -371,6 +371,144 @@ function HighlightLayer({ analysis, form, fps }: { analysis: VideoAnalysis; form
   );
 }
 
+// ─── Lower third / chyron ─────────────────────────────────────────────────────
+// Aparece a los 0.5s, se queda 4s, luego se desliza hacia la izquierda y desaparece.
+
+function LowerThirdLayer({
+  name,
+  handle,
+  accentColor,
+}: {
+  name: string;
+  handle?: string;
+  accentColor: string;
+}) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  const DELAY = Math.round(fps * 0.5);
+  const HOLD  = Math.round(fps * 4);
+  const ANIM  = Math.round(fps * 0.4);
+
+  const slideIn = interpolate(
+    frame,
+    [DELAY, DELAY + ANIM],
+    [-420, 0],
+    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+  );
+  const slideOut = interpolate(
+    frame,
+    [DELAY + HOLD, DELAY + HOLD + ANIM],
+    [0, -420],
+    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+  );
+  const translateX = frame < DELAY + HOLD ? slideIn : slideOut;
+
+  return (
+    <AbsoluteFill style={{ pointerEvents: "none", zIndex: 12 }}>
+      <div style={{ position: "absolute", bottom: 160, left: 0, transform: `translateX(${translateX}px)` }}>
+        <div style={{ display: "flex", alignItems: "stretch" }}>
+          <div style={{ width: 6, background: accentColor }} />
+          <div style={{
+            background: "rgba(0,0,0,0.75)",
+            backdropFilter: "blur(8px)",
+            padding: "12px 24px 12px 18px",
+            borderRadius: "0 8px 8px 0",
+          }}>
+            <div style={{
+              fontSize: 36, fontWeight: 900, color: BRAND.colors.white,
+              letterSpacing: -0.5, lineHeight: 1.1,
+              textShadow: "0 1px 6px rgba(0,0,0,0.6)",
+            }}>
+              {name}
+            </div>
+            {handle && (
+              <div style={{ fontSize: 26, fontWeight: 600, color: accentColor, letterSpacing: 0.5, marginTop: 4 }}>
+                {handle}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+// ─── Intro / Outro All Aideas ──────────────────────────────────────────────────
+// Intro: 1.5s overlay con logo animado que se desvanece para revelar el video.
+// Outro: 1.5s overlay que aparece al final con logo y URL.
+// Animación pura con spring/interpolate (sin Lottie ni archivos externos).
+
+function IntroLayer({ primary, primaryDark, navy }: { primary: string; primaryDark: string; navy: string }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const HOLD  = Math.round(fps * 0.8);
+  const TOTAL = Math.round(fps * 1.5);
+
+  const logoScale = spring({ frame, fps, config: { damping: 14, stiffness: 180 } });
+  const logoY     = interpolate(spring({ frame, fps, config: { damping: 12, stiffness: 140 } }), [0, 1], [40, 0]);
+  const overlayOpacity = interpolate(frame, [HOLD, TOTAL], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+
+  return (
+    <AbsoluteFill style={{ zIndex: 20, pointerEvents: "none", opacity: overlayOpacity }}>
+      <div style={{
+        width: "100%", height: "100%",
+        background: `linear-gradient(160deg, ${navy} 0%, #0a0c10 100%)`,
+        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16,
+      }}>
+        <div style={{ transform: `scale(${logoScale}) translateY(${logoY}px)`, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+          <div style={{
+            width: 72, height: 72,
+            background: `linear-gradient(135deg, ${primaryDark}, ${primary})`,
+            borderRadius: 18, transform: "rotate(45deg)",
+            boxShadow: `0 0 40px ${primary}60`,
+          }} />
+          <div style={{ fontSize: 52, fontWeight: 900, letterSpacing: 6, color: BRAND.colors.white, marginTop: 24, textShadow: "0 2px 12px rgba(0,0,0,0.5)" }}>
+            ALL AIDEAS
+          </div>
+          <div style={{ fontSize: 22, fontWeight: 500, letterSpacing: 3, color: primary, opacity: 0.9 }}>
+            CONTENT STUDIO CON IA
+          </div>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
+function OutroLayer({ primary, primaryDark, navy }: { primary: string; primaryDark: string; navy: string }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const FADE_IN = Math.round(fps * 0.4);
+
+  const overlayOpacity = interpolate(frame, [0, FADE_IN], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const logoScale = spring({ frame: frame - FADE_IN, fps, config: { damping: 14, stiffness: 180 } });
+
+  return (
+    <AbsoluteFill style={{ zIndex: 20, pointerEvents: "none", opacity: overlayOpacity }}>
+      <div style={{
+        width: "100%", height: "100%",
+        background: `linear-gradient(160deg, ${navy} 0%, #0a0c10 100%)`,
+        display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 16,
+      }}>
+        <div style={{ transform: `scale(${Math.max(0, logoScale)})`, display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+          <div style={{
+            width: 60, height: 60,
+            background: `linear-gradient(135deg, ${primaryDark}, ${primary})`,
+            borderRadius: 14, transform: "rotate(45deg)",
+            boxShadow: `0 0 32px ${primary}60`,
+          }} />
+          <div style={{ fontSize: 44, fontWeight: 900, letterSpacing: 6, color: BRAND.colors.white, marginTop: 20 }}>
+            ALL AIDEAS
+          </div>
+          <div style={{ fontSize: 20, fontWeight: 500, letterSpacing: 2, color: primary }}>
+            allaideas.com
+          </div>
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
 // ─── Branding overlay ─────────────────────────────────────────────────────────
 
 function BrandingLayer({ showWatermark, primary, primaryDark }: { showWatermark: boolean; primary: string; primaryDark: string }) {
@@ -833,7 +971,7 @@ function SingleLayout({
 
 export function VideoComposition({ videoUrl, transcription, analysis, form, extraAssets, musicUrl }: VideoCompositionProps) {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
   const assets = extraAssets ?? {};
   const layout = form.layout ?? "split";
   const showWatermark = form.showWatermark ?? true;
@@ -842,8 +980,7 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
   const subtitlePosition =
     form.subtitlePosition ?? (layout === "split" ? "middle" : "bottom");
 
-  // Auto-ducking: baja el volumen de la música mientras hay palabras detectadas.
-  // BASE = 0.45 (música audible en silencios), DUCK = 0.08 (casi inaudible con voz).
+  // Auto-ducking
   const MUSIC_BASE = 0.45;
   const MUSIC_DUCK = 0.08;
   const currentSec = frame / fps;
@@ -851,6 +988,10 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
     (w) => currentSec >= w.start - 0.1 && currentSec <= w.end + 0.1
   );
   const musicVolume = isSpeaking ? MUSIC_DUCK : MUSIC_BASE;
+
+  const introFrames = Math.round(fps * 1.5);
+  const outroFrames = Math.round(fps * 1.5);
+  const outroStart  = durationInFrames - outroFrames;
 
   return (
     <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
@@ -896,7 +1037,26 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
         />
       ) : null}
 
+      {form.showLowerThird && form.speakerName && (
+        <LowerThirdLayer
+          name={form.speakerName}
+          handle={form.speakerHandle}
+          accentColor={primary}
+        />
+      )}
+
       <BrandingLayer showWatermark={showWatermark} primary={primary} primaryDark={primaryDark} />
+
+      {form.showIntroOutro && (
+        <Sequence from={0} durationInFrames={introFrames}>
+          <IntroLayer primary={primary} primaryDark={primaryDark} navy={navy} />
+        </Sequence>
+      )}
+      {form.showIntroOutro && (
+        <Sequence from={outroStart} durationInFrames={outroFrames}>
+          <OutroLayer primary={primary} primaryDark={primaryDark} navy={navy} />
+        </Sequence>
+      )}
     </AbsoluteFill>
   );
 }
