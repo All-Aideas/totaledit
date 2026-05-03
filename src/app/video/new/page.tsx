@@ -1546,8 +1546,8 @@ export default function NewVideoPage() {
           )}
         </div>
 
-        {/* ── PREVIEW ── */}
-        <div>
+        {/* ── PREVIEW ── sticky: se queda visible mientras scrolleás el form */}
+        <div style={{ position: "sticky", top: 16, alignSelf: "start" }}>
           {isReady ? (
             <>
               <h3 style={{ fontSize: 16, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 12 }}>

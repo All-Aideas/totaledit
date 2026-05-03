@@ -1130,6 +1130,29 @@ export default function NewPostPage() {
             </div>
           </Field>
 
+          {/* Lower third — nombre + handle en slide hook */}
+          <Field label="Lower third en portada (opcional)">
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 8, lineHeight: 1.4 }}>
+              Aparece en el primer slide (portada) como barra animada con nombre y cargo/handle del speaker.
+            </p>
+            <input
+              type="text"
+              placeholder="Nombre (ej: Mara López)"
+              value={form.speakerName ?? ""}
+              onChange={(e) => setForm({ ...form, speakerName: e.target.value || undefined })}
+              title="Nombre del speaker o autor. Se muestra en la portada del carrusel."
+              style={{ width: "100%", padding: "9px 12px", borderRadius: 8, fontSize: 13, border: `1.5px solid ${BRAND.colors.lightGray}`, marginBottom: 6, color: BRAND.colors.dark, outline: "none", boxSizing: "border-box" }}
+            />
+            <input
+              type="text"
+              placeholder="Handle o cargo (ej: @maralopez · CEO All Aideas)"
+              value={form.speakerHandle ?? ""}
+              onChange={(e) => setForm({ ...form, speakerHandle: e.target.value || undefined })}
+              title="Handle de redes o cargo. Aparece debajo del nombre en el color del brand kit."
+              style={{ width: "100%", padding: "9px 12px", borderRadius: 8, fontSize: 13, border: `1.5px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.dark, outline: "none", boxSizing: "border-box" }}
+            />
+          </Field>
+
           {/* Generate */}
           <button
             onClick={() => handleGenerate(false)}
@@ -1280,7 +1303,7 @@ export default function NewPostPage() {
                 )}
                 <Player
                   component={SlideComposition}
-                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined }}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle }}
                   durationInFrames={1}
                   fps={30}
                   compositionWidth={1080}

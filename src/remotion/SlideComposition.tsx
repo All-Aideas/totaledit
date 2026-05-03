@@ -1,8 +1,8 @@
 "use client";
 
 import { AbsoluteFill, Img } from "remotion";
-import type { SlideWithStatus, ThemeId, BrandKit } from "@/lib/types";
-import { THEMES, DEFAULT_THEME } from "@/lib/themes";
+import type { SlideWithStatus, ThemeId, BrandKit } from "../lib/types";
+import { THEMES, DEFAULT_THEME } from "../lib/themes";
 
 const SLIDE_W = 1080;
 const SLIDE_H = 1080;
@@ -22,9 +22,11 @@ interface Props {
   total: number;
   themeId?: ThemeId;
   brandKit?: BrandKit;
+  speakerName?: string;   // nombre visible en lower third (hook slide)
+  speakerHandle?: string; // handle o cargo
 }
 
-export function SlideComposition({ slide, index, total, themeId, brandKit }: Props) {
+export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle }: Props) {
   const theme = THEMES[themeId ?? DEFAULT_THEME];
 
   // Brand kit sobreescribe colores del tema
@@ -127,6 +129,29 @@ export function SlideComposition({ slide, index, total, themeId, brandKit }: Pro
       {!brandKit?.logoUrl && (
         <div style={{ position: "absolute", bottom: 36, right: 60, fontSize: 22, fontWeight: 700, opacity: 0.5, letterSpacing: 3, color: "#FFFFFF" }}>
           {watermark}
+        </div>
+      )}
+
+      {/* Lower third — nombre + handle del speaker (solo en hook slide o si speakerName presente) */}
+      {speakerName && (slide.type === "hook" || index === 0) && (
+        <div style={{
+          position: "absolute", bottom: 52, left: 0,
+          display: "flex", alignItems: "stretch",
+        }}>
+          <div style={{ width: 6, background: accentColor }} />
+          <div style={{
+            background: "rgba(0,0,0,0.72)",
+            padding: "10px 24px 10px 16px",
+          }}>
+            <div style={{ fontSize: 28, fontWeight: 900, color: "#FFFFFF", letterSpacing: -0.5, lineHeight: 1.1 }}>
+              {speakerName}
+            </div>
+            {speakerHandle && (
+              <div style={{ fontSize: 20, fontWeight: 600, color: accentColor, marginTop: 3, letterSpacing: 0.3 }}>
+                {speakerHandle}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

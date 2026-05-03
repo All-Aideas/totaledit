@@ -56,6 +56,8 @@ export interface PostForm {
   slideCount: SlideCount;
   themeId: import("./themes").ThemeId;
   brandKit?: BrandKit;
+  speakerName?: string;   // lower third en slide hook — nombre del speaker
+  speakerHandle?: string; // handle o cargo del speaker
 }
 
 export interface GeneratedPost {
