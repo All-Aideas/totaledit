@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateJSON } from "@/lib/gemini";
 
 export async function POST(req: NextRequest) {
-  const { transcriptionText, title, objective, platform } = await req.json() as {
+  const { transcriptionText, title, objective, platform, frameUrl } = await req.json() as {
     transcriptionText: string;
     title?: string;
     objective?: string;
     platform?: string;
+    frameUrl?: string; // base64 data URL capturado del video
   };
 
   if (!transcriptionText?.trim()) {
@@ -45,23 +46,41 @@ Sé concreto y específico. El headline debe generar curiosidad o urgencia. La i
       style: string;
     }>(prompt);
 
-    // Generar imagen con Imagen 3 si GEMINI_API_KEY está disponible
-    let imageUrl: string | null = null;
-    try {
-      const imgRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${process.env.GEMINI_API_KEY}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          instances: [{ prompt: `YouTube/Instagram thumbnail background, ${result.imagePrompt}, professional quality, 16:9 ratio, leave space for text overlay, high contrast, vibrant colors, cinematic` }],
-          parameters: { sampleCount: 1, aspectRatio: "16:9" },
-        }),
-      });
-      if (imgRes.ok) {
-        const imgData = await imgRes.json();
-        const base64 = imgData.predictions?.[0]?.bytesBase64Encoded;
-        if (base64) imageUrl = `data:image/png;base64,${base64}`;
-      }
-    } catch { /* imagen opcional */ }
+    // Si el usuario capturó un frame del video, lo usamos directamente como imagen de fondo.
+    // Si no, generamos una imagen con gemini-2.5-flash-image.
+    let imageUrl: string | null = frameUrl ?? null;
+
+    if (!imageUrl) {
+      try {
+        const key = process.env.GEMINI_API_KEY;
+        if (!key) throw new Error("GEMINI_API_KEY no configurado");
+
+        const imgPrompt = `YouTube/Instagram thumbnail background, ${result.imagePrompt}, professional quality, 16:9 ratio, leave space for text overlay, high contrast, cinematic. All Aideas brand palette: primary orange #FFA800, secondary #FF6F00, slate blue-gray #425066. No text, no watermark.`;
+
+        const imgRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${key}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: imgPrompt }] }],
+              generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
+            }),
+          }
+        );
+
+        if (imgRes.ok) {
+          const imgData = await imgRes.json();
+          const parts: { text?: string; inlineData?: { mimeType: string; data: string } }[] =
+            imgData.candidates?.[0]?.content?.parts ?? [];
+          const imagePart = parts.find((p) => p.inlineData?.data);
+          if (imagePart?.inlineData) {
+            const { mimeType, data } = imagePart.inlineData;
+            imageUrl = `data:${mimeType};base64,${data}`;
+          }
+        }
+      } catch { /* imagen opcional */ }
+    }
 
     return NextResponse.json({ ...result, imageUrl });
   } catch (e) {

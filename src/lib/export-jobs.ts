@@ -19,7 +19,7 @@ export type ExportJobStep =
 export type ExportJobState =
   | { status: "queued"; step: ExportJobStep; progress: number; message: string }
   | { status: "running"; step: ExportJobStep; progress: number; message: string }
-  | { status: "done"; outputPath: string; filename: string }
+  | { status: "done"; outputPath: string; filename: string; title?: string; durationSec?: number; format?: string; objective?: string }
   | { status: "error"; step: ExportJobStep; error: string; hint: string };
 
 interface ExportJobInternal {

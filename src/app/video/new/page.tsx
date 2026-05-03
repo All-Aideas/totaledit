@@ -116,6 +116,13 @@ export default function NewVideoPage() {
   } | null>(null);
   const [thumbnailLoading, setThumbnailLoading] = useState(false);
   const [thumbnailError, setThumbnailError] = useState<string | null>(null);
+
+  // Frame picker — captura un frame del video para usarlo como fondo del thumbnail
+  const [capturedFrameUrl, setCapturedFrameUrl] = useState<string | null>(null);
+  const [frameSeekSec, setFrameSeekSec] = useState(0);
+  const hiddenVideoRef = useRef<HTMLVideoElement>(null);
+  const captureCanvasRef = useRef<HTMLCanvasElement>(null);
+
   const fileRef = useRef<HTMLInputElement>(null);
 
   // Material extra (imágenes / b-roll). Se intercala en el video según Gemini.
@@ -476,6 +483,27 @@ export default function NewVideoPage() {
     }
   }
 
+  function captureFrame() {
+    const video = hiddenVideoRef.current;
+    const canvas = captureCanvasRef.current;
+    if (!video || !canvas) return;
+    // Sincronizar tiempo con el slider
+    video.currentTime = frameSeekSec;
+    const doCapture = () => {
+      canvas.width = video.videoWidth || 1280;
+      canvas.height = video.videoHeight || 720;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      setCapturedFrameUrl(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    if (Math.abs(video.currentTime - frameSeekSec) < 0.1) {
+      doCapture();
+    } else {
+      video.addEventListener("seeked", doCapture, { once: true });
+    }
+  }
+
   async function handleGenerateThumbnail() {
     if (!project.transcription?.text) return;
     setThumbnailLoading(true);
@@ -490,6 +518,7 @@ export default function NewVideoPage() {
           title: project.analysis?.title,
           objective: project.form?.objective,
           platform: "instagram",
+          frameUrl: capturedFrameUrl ?? undefined,
         }),
       });
       if (!res.ok) {
@@ -508,6 +537,17 @@ export default function NewVideoPage() {
 
   return (
     <div className="min-h-screen" style={{ background: BRAND.colors.lightGray, fontFamily: `${BRAND.fonts.body}, sans-serif` }}>
+
+      {/* Elementos ocultos para captura de frames */}
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+      <video
+        ref={hiddenVideoRef}
+        src={project.videoUrl ?? undefined}
+        style={{ display: "none" }}
+        preload="metadata"
+        muted
+      />
+      <canvas ref={captureCanvasRef} style={{ display: "none" }} />
 
       {/* Botón Export flotante (sticky) — visible cuando el video está procesado */}
       {isReady && !exportLoading && (
@@ -1617,6 +1657,66 @@ export default function NewVideoPage() {
                     {thumbnailLoading ? "⏳ Generando..." : "🖼 Generar thumbnail"}
                   </button>
                 </div>
+
+                {/* Frame picker */}
+                {project.videoUrl && project.transcription && (
+                  <div style={{ marginBottom: 12, padding: "12px", borderRadius: 8, background: BRAND.colors.lightGray }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
+                      Elegir frame como fondo
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <input
+                        type="range"
+                        min={0}
+                        max={Math.floor(project.transcription.duration)}
+                        step={1}
+                        value={frameSeekSec}
+                        onChange={(e) => {
+                          const sec = Number(e.target.value);
+                          setFrameSeekSec(sec);
+                          if (hiddenVideoRef.current) hiddenVideoRef.current.currentTime = sec;
+                        }}
+                        title="Mover para elegir el segundo del video"
+                        style={{ flex: "1 1 120px", accentColor: BRAND.colors.primary }}
+                      />
+                      <span style={{ fontSize: 11, color: BRAND.colors.gray, minWidth: 36 }}>
+                        {frameSeekSec}s
+                      </span>
+                      <button
+                        onClick={captureFrame}
+                        title="Captura este frame del video para usarlo como imagen de fondo del thumbnail"
+                        style={{
+                          padding: "6px 12px", borderRadius: 7, border: `1px solid ${BRAND.colors.primary}`,
+                          background: BRAND.colors.white, color: BRAND.colors.primaryDark,
+                          fontSize: 12, fontWeight: 600, cursor: "pointer",
+                        }}>
+                        📸 Capturar frame
+                      </button>
+                      {capturedFrameUrl && (
+                        <button
+                          onClick={() => setCapturedFrameUrl(null)}
+                          title="Descarta el frame capturado y usa imagen generada por IA"
+                          style={{ padding: "6px 10px", borderRadius: 7, border: "1px solid #E0E0E0", background: BRAND.colors.white, color: BRAND.colors.gray, fontSize: 12, cursor: "pointer" }}>
+                          × Quitar frame
+                        </button>
+                      )}
+                    </div>
+                    {capturedFrameUrl && (
+                      <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={capturedFrameUrl} alt="Frame capturado" style={{ width: 80, height: 45, objectFit: "cover", borderRadius: 5, border: `2px solid ${BRAND.colors.primary}` }} />
+                        <span style={{ fontSize: 11, color: "#22c55e", fontWeight: 600 }}>
+                          ✓ Frame en {frameSeekSec}s — se usará como fondo del thumbnail
+                        </span>
+                      </div>
+                    )}
+                    {!capturedFrameUrl && (
+                      <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6, marginBottom: 0 }}>
+                        Opcional: elegí un frame del video como fondo. Si no, la IA genera una imagen.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {thumbnailError && (
                   <div style={{ padding: "8px 12px", borderRadius: 8, background: "#FEF2F2", border: "1px solid #FECACA", display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>

@@ -279,6 +279,10 @@ async function runExportJob(args: {
       status: "done",
       outputPath: tmpOutputPath,
       filename,
+      title: payload.analysis.title,
+      durationSec: payload.transcription.duration,
+      format: payload.form.format,
+      objective: payload.form.objective,
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

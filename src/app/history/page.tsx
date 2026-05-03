@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { BRAND } from "@/lib/brand";
 import type { HistoryEntry } from "@/app/api/history/route";
+import type { VideoHistoryEntry } from "@/app/api/video/history/route";
 
 function exportCSV(entries: HistoryEntry[]) {
   const header = ["Fecha", "Plataforma", "Objetivo", "Tono", "Tema", "BrandKit", "Texto", "Slides", "Caption", "Hashtags"];
@@ -51,6 +52,25 @@ const THEME_EMOJIS: Record<string, string> = {
   minimal: "⚫",
 };
 
+const OBJECTIVE_VIDEO_LABELS: Record<string, string> = {
+  virality: "🚀 Viralidad",
+  educational: "📚 Educativo",
+  promotional: "💡 Promocional",
+  inspirational: "✨ Inspiracional",
+};
+
+const FORMAT_LABELS: Record<string, string> = {
+  "9:16": "📱 9:16 Vertical",
+  "16:9": "🖥 16:9 Horizontal",
+  both: "✨ Ambos",
+};
+
+function fmtDuration(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return m > 0 ? `${m}m ${s}s` : `${s}s`;
+}
+
 export default function HistoryPage() {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,17 +78,31 @@ export default function HistoryPage() {
   const [brandFilter, setBrandFilter] = useState<string>("");
   const [expanded, setExpanded] = useState<string | null>(null);
 
+  // Historial de videos
+  const [videoEntries, setVideoEntries] = useState<VideoHistoryEntry[]>([]);
+  const [videoLoading, setVideoLoading] = useState(true);
+
   useEffect(() => {
     fetch("/api/history")
       .then((r) => r.json())
       .then((data) => { setEntries(data); setLoading(false); })
       .catch(() => setLoading(false));
+    fetch("/api/video/history")
+      .then((r) => r.json())
+      .then((data) => { setVideoEntries(data); setVideoLoading(false); })
+      .catch(() => setVideoLoading(false));
   }, []);
 
   async function handleDelete(id: string) {
     if (!confirm("¿Eliminar esta entrada del historial?")) return;
     await fetch(`/api/history?id=${id}`, { method: "DELETE" });
     setEntries((prev) => prev.filter((e) => e.id !== id));
+  }
+
+  async function handleDeleteVideo(id: string) {
+    if (!confirm("¿Eliminar esta entrada del historial de video?")) return;
+    await fetch(`/api/video/history?id=${id}`, { method: "DELETE" });
+    setVideoEntries((prev) => prev.filter((e) => e.id !== id));
   }
 
   // Lista única de brand kits presentes en el historial
@@ -280,6 +314,82 @@ export default function HistoryPage() {
             ))}
           </div>
         )}
+        {/* ─── Historial de Videos ─────────────────────────────────────── */}
+        <div style={{ marginTop: 48 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+            <h2 style={{ fontSize: 18, fontWeight: 800, color: BRAND.colors.navy, margin: 0 }}>
+              🎬 Historial de Videos Exportados
+            </h2>
+            <a href="/video/new" style={{ fontSize: 13, color: BRAND.colors.primary, textDecoration: "none", fontWeight: 600 }}>
+              + Nuevo video →
+            </a>
+          </div>
+
+          {videoLoading ? (
+            <div style={{ textAlign: "center", padding: 32, color: BRAND.colors.gray }}>⏳ Cargando...</div>
+          ) : videoEntries.length === 0 ? (
+            <div style={{ textAlign: "center", padding: 32, background: BRAND.colors.white, borderRadius: 16, color: BRAND.colors.gray }}>
+              <div style={{ fontSize: 40, marginBottom: 8 }}>📹</div>
+              <div style={{ fontSize: 15, fontWeight: 600 }}>Todavía no exportaste ningún video</div>
+              <div style={{ marginTop: 8, fontSize: 13 }}>
+                <a href="/video/new" style={{ color: BRAND.colors.primary, textDecoration: "none", fontWeight: 600 }}>
+                  Crear tu primer video →
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {videoEntries.map((entry) => (
+                <div key={entry.id} style={{ background: BRAND.colors.white, borderRadius: 12, padding: "14px 20px", boxShadow: "0 2px 8px rgba(0,0,0,0.06)", display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 22, flexShrink: 0 }}>🎬</span>
+
+                  {/* Fecha */}
+                  <div style={{ flexShrink: 0, minWidth: 120 }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray }}>
+                      {new Date(entry.timestamp).toLocaleDateString("es-AR", { day: "2-digit", month: "short", year: "numeric" })}
+                    </div>
+                    <div style={{ fontSize: 11, color: BRAND.colors.gray }}>
+                      {new Date(entry.timestamp).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })}
+                    </div>
+                  </div>
+
+                  {/* Título */}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.dark, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {entry.title}
+                    </div>
+                    <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 2 }}>
+                      {entry.filename}
+                    </div>
+                  </div>
+
+                  {/* Duración */}
+                  <div style={{ flexShrink: 0, padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.navy}12`, color: BRAND.colors.navy, fontSize: 12, fontWeight: 700 }}>
+                    ⏱ {fmtDuration(entry.durationSec)}
+                  </div>
+
+                  {/* Formato */}
+                  <div style={{ flexShrink: 0, padding: "4px 10px", borderRadius: 20, background: `${BRAND.colors.primary}15`, color: BRAND.colors.primaryDark, fontSize: 12, fontWeight: 700 }}>
+                    {FORMAT_LABELS[entry.format] ?? entry.format}
+                  </div>
+
+                  {/* Objetivo */}
+                  <div style={{ flexShrink: 0, fontSize: 12, color: BRAND.colors.gray }}>
+                    {OBJECTIVE_VIDEO_LABELS[entry.objective] ?? entry.objective}
+                  </div>
+
+                  {/* Eliminar */}
+                  <button
+                    onClick={() => handleDeleteVideo(entry.id)}
+                    title="Eliminar esta entrada del historial"
+                    style={{ flexShrink: 0, padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 600, border: "1px solid #FECACA", background: "#FEF2F2", color: "#DC2626", cursor: "pointer" }}>
+                    🗑
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

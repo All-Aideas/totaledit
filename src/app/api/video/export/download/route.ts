@@ -3,6 +3,7 @@ import { createReadStream, statSync } from "fs";
 import { Readable } from "stream";
 import type { ReadableStream as WebReadableStream } from "stream/web";
 import { getJob, consumeJobCleanup } from "@/lib/export-jobs";
+import { appendVideoHistory } from "@/lib/video-history";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -28,6 +29,17 @@ export async function GET(req: NextRequest) {
   const st = statSync(outputPath);
 
   const nodeStream = createReadStream(outputPath);
+
+  // Guardar en historial de video cuando termina la descarga
+  const historyData = {
+    title: state.title ?? filename.replace(/^total-edit-\d+\.mp4$/, "Video exportado"),
+    filename,
+    durationSec: state.durationSec ?? 0,
+    format: state.format ?? "9:16",
+    objective: state.objective ?? "virality",
+  };
+  void appendVideoHistory(historyData).catch(() => { /* historial opcional */ });
+
   // Cleanup al final del stream
   nodeStream.on("close", () => {
     void consumeJobCleanup(jobId);
