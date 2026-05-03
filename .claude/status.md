@@ -4,7 +4,41 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
-## Sesión actual — 2026-04-30 — Sprint 4: Export robusto + edición fina del top panel
+## Sesión — 2026-05-02 — Sprint 5: UX tooltips + Captions pro + Audio mixing + fix IA
+
+### Completado esta sesión
+
+**Tooltips no-diseñador (1):**
+- ✅ `title=""` en TODOS los botones del form `/video/new`: Objetivo, Formato, Layout, Top strategies, Subtítulos, Posición, Efectos, Paleta, Watermark, Regenerar visuales
+- ✅ `STRATEGY_HELP` — textos por estrategia del top panel
+- ✅ `PALETTE_HELP` — textos de uso recomendado por paleta (AllAideas / BW / Vibrant / Pastel)
+- ✅ Párrafos de ayuda cortos encima de cada sección del form
+
+**Captions estilizados pro / highlighted (2):**
+- ✅ `SubtitleStyle` extendido: agrega `"highlighted"` al union type en `video-types.ts`
+- ✅ `buildHighlightedPhrases()` — agrupa palabras en frases de ≤6 o hasta puntuación
+- ✅ Keyword detectada por score: longitud + no-stopword (lista ES ~60 palabras)
+- ✅ `HighlightedSubtitlesLayer` — keyword: fontSize 88 + color paleta + bounce spring + glow; resto: fontSize 56 + uppercase + blanco; frase entra con spring fade+scale
+- ✅ UI: opción "🔥 Con palabra clave destacada" en selector de subtítulos con tooltip
+
+**Audio mixing con auto-ducking (3):**
+- ✅ `musicFile: File | null` state en page.tsx; `<input type="file" accept="audio/*">` + botón Quitar
+- ✅ FormData campo `"music"` → server guarda en tmpDir → servido por tmpServer como URL http
+- ✅ `musicUrl?: string` en `VideoCompositionProps`; `<Audio src={musicUrl} loop volume={musicVolume}>` de Remotion
+- ✅ Auto-ducking: `MUSIC_BASE = 0.45` silencio → `MUSIC_DUCK = 0.08` cuando `transcription.words` cubre el frame (±0.1s)
+
+**Fix generación de imágenes IA (4):**
+- ✅ `imagen-3.0-generate-002` daba 404 (requiere acceso especial no disponible con API key estándar)
+- ✅ Migrado a `gemini-2.5-flash-image` vía `generateContent + responseModalities: ["IMAGE","TEXT"]`
+- ✅ Verifica `inlineData.data` en las `parts[]` de la respuesta
+
+**Infra:**
+- ✅ GitHub PAT renovado (`ghp_...`) y guardado en `~/.git-credentials`
+- ✅ Commits pusheados: `2bc2c41` y `65d7591`
+
+---
+
+## Sesión — 2026-04-30 — Sprint 4: Export robusto + edición fina del top panel
 
 ### Completado esta sesión
 

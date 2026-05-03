@@ -45,6 +45,10 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Editor por-visual** — corregir lo que la IA eligió: subir foto propia o volver a texto animado
 - **Watermark toggle + 4 paletas** (All Aideas / B&N / Vibrante / Pastel)
 - **Export async con polling** — barra de progreso real, hasta 30 min, streaming MP4 al finalizar
+- **Tooltips en todos los botones** — explicación no-diseñador al pasar el mouse sobre cada opción del form (objetivo, formato, layout, estrategias, subtítulos, posición, efectos, paleta, watermark)
+- **Captions estilizados pro** — estilo "🔥 Con palabra clave destacada": la keyword de cada frase aparece más grande y en el color de la paleta (tipo Opus Clip / Captions.ai), con bounce spring
+- **Audio mixing con auto-ducking** — subís un MP3/WAV, se mezcla automáticamente; volumen baja a 0.08 cuando hablás y sube a 0.45 en silencios
+- **Generación de imágenes IA** — usa `gemini-2.5-flash-image` vía `generateContent` (Imagen 3 no disponible con API key estándar)
 
 ### 🏠 Home dashboard
 - Stats del historial en tiempo real (publicaciones + slides)
@@ -52,6 +56,13 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - Última publicación generada con caption preview
 
 ### Completado recientemente
+
+**Sprint 5 — UX + Captions pro + Audio mixing (2026-05-02):**
+- **Tooltips no-diseñador** en todos los botones del form de video (title="" con texto explicativo + párrafos de ayuda por sección)
+- **`PALETTE_HELP`** — descripción de uso recomendado por paleta (AllAideas / BW / Vibrant / Pastel)
+- **Captions `highlighted`** — `HighlightedSubtitlesLayer`: frases de 5-7 palabras, keyword detectada por score (longitud + no-stopword ES), keyword en color paleta fontSize 88 + bounce, resto fontSize 56 uppercase blanco
+- **Audio mixing** — `<Audio src loop volume={ducked}>` en VideoComposition; auto-ducking 0.45↔0.08 según `transcription.words`; upload vía FormData `"music"`, servido por tmpServer
+- **Fix imágenes IA** — `imagen-3.0-generate-002` → `gemini-2.5-flash-image` (accesible con API key estándar)
 
 **Sprint 4 — Export robusto + edición fina (2026-04-30):**
 - **Export async con barra de progreso real** — `POST /api/video/export` retorna `202 + { jobId }`, frontend pollea `/status` cada 800ms (hasta 30 min) y descarga vía `/download` streaming.
@@ -76,7 +87,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 | Framework | Next.js 15 + TypeScript + App Router |
 | Estilos | Tailwind CSS |
 | IA texto | Google Gemini 2.5-flash / 2.0-flash (fallback automático) |
-| IA imágenes | Google Imagen 3 (`imagen-3.0-generate-002`) |
+| IA imágenes | Google Gemini (`gemini-2.5-flash-image` vía generateContent) |
 | Fotos stock | Unsplash API |
 | Renderizado slides | Remotion `@remotion/player` + Puppeteer (export) |
 | Renderizado video | Remotion `VideoComposition` con efectos |

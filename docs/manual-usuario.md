@@ -193,6 +193,12 @@ Antes de procesar podés agregar imágenes y videos cortos para que la IA los in
 
 ---
 
+### Paso 3.5: Entender los botones
+
+> **¿No sabés qué hace cada botón?** Pasá el mouse encima sin hacer clic — aparece un tooltip con una explicación en lenguaje simple. Funciona en todos los controles del formulario: objetivo, formato, layout, estrategias, efectos, paleta, etc.
+
+---
+
 ### Paso 4: Procesar
 
 Hacé clic en **"Procesar Video"**. El proceso tiene varias etapas:
@@ -225,7 +231,7 @@ En el layout **"split"** (default), el video se divide en dos: arriba aparece un
 |---|---|---|
 | 📎 | **Asset** | Una de las imágenes/videos extras que subiste |
 | 🌄 | **Unsplash** | Foto de stock relacionada al texto del segmento |
-| 🤖 | **Imagen IA** | Imagen generada con Imagen 3 a partir del texto |
+| 🤖 | **Imagen IA** | Imagen generada con IA (Gemini) a partir del texto del segmento |
 | ✨ | **Kinetic** | Tipografía animada con el texto del segmento |
 
 Las imágenes (📎/🌄/🤖) tienen **Ken Burns sutil** — un zoom o paneo leve que rota dirección por segmento, así no se ven estáticas.
@@ -240,6 +246,36 @@ Debajo del selector de estrategias, en **"Corregir visuales (segmento por segmen
 - Botón **"✖ Quitar foto (usar texto)"** — vuelve a tipografía animada
 
 Mientras se reconfeccionan los visuales (al regenerar o tocar estrategias) vas a ver una **barra animada** indicando que está procesando.
+
+---
+
+### Paso 5.6 (opcional): Estilo de subtítulos
+
+En la sección **"Subtítulos"** podés elegir cómo se muestran:
+
+| Opción | Qué hace |
+|---|---|
+| 🔤 Palabra a palabra | Cada palabra aparece animada a medida que se habla (default). Muy legible. |
+| 📝 Oración completa | Muestra toda la frase junta. Más tranquilo, estilo documental. |
+| 🔥 Con palabra clave destacada | **Estilo Opus Clip / Captions.ai** — la keyword más importante de cada frase aparece grande y en el color de la paleta. El resto de la frase se muestra más pequeño en blanco. Alto impacto visual. |
+| Sin subtítulos | No muestra nada. Útil si el video ya tiene captions propios. |
+
+También podés cambiar **la posición**: Arriba / Centro / Abajo / Personalizada (slider exacto).
+
+> **Tip**: El estilo "🔥 Con palabra clave destacada" funciona mejor con videos de habla rápida y frases cortas — ideal para TikTok y Reels.
+
+---
+
+### Paso 5.65 (opcional): Música de fondo
+
+En la sección **"Música de fondo"**:
+
+1. Clic en **"🎵 Subir música"** y elegís un archivo MP3 o WAV
+2. El sistema lo mezcla automáticamente con tu voz — **no tenés que ajustar volúmenes**
+3. El sistema aplica **auto-ducking**: cuando hablás, la música baja sola para no tapar tu voz; en los silencios, la música sube
+4. Si querés quitarla, clic en **"✖ Quitar"**
+
+> **Tip**: Usá música sin copyright (YouTube Audio Library, Pixabay, Uppbeat). Duración mínima recomendada: igual al video. Si es más corta, se repite en loop automáticamente.
 
 ---
 
