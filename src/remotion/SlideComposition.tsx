@@ -24,9 +24,11 @@ interface Props {
   brandKit?: BrandKit;
   speakerName?: string;   // nombre visible en lower third (hook slide)
   speakerHandle?: string; // handle o cargo
+  fontScale?: number;     // multiplicador de tamanio de fuente (0.6-1.4, default 1)
+  imagePercent?: number;  // opacidad de la imagen de fondo (0-100, default 55)
 }
 
-export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle }: Props) {
+export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle, fontScale = 1, imagePercent = 55 }: Props) {
   const theme = THEMES[themeId ?? DEFAULT_THEME];
 
   // Brand kit sobreescribe colores del tema
@@ -57,7 +59,7 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
       {slide.imageUrl ? (
         <Img
           src={slide.imageUrl}
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }}
+          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: imagePercent / 100 }}
         />
       ) : (
         <div style={{ position: "absolute", inset: 0, background: theme.bgFallback }} />
@@ -79,21 +81,21 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
 
         {/* Emoji */}
         {slide.emoji && (
-          <div style={{ fontSize: isHook ? 100 : 72, lineHeight: 1, marginBottom: 32 }}>
+          <div style={{ fontSize: Math.round((isHook ? 100 : 72) * fontScale), lineHeight: 1, marginBottom: 32 }}>
             {slide.emoji}
           </div>
         )}
 
         {/* STAT highlight */}
         {isStat && slide.highlight && (
-          <div style={{ fontSize: 120, fontWeight: 900, lineHeight: 1, color: statColor, marginBottom: 16, textShadow: "0 4px 24px rgba(0,0,0,0.4)" }}>
+          <div style={{ fontSize: Math.round(120 * fontScale), fontWeight: 900, lineHeight: 1, color: statColor, marginBottom: 16, textShadow: "0 4px 24px rgba(0,0,0,0.4)" }}>
             {slide.highlight}
           </div>
         )}
 
         {/* Title */}
         <div style={{
-          fontSize: isHook ? 80 : isStat ? 40 : 64,
+          fontSize: Math.round((isHook ? 80 : isStat ? 40 : 64) * fontScale),
           fontWeight: 900,
           lineHeight: 1.1,
           marginBottom: 32,
@@ -107,7 +109,7 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
 
         {/* Body */}
         <div style={{
-          fontSize: isHook ? 36 : 30,
+          fontSize: Math.round((isHook ? 36 : 30) * fontScale),
           lineHeight: 1.5,
           opacity: 0.92,
           maxWidth: 800,

@@ -85,6 +85,15 @@ export default function NewPostPage() {
   const [inlineTitle, setInlineTitle] = useState("");
   const [inlineBody, setInlineBody] = useState("");
 
+  // ─── Controles de visualizacion del slide ─────────────────────────────────
+  const [fontScale, setFontScale] = useState(1.0);          // 0.6-1.4
+  const [imagePercent, setImagePercent] = useState(55);     // 10-100 (opacidad imagen %)
+
+  // Strip de emojis para los titulos de thumbnails — mantiene solo texto
+  function stripEmoji(str: string): string {
+    return str.replace(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{FE00}-\u{FEFF}]/gu, "").replace(/\s{2,}/g, " ").trim();
+  }
+
   // ─── Editable hashtags ────────────────────────────────────────────────────
   const [editableHashtags, setEditableHashtags] = useState<string[]>([]);
   const [newHashtag, setNewHashtag] = useState("");
@@ -1303,7 +1312,7 @@ export default function NewPostPage() {
                 )}
                 <Player
                   component={SlideComposition}
-                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle }}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle, fontScale, imagePercent }}
                   durationInFrames={1}
                   fps={30}
                   compositionWidth={1080}
@@ -1395,10 +1404,42 @@ export default function NewPostPage() {
                   <input
                     value={slidePrompts[activeSlide] ?? ""}
                     onChange={(e) => setSlidePrompts((prev) => ({ ...prev, [activeSlide]: e.target.value }))}
-                    placeholder={`Prompt imagen o texto: ${slides[activeSlide]?.imageQuery ?? "descripción..."}`}
-                    title="Escribí aquí una descripción para la imagen generada con IA, o una instrucción para retocar el texto de este slide"
+                    placeholder={`Prompt imagen o texto: ${slides[activeSlide]?.imageQuery ?? "descripcion..."}`}
+                    title="Escribi aqui una descripcion para la imagen generada con IA, o una instruccion para retocar el texto de este slide"
                     style={{ flex: 1, padding: "5px 10px", borderRadius: 8, fontSize: 12, border: `1px solid ${BRAND.colors.lightGray}`, outline: "none", fontFamily: `${BRAND.fonts.body}, sans-serif` }}
                   />
+                  <button
+                    onClick={() => slides.forEach((s, i) => {
+                      const prompt = slidePrompts[i] || s.imageQuery || s.title || "";
+                      if (prompt) fetchAiImage(i, prompt);
+                    })}
+                    disabled={loading}
+                    title="Genera imagenes con IA para TODOS los slides de una vez usando Gemini Imagen"
+                    style={{ padding: "8px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, border: `2px solid ${BRAND.colors.primary}`, background: `${BRAND.colors.primary}20`, color: BRAND.colors.primaryDark, cursor: loading ? "not-allowed" : "pointer", whiteSpace: "nowrap" }}>
+                    Generar IA todos
+                  </button>
+                </div>
+
+                {/* Sliders de visualizacion */}
+                <div style={{ display: "flex", gap: 20, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}>
+                    Tamano letra
+                    <input
+                      type="range" min={0.6} max={1.4} step={0.05} value={fontScale}
+                      onChange={(e) => setFontScale(parseFloat(e.target.value))}
+                      style={{ width: 90, cursor: "pointer" }}
+                    />
+                    <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 32 }}>{Math.round(fontScale * 100)}%</span>
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}>
+                    Imagen
+                    <input
+                      type="range" min={10} max={100} step={5} value={imagePercent}
+                      onChange={(e) => setImagePercent(parseInt(e.target.value))}
+                      style={{ width: 90, cursor: "pointer" }}
+                    />
+                    <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 32 }}>{imagePercent}%</span>
+                  </label>
                 </div>
 
                 {/* Texto / revisión */}
@@ -1484,7 +1525,7 @@ export default function NewPostPage() {
                     <button
                       key={i}
                       onClick={() => setActiveSlide(i)}
-                      title={slide.title || `Slide ${i + 1}`}
+                      title={stripEmoji(slide.title || "") || `Slide ${i + 1}`}
                       style={{
                         flexShrink: 0, width: 128, height: 128, borderRadius: 10, overflow: "hidden", padding: 0,
                         border: `3px solid ${borderColor}`,
@@ -1497,7 +1538,7 @@ export default function NewPostPage() {
                     >
                       {slide.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={slide.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.55 }} />
+                        <img src={slide.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: imagePercent / 100 }} />
                       ) : null}
                       {/* Overlay gradient */}
                       <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0.75) 100%)" }} />
@@ -1524,7 +1565,7 @@ export default function NewPostPage() {
                         display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical" as const,
                         overflow: "hidden", textAlign: "left",
                       }}>
-                        {slide.imageLoading ? "⏳ Cargando…" : (slide.title || `Slide ${i + 1}`)}
+                        {slide.imageLoading ? "Cargando..." : (stripEmoji(slide.title || "") || `Slide ${i + 1}`)}
                       </div>
                     </button>
                   );
