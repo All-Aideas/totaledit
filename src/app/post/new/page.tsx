@@ -88,6 +88,9 @@ export default function NewPostPage() {
   // ─── Controles de visualizacion del slide ─────────────────────────────────
   const [fontScale, setFontScale] = useState(1.0);          // 0.6-1.4
   const [imagePercent, setImagePercent] = useState(55);     // 10-100 (opacidad imagen %)
+  const [overlayOpacity, setOverlayOpacity] = useState(70); // 0-100 (opacidad overlay)
+  const [overlayAngle, setOverlayAngle] = useState(0);      // 0-360 (angulo gradiente)
+  const [overlayColor, setOverlayColor] = useState<string | null>(null); // null=tema, hex=custom
 
   // Strip de emojis para los titulos de thumbnails — mantiene solo texto
   function stripEmoji(str: string): string {
@@ -154,7 +157,7 @@ export default function NewPostPage() {
     try {
       const saved = sessionStorage.getItem("te_session");
       if (!saved) return;
-      const { form: f, slides: s, meta: m, slidePrompts: sp, activeSlide: as, fontScale: fs, imagePercent: ip } = JSON.parse(saved);
+      const { form: f, slides: s, meta: m, slidePrompts: sp, activeSlide: as, fontScale: fs, imagePercent: ip, overlayOpacity: oo, overlayAngle: oa, overlayColor: oc } = JSON.parse(saved);
       if (f) setForm(f);
       if (s?.length) { setSlides(s); setShowStages(false); }
       if (m) setMeta(m);
@@ -162,6 +165,9 @@ export default function NewPostPage() {
       if (typeof as === "number") setActiveSlide(as);
       if (typeof fs === "number") setFontScale(fs);
       if (typeof ip === "number") setImagePercent(ip);
+      if (typeof oo === "number") setOverlayOpacity(oo);
+      if (typeof oa === "number") setOverlayAngle(oa);
+      if (typeof oc === "string" || oc === null) setOverlayColor(oc);
     } catch { /* sessionStorage no disponible o datos corruptos */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -169,9 +175,9 @@ export default function NewPostPage() {
   // Guarda en sessionStorage cada vez que cambia algo importante
   useEffect(() => {
     try {
-      sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent }));
+      sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent, overlayOpacity, overlayAngle, overlayColor }));
     } catch { /* quota exceeded o modo privado */ }
-  }, [form, slides, meta, slidePrompts, activeSlide]);
+  }, [form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent, overlayOpacity, overlayAngle, overlayColor]);
 
   // Sincroniza hashtags editables cuando llega nueva generación
   useEffect(() => {
@@ -1338,7 +1344,7 @@ export default function NewPostPage() {
                 )}
                 <Player
                   component={SlideComposition}
-                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle, fontScale, imagePercent, noEmoji: form.noEmoji }}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle, fontScale, imagePercent, noEmoji: form.noEmoji, overlayOpacity, overlayAngle, overlayColor: overlayColor ?? undefined }}
                   durationInFrames={1}
                   fps={30}
                   compositionWidth={1080}
@@ -1466,6 +1472,49 @@ export default function NewPostPage() {
                     />
                     <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 32 }}>{imagePercent}%</span>
                   </label>
+                </div>
+
+                {/* Overlay gradient controls */}
+                <div style={{ display: "flex", gap: 20, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}>
+                    Overlay
+                    <input
+                      type="range" min={0} max={100} step={5} value={overlayOpacity}
+                      onChange={(e) => setOverlayOpacity(parseInt(e.target.value))}
+                      style={{ width: 90, cursor: "pointer" }}
+                    />
+                    <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 32 }}>{overlayOpacity}%</span>
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}>
+                    Angulo
+                    <input
+                      type="range" min={0} max={360} step={10} value={overlayAngle}
+                      onChange={(e) => setOverlayAngle(parseInt(e.target.value))}
+                      style={{ width: 90, cursor: "pointer" }}
+                    />
+                    <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 36 }}>{overlayAngle}°</span>
+                  </label>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}>
+                    Color
+                    <button
+                      onClick={() => setOverlayColor(null)}
+                      style={{ padding: "2px 8px", borderRadius: 6, fontSize: 10, fontWeight: 700, border: `1.5px solid ${overlayColor === null ? BRAND.colors.primary : BRAND.colors.lightGray}`, background: overlayColor === null ? `${BRAND.colors.primary}20` : BRAND.colors.white, color: overlayColor === null ? BRAND.colors.primaryDark : BRAND.colors.gray, cursor: "pointer" }}>
+                      Tema
+                    </button>
+                    <button
+                      onClick={() => setOverlayColor(overlayColor ?? "#000000")}
+                      style={{ padding: "2px 8px", borderRadius: 6, fontSize: 10, fontWeight: 700, border: `1.5px solid ${overlayColor !== null ? BRAND.colors.primary : BRAND.colors.lightGray}`, background: overlayColor !== null ? `${BRAND.colors.primary}20` : BRAND.colors.white, color: overlayColor !== null ? BRAND.colors.primaryDark : BRAND.colors.gray, cursor: "pointer" }}>
+                      Custom
+                    </button>
+                    {overlayColor !== null && (
+                      <input
+                        type="color"
+                        value={overlayColor}
+                        onChange={(e) => setOverlayColor(e.target.value)}
+                        style={{ width: 28, height: 22, padding: 0, border: "none", borderRadius: 4, cursor: "pointer", background: "transparent" }}
+                      />
+                    )}
+                  </div>
                 </div>
 
                 {/* Texto / revisión */}

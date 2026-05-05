@@ -27,9 +27,12 @@ interface Props {
   fontScale?: number;     // multiplicador de tamanio de fuente (0.6-1.4, default 1)
   imagePercent?: number;  // opacidad de la imagen de fondo (0-100, default 55)
   noEmoji?: boolean;      // si true, no renderiza el bloque emoji
+  overlayOpacity?: number;  // opacidad del overlay degradado (0-100, default 70)
+  overlayAngle?: number;    // angulo del gradiente (0-360, default 0 = abajo→arriba)
+  overlayColor?: string;    // color custom hex; si undefined usa color del tema
 }
 
-export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle, fontScale = 1, imagePercent = 55, noEmoji = false }: Props) {
+export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle, fontScale = 1, imagePercent = 55, noEmoji = false, overlayOpacity = 70, overlayAngle = 0, overlayColor }: Props) {
   const theme = THEMES[themeId ?? DEFAULT_THEME];
 
   // Brand kit sobreescribe colores del tema
@@ -41,11 +44,12 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
   const statColor = brandKit ? brandKit.primary : theme.statColor;
   const quoteMarkColor = brandKit ? brandKit.primary : theme.quoteMarkColor;
 
-  // Overlay: si hay brand kit, usar el color secundario con opacidad ajustada al tipo
-  const overlayAlpha: Record<string, number> = { hook: 0.72, content: 0.75, stat: 0.80, quote: 0.68, cta: 0.85 };
-  const overlay = brandKit
-    ? hexToRgba(brandKit.secondary, overlayAlpha[slide.type] ?? 0.72)
-    : (theme.overlays[slide.type] ?? "rgba(0,0,0,0.7)");
+  // Overlay: color base del tema/brandkit, sobreescrito por overlayColor si está definido
+  const overlayBaseHex = overlayColor
+    ?? (brandKit ? brandKit.secondary : undefined);
+  const overlayGradient = overlayBaseHex
+    ? `linear-gradient(${overlayAngle}deg, ${hexToRgba(overlayBaseHex, overlayOpacity / 100)}, rgba(0,0,0,0))`
+    : `linear-gradient(${overlayAngle}deg, rgba(0,0,0,${overlayOpacity / 100}), rgba(0,0,0,0))`;
 
   const watermark = brandKit?.name ?? "ALL AIDEAS";
 
@@ -66,8 +70,8 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
         <div style={{ position: "absolute", inset: 0, background: theme.bgFallback }} />
       )}
 
-      {/* Color overlay */}
-      <div style={{ position: "absolute", inset: 0, background: overlay }} />
+      {/* Gradient overlay */}
+      <div style={{ position: "absolute", inset: 0, background: overlayGradient }} />
 
       {/* Accent bar top */}
       <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 8, background: barGradient }} />
@@ -163,3 +167,4 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
     </AbsoluteFill>
   );
 }
+
