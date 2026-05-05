@@ -962,6 +962,30 @@ export default function NewPostPage() {
             )}
           </Field>
 
+          {/* Sin emoji */}
+          <Field label="Estilo de copy">
+            <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", userSelect: "none", marginTop: 8 }}>
+              <div
+                onClick={() => setForm({ ...form, noEmoji: !form.noEmoji })}
+                style={{
+                  width: 40, height: 22, borderRadius: 11, position: "relative", transition: "background 0.2s",
+                  background: form.noEmoji ? BRAND.colors.primary : BRAND.colors.lightGray,
+                }}>
+                <div style={{
+                  position: "absolute", top: 2, left: form.noEmoji ? 20 : 2,
+                  width: 18, height: 18, borderRadius: "50%", background: BRAND.colors.white,
+                  transition: "left 0.2s",
+                }} />
+              </div>
+              <span
+                onClick={() => setForm({ ...form, noEmoji: !form.noEmoji })}
+                style={{ fontSize: 13, color: BRAND.colors.dark }}
+              >
+                Generar sin emoji <span style={{ color: BRAND.colors.gray, fontSize: 11 }}>(slides y caption en texto plano)</span>
+              </span>
+            </label>
+          </Field>
+
           {/* Theme selector */}
           <Field label="Tema visual">
             <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
@@ -1312,7 +1336,7 @@ export default function NewPostPage() {
                 )}
                 <Player
                   component={SlideComposition}
-                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle, fontScale, imagePercent }}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle, fontScale, imagePercent, noEmoji: form.noEmoji }}
                   durationInFrames={1}
                   fps={30}
                   compositionWidth={1080}

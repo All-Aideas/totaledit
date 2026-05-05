@@ -11,7 +11,9 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 
 - **Genera carruseles** de Instagram (PNG 1080×1080) y LinkedIn (PDF multipágina)
 - **Gemini AI** con fallback automático (2.5-flash → 2.0-flash) ante errores 503/429
-- **Imágenes de fondo reales** por slide: Unsplash (default) o generadas con Imagen 3 (Google AI)
+- **Imágenes de fondo reales** por slide: Unsplash (default) o generadas con `gemini-2.5-flash-image` (botón ✨ por slide + "Generar IA todos" para batch + ↶ Deshacer con historial)
+- **Toggle "Generar sin emoji"** — slides + caption + hashtags en texto plano (Sprint 8)
+- **Slider tamaño de letra** (60-140%) y **slider opacidad de imagen** (10-100%) en tiempo real sobre el preview (Sprint 8)
 - **Remotion Player** renderiza los slides con imagen + overlay de color + tipografía de marca
 - **5 temas visuales**: All Aideas 🟠 · Dark 🟣 · Light 🔵 · Bold 🟢 · Minimal ⚫ — afectan PNG, PDF, PPTX
 - **Brand kit simplificado**: nombre, color primario + secundario, logo URL → reemplaza brand All Aideas

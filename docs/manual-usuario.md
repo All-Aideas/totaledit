@@ -35,6 +35,7 @@ Vas a ver un formulario con los siguientes campos:
 | **Cantidad de slides** | Cuántas diapositivas querés (mínimo 3, máximo 15) |
 | **Tema visual** | El estilo de color de los slides (ver abajo) |
 | **Prompt global** *(opcional)* | Instrucción extra para toda la IA. Ej: "Usá lenguaje inclusivo" o "Enfocate en el público joven" |
+| **Estilo de copy → Generar sin emoji** | Toggle. Activado: la IA genera slides y caption en texto plano sin ningún emoji. Útil para tono corporativo / LinkedIn formal. |
 
 #### Temas visuales disponibles
 
@@ -82,7 +83,13 @@ Una vez generado, vas a ver:
 
 **Cambiar la imagen de fondo:**
 - **📷 Nueva Unsplash** → busca una foto real relacionada al tema del slide
-- **✨ Generar con IA** → la IA crea una imagen original. Podés escribir qué querés que tenga la imagen antes de hacer clic.
+- **✨ Generar con IA** → la IA crea una imagen original con Gemini. Podés escribir qué querés que tenga la imagen en el campo "Prompt imagen" antes de hacer clic.
+- **Generar IA todos** → genera imagen con IA para todos los slides de una vez (batch).
+- **↶ Deshacer** → vuelve a la imagen anterior (guarda historial de las últimas 5 imágenes por slide).
+
+**Sliders de visualización (sobre el preview):**
+- **Tamaño letra** (60%–140%) — escala todos los textos del slide en tiempo real (título, cuerpo, emoji, stat). Sirve para ajustar legibilidad cuando el texto es muy largo o muy corto.
+- **Imagen** (10%–100%) — controla la opacidad de la imagen de fondo. Bajo = más texto / overlay. Alto = imagen más visible.
 
 **🎙️ Lower third en portada (opcional):**
 - Antes del botón "Generar", hay 2 campos: **Nombre** y **Handle o cargo**

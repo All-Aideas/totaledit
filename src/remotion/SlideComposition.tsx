@@ -26,9 +26,10 @@ interface Props {
   speakerHandle?: string; // handle o cargo
   fontScale?: number;     // multiplicador de tamanio de fuente (0.6-1.4, default 1)
   imagePercent?: number;  // opacidad de la imagen de fondo (0-100, default 55)
+  noEmoji?: boolean;      // si true, no renderiza el bloque emoji
 }
 
-export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle, fontScale = 1, imagePercent = 55 }: Props) {
+export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle, fontScale = 1, imagePercent = 55, noEmoji = false }: Props) {
   const theme = THEMES[themeId ?? DEFAULT_THEME];
 
   // Brand kit sobreescribe colores del tema
@@ -80,7 +81,7 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
         </div>
 
         {/* Emoji */}
-        {slide.emoji && (
+        {!noEmoji && slide.emoji && (
           <div style={{ fontSize: Math.round((isHook ? 100 : 72) * fontScale), lineHeight: 1, marginBottom: 32 }}>
             {slide.emoji}
           </div>

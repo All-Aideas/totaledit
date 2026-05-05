@@ -58,6 +58,7 @@ export interface PostForm {
   brandKit?: BrandKit;
   speakerName?: string;   // lower third en slide hook — nombre del speaker
   speakerHandle?: string; // handle o cargo del speaker
+  noEmoji?: boolean;      // si true, generar slides sin emojis
 }
 
 export interface GeneratedPost {

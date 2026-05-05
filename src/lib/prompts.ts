@@ -31,14 +31,12 @@ Devolvé ÚNICAMENTE un JSON válido con esta estructura exacta:
     {
       "type": "hook",
       "title": "título impactante (máx 8 palabras)",
-      "body": "subtítulo que genera curiosidad (máx 20 palabras)",
-      "emoji": "emoji relevante"
+      "body": "subtítulo que genera curiosidad (máx 20 palabras)"${form.noEmoji ? "" : ',\n      "emoji": "emoji relevante"'}
     },
     {
       "type": "content",
       "title": "título de la slide",
-      "body": "contenido principal (máx 40 palabras)",
-      "emoji": "emoji",
+      "body": "contenido principal (máx 40 palabras)",${form.noEmoji ? "" : '\n      "emoji": "emoji",'}
       "imageQuery": "2-4 keywords en inglés para buscar foto de fondo en Unsplash"
     }
   ],
@@ -58,5 +56,6 @@ Reglas para los slides:
 ${form.hashtagMode === "auto" ? "- Generar 5-8 hashtags relevantes en español e inglés mezclados" : "- El campo hashtags puede ser array vacío []"}
 
 Importante: el contenido tiene que sonar como All Aideas — no genérico, sino específico de IA aplicada a empresas.
+${form.noEmoji ? "\nIMPORTANTE: NO incluyas emojis en NINGÚN campo (ni title, ni body, ni caption, ni hashtags, ni en ningún slide). Texto plano sin emoji ni iconos." : ""}
 ${form.extraPrompt ? `\nInstrucción adicional del usuario: ${form.extraPrompt}` : ""}`;
 }

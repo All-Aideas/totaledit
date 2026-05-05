@@ -2,9 +2,42 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateJSON } from "@/lib/gemini";
 import { buildPostPrompt } from "@/lib/prompts";
 import type { PostForm, GeneratedPost } from "@/lib/types";
+import { z } from "zod";
 
 function apiError(stage: string, message: string, detail?: string, status = 500) {
   return NextResponse.json({ error: message, stage, detail }, { status });
+}
+
+const PostFormSchema = z.object({
+  platform: z.enum(["instagram", "linkedin", "both"]),
+  text: z.string().min(10, "El texto es muy corto (mínimo 10 caracteres)"),
+  extraPrompt: z.string().optional(),
+  objective: z.enum(["virality", "educational", "promotional", "inspirational"]),
+  tone: z.enum(["formal", "conversational", "motivational"]),
+  hashtagMode: z.enum(["auto", "manual"]),
+  manualHashtags: z.string().optional(),
+  slideCount: z.object({
+    min: z.number().min(1).max(15),
+    max: z.number().min(1).max(15)
+  }).refine(data => data.min <= data.max, { message: "Rango de slides inválido (min > max)" }),
+  themeId: z.string(),
+  brandKit: z.object({
+    name: z.string(),
+    primary: z.string(),
+    secondary: z.string(),
+    logoUrl: z.string().optional()
+  }).optional(),
+  speakerName: z.string().optional(),
+  speakerHandle: z.string().optional(),
+  noEmoji: z.boolean().optional()
+});
+
+// Regex global de emojis (Unicode ranges principales: símbolos pictográficos, emoticones, dingbats, VS selectors)
+const EMOJI_RE = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{FE00}-\u{FEFF}\u{1F1E6}-\u{1F1FF}]/gu;
+
+function stripEmojiText(s: string | undefined): string | undefined {
+  if (!s) return s;
+  return s.replace(EMOJI_RE, "").replace(/\s{2,}/g, " ").trim();
 }
 
 export async function POST(req: NextRequest) {
@@ -12,17 +45,13 @@ export async function POST(req: NextRequest) {
 
   // Stage: parse_body
   try {
-    form = await req.json();
-  } catch {
-    return apiError("parse_body", "No se pudo leer el formulario", undefined, 400);
-  }
-
-  // Stage: validate
-  if (!form.text || form.text.trim().length < 10) {
-    return apiError("validate", "El texto es muy corto (mínimo 10 caracteres)", undefined, 400);
-  }
-  if (!form.slideCount || form.slideCount.min < 1 || form.slideCount.max > 15 || form.slideCount.min > form.slideCount.max) {
-    return apiError("validate", "Rango de slides inválido", `min=${form.slideCount?.min} max=${form.slideCount?.max}`, 400);
+    const body = await req.json();
+    form = PostFormSchema.parse(body) as PostForm;
+  } catch (e) {
+    if (e instanceof z.ZodError) {
+      return apiError("validate", e.errors[0].message, JSON.stringify(e.errors), 400);
+    }
+    return apiError("parse_body", "No se pudo leer el formulario", String(e), 400);
   }
 
   // Stage: build_prompt
@@ -56,6 +85,20 @@ export async function POST(req: NextRequest) {
     }
   } catch (e) {
     return apiError("process_hashtags", "Error procesando hashtags", String(e));
+  }
+
+  // Stage: strip_emojis (si el usuario eligió "sin emoji", limpiamos todo por las dudas)
+  if (form.noEmoji) {
+    result.slides = result.slides.map((s) => ({
+      ...s,
+      title: stripEmojiText(s.title) ?? "",
+      body: stripEmojiText(s.body) ?? "",
+      highlight: stripEmojiText(s.highlight),
+      emoji: undefined,
+    }));
+    result.caption = stripEmojiText(result.caption) ?? "";
+    result.improvedText = stripEmojiText(result.improvedText) ?? "";
+    result.hashtags = result.hashtags.map((h) => stripEmojiText(h) ?? "").filter(Boolean);
   }
 
   return NextResponse.json(result);
