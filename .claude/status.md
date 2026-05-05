@@ -33,9 +33,35 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 - `356b7116-b2f0-819d-85f2-e506b172d579` — Slider porcentaje de imagen
 - `356b7116-b2f0-8118-b372-c4d34ed102b6` — Integración Gemini para imágenes
 
-**Verificación:** `tsc --noEmit` sin errores nuevos (solo 2 pre-existentes Zod v4 en `route.ts:52` `e.errors→e.issues`). Dev server `localhost:3000/post/new` carga limpio, toggle responde al click (visual: track gris→naranja, knob 2px→20px). `Sprint 8` aún sin commit ni push.
+**Verificación:** API `POST /api/generate-post` con `noEmoji:true` → `allClean:true` (0 emojis en slides/caption/hashtags/improvedText). Sliders responden en vivo.
 
-**Permisos:** `.claude/settings.local.json` creado con auto-allow para Bash/Read/Edit/Write/Preview/Notion en TotalEdit (reduce prompts de aprobación durante coding).
+**Commits Sprint 8:** `5f958ad` (feat toggle sin emoji + skill /setup-perms) — pusheado a `master`.
+
+**Permisos:** `.claude/settings.local.json` creado con auto-allow para Bash/Read/Edit/Write/Preview/Notion en TotalEdit. Skill global `/setup-perms` en `~/.claude/commands/setup-perms.md`.
+
+---
+
+## Sesión 2026-05-05 — Sprint 8 fixes + overlay gradient
+
+**Fix 1 — Zod v4 bug (`route.ts:52`):**
+- `e.errors[0].message` → `e.issues[0].message` — evitaba 500 silencioso con body vacío en cualquier error de validación.
+
+**Fix 2 — Emoji regex incompleta (`route.ts:36`):**
+- Agregados rangos `U+2300-23FF` (⏰⏳) y `U+2B00-2BFF` (⬆⬇) que antes cuelaban aunque `noEmoji=true`.
+
+**Fix 3 — Stale closure en toggle noEmoji (`page.tsx`):**
+- `setForm({...form, noEmoji:...})` → `setForm(prev => ({...prev, noEmoji:...}))` — evita race condition en renders rápidos.
+
+**Fix 4 — Sliders no persistían en sessionStorage (`page.tsx`):**
+- `fontScale` e `imagePercent` ya se guardaban en el JSON pero no en el array de deps del `useEffect` → no disparaban el save.
+- Corregido: ambos agregados a deps + restore al montar.
+
+**Feature — Overlay gradient configurable:**
+- `SlideComposition`: overlay sólido reemplazado por `linear-gradient` con 3 props nuevas: `overlayOpacity` (0-100), `overlayAngle` (0-360), `overlayColor` (hex|undefined=tema/brandkit).
+- `page.tsx`: 2da fila de controles bajo los sliders: slider Overlay %, slider Ángulo °, toggle Tema/Custom + color picker nativo.
+- Persist completo en sessionStorage (save + restore + deps corregidas).
+
+**Commits:** `40d56d1` (fix 4 bugs), `34d753d` (feat overlay gradient) — ambos pusheados a `master`.
 
 ---
 
