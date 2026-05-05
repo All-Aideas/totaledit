@@ -32,8 +32,8 @@ const PostFormSchema = z.object({
   noEmoji: z.boolean().optional()
 });
 
-// Regex global de emojis (Unicode ranges principales: símbolos pictográficos, emoticones, dingbats, VS selectors)
-const EMOJI_RE = /[\u{1F000}-\u{1FFFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{FE00}-\u{FEFF}\u{1F1E6}-\u{1F1FF}]/gu;
+// Regex global de emojis (Unicode ranges: miscelánea técnica, flechas, símbolos, dingbats, VS selectors, pictográficos, flags)
+const EMOJI_RE = /[\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{FE00}-\u{FEFF}\u{1F000}-\u{1FFFF}\u{1F1E6}-\u{1F1FF}]/gu;
 
 function stripEmojiText(s: string | undefined): string | undefined {
   if (!s) return s;
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
     form = PostFormSchema.parse(body) as PostForm;
   } catch (e) {
     if (e instanceof z.ZodError) {
-      return apiError("validate", e.errors[0].message, JSON.stringify(e.errors), 400);
+      return apiError("validate", e.issues[0].message, JSON.stringify(e.issues), 400);
     }
     return apiError("parse_body", "No se pudo leer el formulario", String(e), 400);
   }

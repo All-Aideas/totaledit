@@ -154,12 +154,14 @@ export default function NewPostPage() {
     try {
       const saved = sessionStorage.getItem("te_session");
       if (!saved) return;
-      const { form: f, slides: s, meta: m, slidePrompts: sp, activeSlide: as } = JSON.parse(saved);
+      const { form: f, slides: s, meta: m, slidePrompts: sp, activeSlide: as, fontScale: fs, imagePercent: ip } = JSON.parse(saved);
       if (f) setForm(f);
       if (s?.length) { setSlides(s); setShowStages(false); }
       if (m) setMeta(m);
       if (sp) setSlidePrompts(sp);
       if (typeof as === "number") setActiveSlide(as);
+      if (typeof fs === "number") setFontScale(fs);
+      if (typeof ip === "number") setImagePercent(ip);
     } catch { /* sessionStorage no disponible o datos corruptos */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -167,7 +169,7 @@ export default function NewPostPage() {
   // Guarda en sessionStorage cada vez que cambia algo importante
   useEffect(() => {
     try {
-      sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide }));
+      sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent }));
     } catch { /* quota exceeded o modo privado */ }
   }, [form, slides, meta, slidePrompts, activeSlide]);
 
@@ -966,7 +968,7 @@ export default function NewPostPage() {
           <Field label="Estilo de copy">
             <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer", userSelect: "none", marginTop: 8 }}>
               <div
-                onClick={() => setForm({ ...form, noEmoji: !form.noEmoji })}
+                onClick={() => setForm((prev) => ({ ...prev, noEmoji: !prev.noEmoji }))}
                 style={{
                   width: 40, height: 22, borderRadius: 11, position: "relative", transition: "background 0.2s",
                   background: form.noEmoji ? BRAND.colors.primary : BRAND.colors.lightGray,
@@ -978,7 +980,7 @@ export default function NewPostPage() {
                 }} />
               </div>
               <span
-                onClick={() => setForm({ ...form, noEmoji: !form.noEmoji })}
+                onClick={() => setForm((prev) => ({ ...prev, noEmoji: !prev.noEmoji }))}
                 style={{ fontSize: 13, color: BRAND.colors.dark }}
               >
                 Generar sin emoji <span style={{ color: BRAND.colors.gray, fontSize: 11 }}>(slides y caption en texto plano)</span>
