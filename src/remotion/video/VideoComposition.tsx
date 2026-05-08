@@ -818,10 +818,14 @@ function BottomPanelSpeaker({
   videoUrl,
   hasBW,
   zoomScale,
+  posX = 50,
+  posY = 30,
 }: {
   videoUrl: string;
   hasBW: boolean;
   zoomScale: number;
+  posX?: number;
+  posY?: number;
 }) {
   const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
 
@@ -843,9 +847,9 @@ function BottomPanelSpeaker({
           width: "100%",
           height: "100%",
           objectFit: "cover",
-          objectPosition: "50% 30%",
+          objectPosition: `${posX}% ${posY}%`,
           transform: `scale(${zoomScale})`,
-          transformOrigin: "center center",
+          transformOrigin: `${posX}% ${posY}%`,
           filter: filterStyle,
         }}
       />
@@ -905,7 +909,7 @@ function SplitLayout({
           overflow: "hidden",
         }}
       >
-        <BottomPanelSpeaker videoUrl={videoUrl} hasBW={hasBW} zoomScale={zoomScale} />
+        <BottomPanelSpeaker videoUrl={videoUrl} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} />
       </div>
 
       {/* Línea divisoria — usa el primary de la paleta activa */}

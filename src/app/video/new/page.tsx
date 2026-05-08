@@ -1278,6 +1278,49 @@ export default function NewVideoPage() {
             )}
           </div>
 
+          {/* Encuadre del video — solo aplica en split layout (panel inferior) */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Encuadre del video</label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 8, lineHeight: 1.4 }}>
+              Ajustá la posición del video para que se vea la cara de quien habla (sólo aplica al panel inferior en layout Split).
+            </p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, minWidth: 44 }}>Pos X</span>
+                <input
+                  type="range" min={0} max={100} step={1}
+                  value={form.videoPosX ?? 50}
+                  onChange={(e) => setForm({ videoPosX: Number(e.target.value) })}
+                  style={{ flex: 1, accentColor: BRAND.colors.primary }}
+                  title="Mové el video a izquierda/derecha"
+                />
+                <span style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, minWidth: 36 }}>
+                  {form.videoPosX ?? 50}%
+                </span>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, minWidth: 44 }}>Pos Y</span>
+                <input
+                  type="range" min={0} max={100} step={1}
+                  value={form.videoPosY ?? 30}
+                  onChange={(e) => setForm({ videoPosY: Number(e.target.value) })}
+                  style={{ flex: 1, accentColor: BRAND.colors.primary }}
+                  title="Subí o bajá el video para encuadrar la cara (default 30% = un poco arriba)"
+                />
+                <span style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, minWidth: 36 }}>
+                  {form.videoPosY ?? 30}%
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForm({ videoPosX: 50, videoPosY: 30 })}
+                style={{ alignSelf: "flex-start", padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 700, border: `1.5px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.gray, cursor: "pointer", marginTop: 2 }}
+                title="Resetea al encuadre por defecto (50% / 30%)">
+                ↺ Reset encuadre
+              </button>
+            </div>
+          </div>
+
           {/* Effects */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Efectos visuales</label>

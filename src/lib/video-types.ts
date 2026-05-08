@@ -125,6 +125,9 @@ export interface VideoForm {
   // Intro / outro
   introOutroMode?: "none" | "intro" | "outro" | "both"; // default: "none"
   introLogoUrl?: string;                 // alias de brandLogoUrl — retrocompatibilidad
+  // Encuadre del video original en split layout (panel inferior)
+  videoPosX?: number;                    // 0-100, default 50 (centro horizontal)
+  videoPosY?: number;                    // 0-100, default 30 (un poco arriba para mostrar la cara)
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────
