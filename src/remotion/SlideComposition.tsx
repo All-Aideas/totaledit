@@ -1,8 +1,12 @@
 "use client";
 
 import { AbsoluteFill, Img } from "remotion";
+import { loadFont } from "@remotion/google-fonts/Montserrat";
 import type { SlideWithStatus, ThemeId, BrandKit } from "../lib/types";
 import { THEMES, DEFAULT_THEME } from "../lib/themes";
+
+// Carga Montserrat para que renderice correctamente en preview y en server-side render (.mp4/.webm)
+loadFont();
 
 const SLIDE_W = 1080;
 const SLIDE_H = 1080;
@@ -61,7 +65,7 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
   const isQuote = slide.type === "quote";
 
   return (
-    <AbsoluteFill style={{ width: SLIDE_W, height: SLIDE_H, fontFamily: "Roboto, sans-serif", overflow: "hidden" }}>
+    <AbsoluteFill style={{ width: SLIDE_W, height: SLIDE_H, fontFamily: "Montserrat, sans-serif", overflow: "hidden" }}>
 
       {/* Background image or fallback gradient */}
       {slide.imageUrl ? (

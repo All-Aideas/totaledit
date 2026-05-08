@@ -1,20 +1,29 @@
 {
   "name": "All Aideas",
   "tagline": "Lovable · Scalable · Ethical · Honest",
+  "_paletteSource": "Manual de marca oficial All Aideas (2026). Las claves del JSON conservan nombres legacy (navy, primary, etc.) por compatibilidad con código existente; los valores corresponden a los del manual oficial.",
   "colors": {
-    "primary": "#FF931E",
-    "primaryDark": "#F15A24",
-    "primaryGradient": "linear-gradient(135deg, #F15A24 0%, #FF931E 100%)",
-    "navy": "#2E3192",
+    "primary": "#FFA800",
+    "primaryDark": "#FF6F00",
+    "primaryGradient": "linear-gradient(135deg, #FF6F00 0%, #FFA800 100%)",
+    "navy": "#425066",
     "dark": "#333333",
-    "gray": "#666666",
-    "lightGray": "#F2F2F2",
+    "gray": "#616161",
+    "lightGray": "#E6E6E6",
     "white": "#FFFFFF",
     "background": "#FFFFFF"
   },
+  "_paletteMap": {
+    "primary": "Orange (Principal) — #FFA800",
+    "primaryDark": "Light Orange — #FF6F00",
+    "navy": "Slate — #425066 (renombrado de 'navy' por legacy; es el Slate del manual)",
+    "gray": "Gray — #616161",
+    "lightGray": "Light Gray — #E6E6E6",
+    "white": "White — #FFFFFF"
+  },
   "fonts": {
-    "heading": "Roboto",
-    "body": "Roboto",
+    "heading": "Montserrat",
+    "body": "Montserrat",
     "weights": {
       "thin": 100,
       "light": 300,
@@ -25,7 +34,7 @@
   },
   "logo": {
     "path": "/brand/logo.png",
-    "description": "L-shaped orange frame with white center, All Aideas in navy blue"
+    "description": "L-shaped orange frame with white center, All Aideas in slate blue"
   },
   "tone": "Profesional, educativo, transparente y accesible. Co-creamos soluciones de IA éticas centradas en el usuario.",
   "values": ["Lovable", "Scalable", "Ethical", "Honest"],

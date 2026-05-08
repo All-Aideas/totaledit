@@ -11,7 +11,11 @@ import {
   spring,
   Sequence,
 } from "remotion";
+import { loadFont } from "@remotion/google-fonts/Montserrat";
 import { BRAND } from "../../lib/brand";
+
+// Carga Montserrat para preview + render server-side (Lambda/CLI export)
+loadFont();
 import type {
   TranscriptionResult,
   VideoAnalysis,
@@ -1023,7 +1027,7 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
   const outroStart  = durationInFrames - outroFrames;
 
   return (
-    <AbsoluteFill style={{ background: "#000", overflow: "hidden" }}>
+    <AbsoluteFill style={{ background: "#000", overflow: "hidden", fontFamily: "Montserrat, sans-serif" }}>
       {musicUrl && (
         <Audio src={musicUrl} volume={musicVolume} loop />
       )}
