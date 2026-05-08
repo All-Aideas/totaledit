@@ -30,9 +30,12 @@ interface Props {
   overlayOpacity?: number;  // opacidad del overlay degradado (0-100, default 70)
   overlayAngle?: number;    // angulo del gradiente (0-360, default 0 = abajo→arriba)
   overlayColor?: string;    // color custom hex; si undefined usa color del tema
+  imagePosX?: number;       // posicion horizontal de la imagen (0-100, default 50 = centro)
+  imagePosY?: number;       // posicion vertical de la imagen (0-100, default 50 = centro)
+  imageZoom?: number;       // zoom de la imagen (1.0-2.5, default 1.0)
 }
 
-export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle, fontScale = 1, imagePercent = 55, noEmoji = false, overlayOpacity = 70, overlayAngle = 0, overlayColor }: Props) {
+export function SlideComposition({ slide, index, total, themeId, brandKit, speakerName, speakerHandle, fontScale = 1, imagePercent = 55, noEmoji = false, overlayOpacity = 70, overlayAngle = 0, overlayColor, imagePosX = 50, imagePosY = 50, imageZoom = 1 }: Props) {
   const theme = THEMES[themeId ?? DEFAULT_THEME];
 
   // Brand kit sobreescribe colores del tema
@@ -64,7 +67,15 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
       {slide.imageUrl ? (
         <Img
           src={slide.imageUrl}
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", opacity: imagePercent / 100 }}
+          style={{
+            position: "absolute", inset: 0,
+            width: "100%", height: "100%",
+            objectFit: "cover",
+            objectPosition: `${imagePosX}% ${imagePosY}%`,
+            transform: `scale(${imageZoom})`,
+            transformOrigin: `${imagePosX}% ${imagePosY}%`,
+            opacity: imagePercent / 100,
+          }}
         />
       ) : (
         <div style={{ position: "absolute", inset: 0, background: theme.bgFallback }} />

@@ -91,6 +91,9 @@ export default function NewPostPage() {
   const [overlayOpacity, setOverlayOpacity] = useState(70); // 0-100 (opacidad overlay)
   const [overlayAngle, setOverlayAngle] = useState(0);      // 0-360 (angulo gradiente)
   const [overlayColor, setOverlayColor] = useState<string | null>(null); // null=tema, hex=custom
+  const [imagePosX, setImagePosX] = useState(50);   // 0-100 (posicion horizontal imagen %)
+  const [imagePosY, setImagePosY] = useState(50);   // 0-100 (posicion vertical imagen %)
+  const [imageZoom, setImageZoom] = useState(1.0);  // 1.0-2.5 (zoom imagen)
 
   // Strip de emojis para los titulos de thumbnails — mantiene solo texto
   function stripEmoji(str: string): string {
@@ -157,7 +160,7 @@ export default function NewPostPage() {
     try {
       const saved = sessionStorage.getItem("te_session");
       if (!saved) return;
-      const { form: f, slides: s, meta: m, slidePrompts: sp, activeSlide: as, fontScale: fs, imagePercent: ip, overlayOpacity: oo, overlayAngle: oa, overlayColor: oc } = JSON.parse(saved);
+      const { form: f, slides: s, meta: m, slidePrompts: sp, activeSlide: as, fontScale: fs, imagePercent: ip, overlayOpacity: oo, overlayAngle: oa, overlayColor: oc, imagePosX: ix, imagePosY: iy, imageZoom: iz } = JSON.parse(saved);
       if (f) setForm(f);
       if (s?.length) { setSlides(s); setShowStages(false); }
       if (m) setMeta(m);
@@ -168,6 +171,9 @@ export default function NewPostPage() {
       if (typeof oo === "number") setOverlayOpacity(oo);
       if (typeof oa === "number") setOverlayAngle(oa);
       if (typeof oc === "string" || oc === null) setOverlayColor(oc);
+      if (typeof ix === "number") setImagePosX(ix);
+      if (typeof iy === "number") setImagePosY(iy);
+      if (typeof iz === "number") setImageZoom(iz);
     } catch { /* sessionStorage no disponible o datos corruptos */ }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -175,9 +181,9 @@ export default function NewPostPage() {
   // Guarda en sessionStorage cada vez que cambia algo importante
   useEffect(() => {
     try {
-      sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent, overlayOpacity, overlayAngle, overlayColor }));
+      sessionStorage.setItem("te_session", JSON.stringify({ form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent, overlayOpacity, overlayAngle, overlayColor, imagePosX, imagePosY, imageZoom }));
     } catch { /* quota exceeded o modo privado */ }
-  }, [form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent, overlayOpacity, overlayAngle, overlayColor]);
+  }, [form, slides, meta, slidePrompts, activeSlide, fontScale, imagePercent, overlayOpacity, overlayAngle, overlayColor, imagePosX, imagePosY, imageZoom]);
 
   // Sincroniza hashtags editables cuando llega nueva generación
   useEffect(() => {
@@ -1344,7 +1350,7 @@ export default function NewPostPage() {
                 )}
                 <Player
                   component={SlideComposition}
-                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle, fontScale, imagePercent, noEmoji: form.noEmoji, overlayOpacity, overlayAngle, overlayColor: overlayColor ?? undefined }}
+                  inputProps={{ slide: slides[activeSlide], index: activeSlide, total: slides.length, themeId: form.themeId, brandKit: brandKitEnabled ? brandKit : undefined, speakerName: form.speakerName, speakerHandle: form.speakerHandle, fontScale, imagePercent, noEmoji: form.noEmoji, overlayOpacity, overlayAngle, overlayColor: overlayColor ?? undefined, imagePosX, imagePosY, imageZoom }}
                   durationInFrames={1}
                   fps={30}
                   compositionWidth={1080}
@@ -1517,6 +1523,46 @@ export default function NewPostPage() {
                   </div>
                 </div>
 
+                {/* Encuadre de imagen */}
+                <div style={{ display: "flex", gap: 20, alignItems: "center", marginBottom: 10, flexWrap: "wrap" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}
+                    title="Mové la imagen a izquierda/derecha (útil si la cara está descentrada)">
+                    Pos X
+                    <input
+                      type="range" min={0} max={100} step={1} value={imagePosX}
+                      onChange={(e) => setImagePosX(parseInt(e.target.value))}
+                      style={{ width: 90, cursor: "pointer" }}
+                    />
+                    <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 32 }}>{imagePosX}%</span>
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}
+                    title="Mové la imagen arriba/abajo para encuadrar la cara de quien habla">
+                    Pos Y
+                    <input
+                      type="range" min={0} max={100} step={1} value={imagePosY}
+                      onChange={(e) => setImagePosY(parseInt(e.target.value))}
+                      style={{ width: 90, cursor: "pointer" }}
+                    />
+                    <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 32 }}>{imagePosY}%</span>
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, fontWeight: 600, color: BRAND.colors.gray }}
+                    title="Acercá la imagen (zoom) — el zoom se hace desde el punto definido por Pos X/Y">
+                    Zoom
+                    <input
+                      type="range" min={1.0} max={2.5} step={0.05} value={imageZoom}
+                      onChange={(e) => setImageZoom(parseFloat(e.target.value))}
+                      style={{ width: 90, cursor: "pointer" }}
+                    />
+                    <span style={{ fontSize: 11, color: BRAND.colors.dark, minWidth: 38 }}>{imageZoom.toFixed(2)}x</span>
+                  </label>
+                  <button
+                    onClick={() => { setImagePosX(50); setImagePosY(50); setImageZoom(1.0); }}
+                    title="Resetea posición y zoom de la imagen al centro sin zoom"
+                    style={{ padding: "4px 10px", borderRadius: 6, fontSize: 10, fontWeight: 700, border: `1.5px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.gray, cursor: "pointer" }}>
+                    ↺ Reset encuadre
+                  </button>
+                </div>
+
                 {/* Texto / revisión */}
                 <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                   <button onClick={() => toggleSlideStatus(activeSlide, "approved")}
@@ -1613,7 +1659,7 @@ export default function NewPostPage() {
                     >
                       {slide.imageUrl ? (
                         // eslint-disable-next-line @next/next/no-img-element
-                        <img src={slide.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", opacity: imagePercent / 100 }} />
+                        <img src={slide.imageUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: `${imagePosX}% ${imagePosY}%`, transform: `scale(${imageZoom})`, transformOrigin: `${imagePosX}% ${imagePosY}%`, opacity: imagePercent / 100 }} />
                       ) : null}
                       {/* Overlay gradient */}
                       <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0.75) 100%)" }} />
