@@ -162,6 +162,8 @@ export default function NewVideoPage() {
   // con el video; Remotion la mete en un <Audio> con auto-ducking sobre las
   // palabras del speaker (volumen baja cuando hay habla).
   const [musicFile, setMusicFile] = useState<File | null>(null);
+  const [editingTranscript, setEditingTranscript] = useState(false);
+  const [transcriptDraft, setTranscriptDraft] = useState("");
   const musicFileRef = useRef<HTMLInputElement>(null);
 
   const addExtraAssets = useCallback((files: File[]) => {
@@ -1728,12 +1730,49 @@ export default function NewVideoPage() {
 
               {/* Transcription */}
               <div style={{ marginTop: 16, background: BRAND.colors.white, borderRadius: 12, padding: 20, boxShadow: "0 2px 8px rgba(0,0,0,0.06)" }}>
-                <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
-                  Transcripción ({project.transcription!.words.length} palabras)
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                    Transcripción ({project.transcription!.words.length} palabras)
+                  </div>
+                  {!editingTranscript ? (
+                    <button
+                      onClick={() => { setTranscriptDraft(project.transcription!.text); setEditingTranscript(true); }}
+                      style={{ fontSize: 12, fontWeight: 600, color: BRAND.colors.primary, background: `${BRAND.colors.primary}15`, border: "none", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+                    >
+                      ✏ Editar
+                    </button>
+                  ) : (
+                    <div style={{ display: "flex", gap: 6 }}>
+                      <button
+                        onClick={() => {
+                          setProject(p => ({ ...p, transcription: { ...p.transcription!, text: transcriptDraft } }));
+                          setEditingTranscript(false);
+                        }}
+                        style={{ fontSize: 12, fontWeight: 600, color: BRAND.colors.white, background: BRAND.colors.primary, border: "none", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        onClick={() => setEditingTranscript(false)}
+                        style={{ fontSize: 12, fontWeight: 600, color: BRAND.colors.gray, background: BRAND.colors.lightGray, border: "none", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <p style={{ fontSize: 13, color: BRAND.colors.dark, lineHeight: 1.6, maxHeight: 120, overflowY: "auto" }}>
-                  {project.transcription!.text}
-                </p>
+                {editingTranscript ? (
+                  <textarea
+                    value={transcriptDraft}
+                    onChange={e => setTranscriptDraft(e.target.value)}
+                    style={{ width: "100%", minHeight: 120, fontSize: 13, color: BRAND.colors.dark, lineHeight: 1.6, border: `1px solid ${BRAND.colors.primary}`, borderRadius: 8, padding: 10, resize: "vertical", fontFamily: "inherit", boxSizing: "border-box" }}
+                    autoFocus
+                  />
+                ) : (
+                  <p style={{ fontSize: 13, color: BRAND.colors.dark, lineHeight: 1.6, maxHeight: 120, overflowY: "auto", margin: 0 }}>
+                    {project.transcription!.text}
+                  </p>
+                )}
               </div>
 
               {/* Caption + hashtags */}

@@ -799,7 +799,7 @@ function TopPanelDynamic({
             {active.text.length > 80 ? active.text.slice(0, 78) + "…" : active.text}
           </div>
         )}
-        {active.kind === "unsplash" && active.credit && (
+        {active.kind === "unsplash" && active.credit && !showCaption && (
           <div style={{
             position: "absolute", top: 8, right: 12,
             fontSize: 11, color: "rgba(255,255,255,0.7)",
