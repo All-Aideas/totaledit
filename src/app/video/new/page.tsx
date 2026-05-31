@@ -1745,7 +1745,35 @@ export default function NewVideoPage() {
                     <div style={{ display: "flex", gap: 6 }}>
                       <button
                         onClick={() => {
-                          setProject(p => ({ ...p, transcription: { ...p.transcription!, text: transcriptDraft } }));
+                          setProject(p => {
+                            const old = p.transcription!;
+                            const newWords = transcriptDraft.trim().split(/\s+/).filter(Boolean);
+                            const oldWords = old.words;
+                            const mapped = newWords.map((w, i) => {
+                              const ratio = oldWords.length > 0 ? i / newWords.length : 0;
+                              const srcIdx = Math.min(Math.round(ratio * oldWords.length), oldWords.length - 1);
+                              const src = oldWords[srcIdx] ?? oldWords[oldWords.length - 1];
+                              return { word: w, start: src.start, end: src.end };
+                            });
+                            // Actualizar también topVisuals para que KineticTypography
+                            // muestre el texto corregido (no el original de Whisper)
+                            const updatedAnalysis = p.analysis ? {
+                              ...p.analysis,
+                              topVisuals: (p.analysis.topVisuals ?? []).map(v => {
+                                const visEnd = v.atSec + v.durationSec;
+                                const phrase = mapped
+                                  .filter(w => w.end >= v.atSec && w.start <= visEnd)
+                                  .map(w => w.word)
+                                  .join(" ");
+                                return phrase.trim() ? { ...v, text: phrase } : v;
+                              }),
+                            } : p.analysis;
+                            return {
+                              ...p,
+                              transcription: { ...old, text: transcriptDraft, words: mapped },
+                              analysis: updatedAnalysis,
+                            };
+                          });
                           setEditingTranscript(false);
                         }}
                         style={{ fontSize: 12, fontWeight: 600, color: BRAND.colors.white, background: BRAND.colors.primary, border: "none", borderRadius: 6, padding: "4px 10px", cursor: "pointer" }}

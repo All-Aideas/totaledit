@@ -302,6 +302,23 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
+## Sesión 2026-05-30 — Fix: edición de transcript se refleja en todas las capas del video
+
+**Bug:** Al corregir el texto de Whisper en el editor de transcript, las correcciones no se reflejaban en el video exportado. El subtítulo pequeño podía verse correcto pero las letras grandes (kinetic typography / HighlightedSubtitlesLayer) mostraban el texto original de Whisper.
+
+**Causa raíz:** El botón "Guardar" del editor sólo actualizaba `transcription.text` (string plano). El video usa dos fuentes de texto:
+1. `transcription.words[]` → `SubtitlesLayer` y `HighlightedSubtitlesLayer`
+2. `analysis.topVisuals[i].text` → `KineticTypography` en el panel superior
+
+**Fix aplicado en `src/app/video/new/page.tsx` línea ~1747:**
+- Al guardar, se remap de `transcription.words[]` usando proporción de índice (preserva timestamps originales)
+- Se recalcula `analysis.topVisuals[i].text` para cada visual: filtra palabras del nuevo array `mapped` que caen dentro del rango `[atSec, atSec + durationSec]` y las une como string
+- Resultado: ambas capas (`HighlightedSubtitlesLayer` + `KineticTypography`) muestran el texto corregido en el export
+
+**Commit:** ver hash abajo — pusheado a `master`
+
+---
+
 ## Próximas tareas sugeridas
 
 | Tarea | Prioridad | Descripción |
