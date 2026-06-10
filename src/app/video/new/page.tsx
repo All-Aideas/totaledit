@@ -1415,6 +1415,88 @@ export default function NewVideoPage() {
             </div>
           </div>
 
+          {/* Filtros de color por sección */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Filtros de color</label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 8, lineHeight: 1.4 }}>
+              Aplica un look de color a cada sección. En layout single sólo aplica el de abajo (el video).
+            </p>
+            {([
+              { key: "topFilter" as const, label: "⬆️ Arriba (imágenes / videos)" },
+              { key: "bottomFilter" as const, label: "⬇️ Abajo (speaker)" },
+            ]).map(({ key, label }) => (
+              <div key={key} style={{ marginBottom: 10 }}>
+                <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 6 }}>{label}</div>
+                <div className="flex flex-wrap gap-2">
+                  {([
+                    { v: "none", l: "Sin filtro" },
+                    { v: "bw", l: "B&N" },
+                    { v: "noir", l: "Noir" },
+                    { v: "sepia", l: "Sepia" },
+                    { v: "vintage", l: "Vintage" },
+                    { v: "cool", l: "Frío" },
+                    { v: "warm", l: "Cálido" },
+                    { v: "vivid", l: "Vibrante" },
+                    { v: "muted", l: "Apagado" },
+                  ] as const).map(({ v, l }) => {
+                    const activeVal = (form[key] ?? "none");
+                    const on = activeVal === v;
+                    return (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setForm({ [key]: v })}
+                        style={{
+                          padding: "5px 12px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                          border: `1.5px solid ${on ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                          background: on ? BRAND.colors.primary : BRAND.colors.white,
+                          color: on ? BRAND.colors.white : BRAND.colors.gray,
+                        }}
+                      >
+                        {l}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Animación Ken Burns */}
+          <div className="mb-6">
+            <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Animación de imágenes (Ken Burns)</label>
+            <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, marginBottom: 8, lineHeight: 1.4 }}>
+              Zoom y paneo lento sobre las fotos del panel superior para que se vean como video. No afecta a los clips de video.
+            </p>
+            <button
+              type="button"
+              onClick={() => setForm({ kenBurns: !(form.kenBurns ?? true) })}
+              style={{
+                padding: "6px 14px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                border: `1.5px solid ${(form.kenBurns ?? true) ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                background: (form.kenBurns ?? true) ? BRAND.colors.primary : BRAND.colors.white,
+                color: (form.kenBurns ?? true) ? BRAND.colors.white : BRAND.colors.gray,
+              }}
+            >
+              {(form.kenBurns ?? true) ? "✓ Animación activada" : "Animación desactivada"}
+            </button>
+            {(form.kenBurns ?? true) && (
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, minWidth: 70 }}>Intensidad</span>
+                <input
+                  type="range" min={1.02} max={1.25} step={0.01}
+                  value={form.kenBurnsIntensity ?? 1.08}
+                  onChange={(e) => setForm({ kenBurnsIntensity: Number(e.target.value) })}
+                  style={{ flex: 1, accentColor: BRAND.colors.primary }}
+                  title="Cuánto zoom/paneo aplica (más alto = más movimiento)"
+                />
+                <span style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, minWidth: 44 }}>
+                  +{Math.round(((form.kenBurnsIntensity ?? 1.08) - 1) * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
+
           {/* Effects */}
           <div className="mb-6">
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Efectos visuales</label>

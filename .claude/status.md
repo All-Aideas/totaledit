@@ -4,6 +4,25 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
+## Sesión 2026-06-10 (2) — Filtros de color por sección + Ken Burns controlable
+
+**Filtros de color por panel:**
+- Nuevo tipo `ColorFilter` en `src/lib/video-types.ts`: `none | bw | sepia | vintage | cool | warm | vivid | muted | noir`.
+- `VideoForm.topFilter` y `VideoForm.bottomFilter` (default `none`). En split, cada panel usa el suyo; en single el video usa `bottomFilter`.
+- En `VideoComposition.tsx`: helper `colorFilterCss(filter)` → cadena CSS `filter`, y `combineFilters(...)` que junta el efecto temporal `bw` con el filtro persistente del panel (evita `filter:""`). Aplicado en `TopPanelDynamic` (prop `colorFilter`), `BottomPanelSpeaker` (prop `colorFilter`) y `SingleLayout` (usa `form.bottomFilter`).
+
+**Ken Burns controlable** (ya existía always-on, ahora con control):
+- `VideoForm.kenBurns` (default `true`) y `kenBurnsIntensity` (1.02-1.25, default 1.08).
+- `kenBurnsTransform(localFrame, durationFrames, dirIdx, intensity)` parametriza el zoom máximo (`z`) y el paneo proporcional. Si `kenBurns === false`, `TopPanelDynamic` no aplica transform (imagen fija).
+
+**UI** (`src/app/video/new/page.tsx`, después de la sección de Encuadre): bloque "Filtros de color" con chips por panel (arriba/abajo), y bloque "Animación de imágenes (Ken Burns)" con toggle + slider de intensidad (que aparece solo si está activado).
+
+**Verificación:** `tsc --noEmit` OK; controles renderizan en `/video/new`; toggle Ken Burns alterna estado OK; sin errores de consola.
+
+**Nota producto:** el video generado con IA (Veo) quedó pendiente como fase 3 (costo/latencia por segundo).
+
+---
+
 ## Sesión 2026-06-10 — Efecto Split-screen (speaker fullscreen + subtítulos en proporción)
 
 **Problema:** El toggle "🔀 Split-screen" en efectos visuales era un toggle muerto — `useActiveEffects` solo manejaba `bw` y `zoom`, y Gemini emite `splitScreenAt[]` (timestamps) en vez de entradas `effects[type=splitscreen]`, así que nunca se renderizaba nada.

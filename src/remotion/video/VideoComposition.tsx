@@ -24,6 +24,7 @@ import type {
   TopVisual,
   ColorPalette,
   CustomPaletteColors,
+  ColorFilter,
 } from "../../lib/video-types";
 
 // ─── Paletas ───────────────────────────────────────────────────────────────
@@ -626,38 +627,67 @@ function KineticTypography({ text, localFrame, primary, primaryDark, navy }: { t
 // 4 direcciones rotativas: in (zoom in), out (zoom out), left (pan), right (pan).
 // El zoom es leve (1.0 → 1.08) y el pan ±3% para no marear.
 
+// ─── Filtros de color ─────────────────────────────────────────────────────────
+// Traduce un ColorFilter a su cadena CSS `filter`. "none" → null (sin filtro).
+
+function colorFilterCss(filter?: ColorFilter): string | null {
+  switch (filter) {
+    case "bw":      return "grayscale(100%) contrast(1.1)";
+    case "sepia":   return "sepia(0.6) contrast(1.05) brightness(1.05) saturate(1.1)";
+    case "vintage": return "sepia(0.3) contrast(0.92) saturate(0.85) brightness(1.05)";
+    case "cool":    return "saturate(1.1) contrast(1.05) hue-rotate(-12deg)";
+    case "warm":    return "saturate(1.15) contrast(1.05) brightness(1.03) sepia(0.15)";
+    case "vivid":   return "saturate(1.5) contrast(1.15)";
+    case "muted":   return "saturate(0.6) contrast(0.95) brightness(1.02)";
+    case "noir":    return "grayscale(100%) contrast(1.4) brightness(0.95)";
+    case "none":
+    default:        return null;
+  }
+}
+
+// Combina varios filtros (efecto temporal bw + filtro de panel persistente).
+// Devuelve undefined si no hay ninguno, para no setear `filter: ""`.
+function combineFilters(...parts: Array<string | null | undefined>): string | undefined {
+  const real = parts.filter((p): p is string => Boolean(p));
+  return real.length ? real.join(" ") : undefined;
+}
+
 function kenBurnsTransform(
   localFrame: number,
   durationFrames: number,
   directionIdx: number,
+  intensity = 1.08,
 ): string {
   // Progreso 0→1 a lo largo del segmento
   const t = interpolate(localFrame, [0, Math.max(1, durationFrames - 1)], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
+  const z = Math.max(1, intensity);            // zoom máximo
+  const panScale = 1 + (z - 1) * 0.6;          // los paneos usan un zoom más leve
+  const panAmt = (z - 1) * 37.5;               // % de translate proporcional (1.08 → 3%)
   const dir = ((directionIdx % 4) + 4) % 4;
   switch (dir) {
     case 0: {
-      // zoom-in: 1.0 → 1.08
-      const s = interpolate(t, [0, 1], [1.0, 1.08]);
+      // zoom-in: 1.0 → z
+      const s = interpolate(t, [0, 1], [1.0, z]);
       return `scale(${s})`;
     }
     case 1: {
-      // zoom-out: 1.08 → 1.0
-      const s = interpolate(t, [0, 1], [1.08, 1.0]);
+      // zoom-out: z → 1.0
+      const s = interpolate(t, [0, 1], [z, 1.0]);
       return `scale(${s})`;
     }
     case 2: {
-      // pan-left: scale 1.05 + translateX 0 → -3%
-      const x = interpolate(t, [0, 1], [0, -3]);
-      return `scale(1.05) translateX(${x}%)`;
+      // pan-left
+      const x = interpolate(t, [0, 1], [0, -panAmt]);
+      return `scale(${panScale}) translateX(${x}%)`;
     }
     case 3:
     default: {
-      // pan-right: scale 1.05 + translateX 0 → +3%
-      const x = interpolate(t, [0, 1], [0, 3]);
-      return `scale(1.05) translateX(${x}%)`;
+      // pan-right
+      const x = interpolate(t, [0, 1], [0, panAmt]);
+      return `scale(${panScale}) translateX(${x}%)`;
     }
   }
 }
@@ -674,6 +704,9 @@ function TopPanelDynamic({
   showCaption,
   posX = 50,
   posY = 50,
+  colorFilter = "none",
+  kenBurns = true,
+  kenBurnsIntensity = 1.08,
 }: {
   analysis: VideoAnalysis;
   extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
@@ -686,11 +719,14 @@ function TopPanelDynamic({
   showCaption: boolean;
   posX?: number;
   posY?: number;
+  colorFilter?: ColorFilter;
+  kenBurns?: boolean;
+  kenBurnsIntensity?: number;
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const currentSec = frame / fps;
-  const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
+  const filterStyle = combineFilters(hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(colorFilter));
   const objectPosition = `${posX}% ${posY}%`;
 
   const visuals = analysis.topVisuals ?? [];
@@ -709,8 +745,11 @@ function TopPanelDynamic({
   const durationFrames = Math.max(15, Math.round(active.durationSec * fps));
   const entryOpacity = interpolate(localFrame, [0, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const entryScale = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 180 } });
-  // Ken Burns rota dirección por índice de visual para que cada uno se vea distinto
-  const kbTransform = kenBurnsTransform(localFrame, durationFrames, activeIdx);
+  // Ken Burns rota dirección por índice de visual para que cada uno se vea distinto.
+  // Si está desactivado, no aplicamos transform (imagen fija).
+  const kbTransform = kenBurns
+    ? kenBurnsTransform(localFrame, durationFrames, activeIdx, kenBurnsIntensity)
+    : undefined;
   // Combinamos: entry scale (transición de aparición) * Ken Burns scale.
   // El entry corre los primeros ~15 frames y luego predomina Ken Burns.
   const entryScaleVal = interpolate(entryScale, [0, 1], [0.95, 1]);
@@ -830,14 +869,16 @@ function BottomPanelSpeaker({
   zoomScale,
   posX = 50,
   posY = 30,
+  colorFilter = "none",
 }: {
   videoUrl: string;
   hasBW: boolean;
   zoomScale: number;
   posX?: number;
   posY?: number;
+  colorFilter?: ColorFilter;
 }) {
-  const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
+  const filterStyle = combineFilters(hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(colorFilter));
 
   return (
     <div
@@ -917,6 +958,9 @@ function SplitLayout({
           showCaption={form.subtitleStyle === "none"}
           posX={form.topPosX}
           posY={form.topPosY}
+          colorFilter={form.topFilter}
+          kenBurns={form.kenBurns}
+          kenBurnsIntensity={form.kenBurnsIntensity}
         />
       </div>
 
@@ -931,7 +975,7 @@ function SplitLayout({
           zIndex: 6,
         }}
       >
-        <BottomPanelSpeaker videoUrl={videoUrl} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} />
+        <BottomPanelSpeaker videoUrl={videoUrl} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} colorFilter={form.bottomFilter} />
       </div>
 
       {/* Línea divisoria — usa el primary de la paleta activa. Se desvanece en fullscreen. */}
@@ -968,7 +1012,7 @@ function SingleLayout({
 }) {
   const { hasBW, zoomScale } = useActiveEffects(analysis, form);
   const { fps } = useVideoConfig();
-  const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
+  const filterStyle = combineFilters(hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(form.bottomFilter));
 
   return (
     <AbsoluteFill style={{ background: "#000" }}>

@@ -98,6 +98,19 @@ export type TopStrategy = "asset" | "unsplash" | "imagen" | "kinetic";
 // "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel, o colores personalizados.
 export type ColorPalette = "allAideas" | "bw" | "vibrant" | "pastel" | "custom";
 
+// Filtro de color aplicable por panel (arriba / abajo). "none" = sin filtro.
+// Se traduce a una cadena CSS `filter` en el render (grayscale, sepia, saturate, etc.).
+export type ColorFilter =
+  | "none"
+  | "bw"
+  | "sepia"
+  | "vintage"
+  | "cool"
+  | "warm"
+  | "vivid"
+  | "muted"
+  | "noir";
+
 // Colores de una paleta personalizada (3 roles = primary, primaryDark, navy).
 export interface CustomPaletteColors {
   primary: string;      // color principal (ej. subtítulos activos, keyword highlight)
@@ -132,6 +145,13 @@ export interface VideoForm {
   // Encuadre del panel superior en split layout (imágenes / videos del top)
   topPosX?: number;                      // 0-100, default 50 (centro horizontal)
   topPosY?: number;                      // 0-100, default 50 (centro vertical)
+  // Filtros de color por sección (split). En single, topFilter se ignora y el
+  // video usa bottomFilter.
+  topFilter?: ColorFilter;               // default "none" — panel superior
+  bottomFilter?: ColorFilter;            // default "none" — panel inferior (speaker)
+  // Animación Ken Burns (zoom/paneo lento sobre imágenes del panel superior)
+  kenBurns?: boolean;                    // default true — anima las imágenes fijas
+  kenBurnsIntensity?: number;            // 1.0-1.3, default 1.08 (zoom máximo)
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────
