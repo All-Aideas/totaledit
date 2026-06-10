@@ -672,6 +672,8 @@ function TopPanelDynamic({
   primaryDark,
   navy,
   showCaption,
+  posX = 50,
+  posY = 50,
 }: {
   analysis: VideoAnalysis;
   extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
@@ -682,11 +684,14 @@ function TopPanelDynamic({
   // Si los subtítulos globales están activos, no mostramos el caption interno
   // del top panel (sería un subtítulo duplicado encima de la foto).
   showCaption: boolean;
+  posX?: number;
+  posY?: number;
 }) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const currentSec = frame / fps;
   const filterStyle = hasBW ? "grayscale(100%) contrast(1.1)" : undefined;
+  const objectPosition = `${posX}% ${posY}%`;
 
   const visuals = analysis.topVisuals ?? [];
   const activeIdx = visuals.findIndex(
@@ -738,7 +743,7 @@ function TopPanelDynamic({
                 willChange: "transform",
               }}
             >
-              <Img src={asset.url} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
+              <Img src={asset.url} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }} />
             </div>
           ) : (
             <OffthreadVideo
@@ -746,7 +751,7 @@ function TopPanelDynamic({
               muted
               volume={0}
               startFrom={Math.round((active.clipOffsetSec ?? 0) * fps)}
-              style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }}
+              style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
             />
           )}
         </div>
@@ -776,7 +781,7 @@ function TopPanelDynamic({
             willChange: "transform",
           }}
         >
-          <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
+          <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }} />
         </div>
         {/* Caption con la frase del segmento — sólo si los subtítulos globales
             están apagados (sino se ve duplicado: uno acá y otro al centro/abajo). */}
@@ -902,6 +907,8 @@ function SplitLayout({
           primaryDark={primaryDark}
           navy={navy}
           showCaption={form.subtitleStyle === "none"}
+          posX={form.topPosX}
+          posY={form.topPosY}
         />
       </div>
 

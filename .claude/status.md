@@ -339,6 +339,21 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 - `VideoComposition.tsx`: `OffthreadVideo` del panel superior recibe `startFrom={Math.round((active.clipOffsetSec ?? 0) * fps)}`
 - `extraAssets` map extendido a `{ url, kind, durationSec? }` — se pasa al Player y al export
 
+**Commit:** `667b524` — pusheado a `master`
+
+---
+
+## Sesión 2026-06-09 (cont.) — Encuadre independiente del panel superior
+
+**Feature:** Antes el encuadre X/Y (`videoPosX`/`videoPosY`) solo aplicaba al panel inferior (speaker). Ahora hay encuadre independiente para el panel superior (imágenes/videos del top).
+
+**Cambios:**
+- `video-types.ts`: `VideoForm` += `topPosX?` / `topPosY?` (default 50/50, centro)
+- `VideoComposition.tsx`: `TopPanelDynamic` recibe `posX`/`posY` y aplica `objectPosition: ${posX}% ${posY}%` a las 3 fuentes visuales del top (asset image, asset video, unsplash/imagen). `SplitLayout` pasa `form.topPosX`/`form.topPosY`
+- `page.tsx`: sección "Encuadre del video" dividida en dos sub-bloques con sliders X/Y + reset independientes:
+  - ⬆️ Encuadre parte de arriba (imágenes/videos) → `topPosX`/`topPosY`
+  - ⬇️ Encuadre parte de abajo (cara del speaker) → `videoPosX`/`videoPosY`
+
 **Commit:** ver hash abajo — pusheado a `master`
 
 ---

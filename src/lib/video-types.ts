@@ -129,6 +129,9 @@ export interface VideoForm {
   // Encuadre del video original en split layout (panel inferior)
   videoPosX?: number;                    // 0-100, default 50 (centro horizontal)
   videoPosY?: number;                    // 0-100, default 30 (un poco arriba para mostrar la cara)
+  // Encuadre del panel superior en split layout (imágenes / videos del top)
+  topPosX?: number;                      // 0-100, default 50 (centro horizontal)
+  topPosY?: number;                      // 0-100, default 50 (centro vertical)
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────
