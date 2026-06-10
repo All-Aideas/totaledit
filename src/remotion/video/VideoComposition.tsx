@@ -877,16 +877,24 @@ function SplitLayout({
   primary,
   primaryDark,
   navy,
+  fsProgress = 0,
 }: {
   videoUrl: string;
   analysis: VideoAnalysis;
   form: VideoForm;
-  extraAssets: Record<string, { url: string; kind: AssetKind }>;
+  extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
   primary: string;
   primaryDark: string;
   navy: string;
+  // 0 = split 50/50 normal · 1 = speaker a pantalla completa (efecto splitscreen)
+  fsProgress?: number;
 }) {
   const { hasBW, zoomScale } = useActiveEffects(analysis, form);
+
+  // Efecto splitscreen: el panel inferior (speaker) crece de la mitad inferior
+  // hasta ocupar el 100% de la pantalla. El divider y el top se desvanecen.
+  const speakerTop = 50 - fsProgress * 50;     // 50% → 0%
+  const speakerHeight = 50 + fsProgress * 50;  // 50% → 100%
 
   return (
     <AbsoluteFill style={{ background: "#000" }}>
@@ -912,19 +920,21 @@ function SplitLayout({
         />
       </div>
 
-      {/* BOTTOM 50% — speaker (video original sin crop) */}
+      {/* BOTTOM — speaker (video original sin crop). Crece a fullscreen con el
+          efecto splitscreen. zIndex alto para cubrir el top panel y el divider. */}
       <div
         style={{
           position: "absolute",
-          bottom: 0, left: 0, right: 0,
-          height: "50%",
+          top: `${speakerTop}%`, left: 0, right: 0,
+          height: `${speakerHeight}%`,
           overflow: "hidden",
+          zIndex: 6,
         }}
       >
         <BottomPanelSpeaker videoUrl={videoUrl} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} />
       </div>
 
-      {/* Línea divisoria — usa el primary de la paleta activa */}
+      {/* Línea divisoria — usa el primary de la paleta activa. Se desvanece en fullscreen. */}
       <div
         style={{
           position: "absolute",
@@ -933,6 +943,7 @@ function SplitLayout({
           transform: "translateY(-50%)",
           background: `linear-gradient(90deg, ${primaryDark}, ${primary})`,
           boxShadow: `0 0 12px ${primary}99`,
+          opacity: 1 - fsProgress,
           zIndex: 5,
         }}
       />
@@ -1030,6 +1041,56 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
   );
   const musicVolume = isSpeaking ? MUSIC_DUCK : MUSIC_BASE;
 
+  // ─── Splitscreen → speaker fullscreen ───────────────────────────────────────
+  // Cuando el efecto "splitscreen" está tildado en el form, el panel inferior
+  // (speaker) crece de 50%→100% de la pantalla con un fade de ~0.3s. fsProgress
+  // (0→1) maneja la animación. Solo aplica en layout split.
+  // Las ventanas se derivan de dos fuentes: effects[type=splitscreen] (start/end)
+  // y splitScreenAt[] (timestamps puntuales → ventana de FS_WINDOW seg c/u).
+  const splitEnabled = (form.effects ?? []).includes("splitscreen");
+  const FS_WINDOW = 2.5; // duración (seg) del fullscreen por cada timestamp puntual
+  const splitWindows: Array<{ startSec: number; endSec: number }> =
+    splitEnabled && layout === "split"
+      ? [
+          ...analysis.effects
+            .filter((e) => e.type === "splitscreen")
+            .map((e) => ({ startSec: e.startSec, endSec: e.endSec })),
+          ...(analysis.splitScreenAt ?? []).map((t) => ({
+            startSec: t,
+            endSec: t + FS_WINDOW,
+          })),
+        ]
+      : [];
+  const fsProgress = splitWindows.reduce((max, w) => {
+    const RAMP = 0.3;
+    const inP = interpolate(currentSec, [w.startSec - RAMP, w.startSec], [0, 1], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    });
+    const outP = interpolate(currentSec, [w.endSec, w.endSec + RAMP], [1, 0], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+    });
+    return Math.max(max, Math.min(inP, outP));
+  }, 0);
+
+  // Subtítulos suben en proporción cuando el speaker pasa a pantalla completa.
+  // baseY = posición vertical (%) del subtítulo en split normal; el panel speaker
+  // ocupa 50%→100% de la pantalla, así que la posición relativa dentro del panel
+  // es (baseY-50)/50. En fullscreen (0%→100%) el mismo relativo da (baseY-50)*2.
+  const baseSubY =
+    subtitlePosition === "top"
+      ? 12
+      : subtitlePosition === "middle"
+      ? 50
+      : subtitlePosition === "custom"
+      ? form.subtitleYPercent ?? 80
+      : 88; // bottom
+  const fsTargetY = Math.max(0, Math.min(100, (baseSubY - 50) * 2));
+  const effectiveSubY = baseSubY + (fsTargetY - baseSubY) * fsProgress;
+  const subPositionEff = fsProgress > 0 ? "custom" : subtitlePosition;
+  const subYPercentEff = fsProgress > 0 ? effectiveSubY : form.subtitleYPercent;
+
   const introFrames = Math.round(fps * 1.5);
   const outroFrames = Math.round(fps * 1.5);
   const outroStart  = durationInFrames - outroFrames;
@@ -1049,6 +1110,7 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
           primary={primary}
           primaryDark={primaryDark}
           navy={navy}
+          fsProgress={fsProgress}
         />
       ) : (
         <SingleLayout
@@ -1065,15 +1127,15 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
       {form.subtitleStyle === "highlighted" ? (
         <HighlightedSubtitlesLayer
           transcription={transcription}
-          position={subtitlePosition}
-          yPercent={form.subtitleYPercent}
+          position={subPositionEff}
+          yPercent={subYPercentEff}
           accentColor={primary}
         />
       ) : form.subtitleStyle !== "none" ? (
         <SubtitlesLayer
           transcription={transcription}
-          position={subtitlePosition}
-          yPercent={form.subtitleYPercent}
+          position={subPositionEff}
+          yPercent={subYPercentEff}
           accentColor={primary}
         />
       ) : null}

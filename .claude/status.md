@@ -4,6 +4,19 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
+## Sesión 2026-06-10 — Efecto Split-screen (speaker fullscreen + subtítulos en proporción)
+
+**Problema:** El toggle "🔀 Split-screen" en efectos visuales era un toggle muerto — `useActiveEffects` solo manejaba `bw` y `zoom`, y Gemini emite `splitScreenAt[]` (timestamps) en vez de entradas `effects[type=splitscreen]`, así que nunca se renderizaba nada.
+
+**Solución (en `src/remotion/video/VideoComposition.tsx`):**
+- `SplitLayout` acepta prop `fsProgress` (0→1). El panel inferior (speaker) crece de la mitad inferior a pantalla completa: `speakerTop = 50 - fsProgress*50`, `speakerHeight = 50 + fsProgress*50`, con `zIndex:6` para cubrir el top panel; el divider se desvanece (`opacity: 1 - fsProgress`).
+- En el componente principal `VideoComposition` se computa `fsProgress` con fade de ~0.3s. Las ventanas de fullscreen se derivan de DOS fuentes: `analysis.effects[type=splitscreen]` (start/end) Y `analysis.splitScreenAt[]` (timestamps puntuales → ventana de `FS_WINDOW = 2.5s` c/u). Solo aplica si el form tiene tildado `splitscreen` y `layout === "split"`.
+- **Subtítulos suben en proporción:** el panel speaker ocupa 50%→100% de pantalla, así que la posición relativa del subtítulo dentro del panel es `(baseY-50)/50`; en fullscreen el mismo relativo da `fsTargetY = (baseY-50)*2`. Se interpola `effectiveSubY = baseY + (fsTargetY-baseY)*fsProgress` y se pasa a los layers de subtítulo con `position="custom"` cuando `fsProgress > 0`.
+
+**Verificación:** `tsc --noEmit` OK.
+
+---
+
 ## Sesión 2026-05-04 — Sprint 8: Editor de posts ampliado (sin emoji + sliders + IA imágenes)
 
 **Task 1 — Toggle "Generar sin emoji":**
