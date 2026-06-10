@@ -62,8 +62,8 @@ export interface VideoCompositionProps {
   transcription: TranscriptionResult;
   analysis: VideoAnalysis;
   form: VideoForm;
-  // Mapa id → { url, kind } para imágenes/videos extra (assetPlacements)
-  extraAssets?: Record<string, { url: string; kind: AssetKind }>;
+  // Mapa id → { url, kind, durationSec? } para imágenes/videos extra
+  extraAssets?: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
   // URL de la pista de música de fondo (opcional). Se sirve desde el tmpServer.
   musicUrl?: string;
 }
@@ -674,7 +674,7 @@ function TopPanelDynamic({
   showCaption,
 }: {
   analysis: VideoAnalysis;
-  extraAssets: Record<string, { url: string; kind: AssetKind }>;
+  extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
   hasBW: boolean;
   primary: string;
   primaryDark: string;
@@ -745,6 +745,7 @@ function TopPanelDynamic({
               src={asset.url}
               muted
               volume={0}
+              startFrom={Math.round((active.clipOffsetSec ?? 0) * fps)}
               style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }}
             />
           )}

@@ -315,6 +315,30 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 - Se recalcula `analysis.topVisuals[i].text` para cada visual: filtra palabras del nuevo array `mapped` que caen dentro del rango `[atSec, atSec + durationSec]` y las une como string
 - Resultado: ambas capas (`HighlightedSubtitlesLayer` + `KineticTypography`) muestran el texto corregido en el export
 
+**Commit:** `8349d6e` — pusheado a `master`
+
+---
+
+## Sesión 2026-06-09 — Feature: video clips en panel superior + trim de clip
+
+**Features agregadas en `src/app/video/new/page.tsx`, `video-types.ts` y `VideoComposition.tsx`:**
+
+**1 — Video como visual del panel superior:**
+- El botón "📎 Reemplazar con mi foto" renombrado a "📎 Foto o video"
+- `replaceTopVisualWithUpload` ahora es async: detecta duración real del clip con un `<video>` element (`onloadedmetadata`) antes de guardar
+- Preview thumbnail en editor por-visual muestra `<video>` para videos, `<img>` para fotos
+- Badge del visual muestra "🎞 Video subido" o "📎 Foto subida" según el tipo
+
+**2 — Trim del clip (offset de inicio):**
+- Nuevo campo `clipOffsetSec?: number` en `TopVisual` (video-types.ts)
+- Nuevo handler `setVisualClipOffset(visualIdx, offsetSec)` en page.tsx
+- UI de trim: aparece solo cuando el visual es un video con duración conocida
+  - Slider `0 → clipDuration - 1` con step 0.5s
+  - Label "✂️ Trim — empezar en Xs · clip: Xs total"
+  - Label secundario "Se reproducirán Xs del clip (el slot dura Xs)"
+- `VideoComposition.tsx`: `OffthreadVideo` del panel superior recibe `startFrom={Math.round((active.clipOffsetSec ?? 0) * fps)}`
+- `extraAssets` map extendido a `{ url, kind, durationSec? }` — se pasa al Player y al export
+
 **Commit:** ver hash abajo — pusheado a `master`
 
 ---

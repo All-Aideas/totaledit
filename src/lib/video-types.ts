@@ -64,6 +64,7 @@ export interface TopVisual {
   imageUrl?: string;      // si kind="unsplash" o "imagen" → URL final (regular o data:base64)
   query?: string;         // keyword usado para Unsplash, o prompt para Imagen
   credit?: string;        // si Unsplash, atribución del fotógrafo
+  clipOffsetSec?: number; // trim start: segundos dentro del archivo de video a partir del cual reproducir (solo kind="asset" video)
 }
 
 // ─── AI Analysis ──────────────────────────────────────────────────────────────

@@ -194,20 +194,29 @@ export default function NewVideoPage() {
   // su propia foto (se suma a extraAssets como kind=asset) o sacar la foto y
   // dejar solo texto animado (kind=kinetic). Mantiene atSec/durationSec/text.
 
-  const replaceTopVisualWithUpload = useCallback((visualIdx: number, file: File) => {
+  const replaceTopVisualWithUpload = useCallback(async (visualIdx: number, file: File) => {
     const id = `asset-replace-${Date.now()}-${visualIdx}`;
-    const newAsset: ExtraAssetLocal = {
-      id,
-      kind: detectAssetKind(file),
-      filename: file.name,
-      file,
-      previewUrl: URL.createObjectURL(file),
-    };
+    const kind = detectAssetKind(file);
+    const previewUrl = URL.createObjectURL(file);
+    // Para videos, detectamos la duración real antes de guardar
+    let durationSec: number | undefined;
+    if (kind === "video") {
+      durationSec = await new Promise<number>((resolve) => {
+        const v = document.createElement("video");
+        v.preload = "metadata";
+        v.onloadedmetadata = () => resolve(v.duration);
+        v.onerror = () => resolve(0);
+        v.src = previewUrl;
+      });
+    }
+    const newAsset: ExtraAssetLocal = { id, kind, filename: file.name, file, previewUrl, durationSec };
     setExtraAssets((prev) => [...prev, newAsset]);
     setProject((p) => {
       if (!p.analysis?.topVisuals) return p;
       const visuals = p.analysis.topVisuals.map((v, i) =>
-        i === visualIdx ? { ...v, kind: "asset" as const, assetId: id, imageUrl: undefined, query: undefined, credit: undefined } : v
+        i === visualIdx
+          ? { ...v, kind: "asset" as const, assetId: id, imageUrl: undefined, query: undefined, credit: undefined, clipOffsetSec: 0 }
+          : v
       );
       return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
     });
@@ -218,6 +227,16 @@ export default function NewVideoPage() {
       if (!p.analysis?.topVisuals) return p;
       const visuals = p.analysis.topVisuals.map((v, i) =>
         i === visualIdx ? { ...v, kind: "kinetic" as const, assetId: undefined, imageUrl: undefined, query: undefined, credit: undefined } : v
+      );
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+    });
+  }, []);
+
+  const setVisualClipOffset = useCallback((visualIdx: number, offsetSec: number) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals) return p;
+      const visuals = p.analysis.topVisuals.map((v, i) =>
+        i === visualIdx ? { ...v, clipOffsetSec: offsetSec } : v
       );
       return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
     });
@@ -1114,7 +1133,11 @@ export default function NewVideoPage() {
                     {project.analysis.topVisuals.map((v, i) => {
                       const localAsset = v.assetId ? extraAssets.find((a) => a.id === v.assetId) : undefined;
                       const previewSrc = localAsset?.previewUrl ?? v.imageUrl;
-                      const kindLabel = v.kind === "asset" ? "📎 Foto subida"
+                      const isVideoAsset = localAsset?.kind === "video";
+                      const clipDuration = localAsset?.durationSec ?? 0;
+                      const currentOffset = v.clipOffsetSec ?? 0;
+                      const kindLabel = v.kind === "asset"
+                        ? (isVideoAsset ? "🎞 Video subido" : "📎 Foto subida")
                         : v.kind === "unsplash" ? "🌄 Unsplash"
                         : v.kind === "imagen" ? "🤖 IA"
                         : "✨ Texto";
@@ -1123,8 +1146,12 @@ export default function NewVideoPage() {
                           {/* Preview thumbnail */}
                           <div style={{ width: 64, height: 64, borderRadius: 6, overflow: "hidden", flexShrink: 0, background: BRAND.colors.lightGray, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, color: BRAND.colors.gray }}>
                             {previewSrc ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img src={previewSrc} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              isVideoAsset ? (
+                                <video src={previewSrc} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              ) : (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={previewSrc} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              )
                             ) : (
                               <span>Aa</span>
                             )}
@@ -1137,6 +1164,26 @@ export default function NewVideoPage() {
                             <div style={{ fontSize: 12, color: BRAND.colors.dark, lineHeight: 1.3, marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v.text}>
                               {v.text}
                             </div>
+                            {/* Trim de clip — solo cuando es asset de tipo video */}
+                            {isVideoAsset && clipDuration > 0 && (
+                              <div style={{ marginBottom: 8, padding: "6px 8px", background: `${BRAND.colors.primary}10`, borderRadius: 6 }}>
+                                <div style={{ fontSize: 11, fontWeight: 600, color: BRAND.colors.primaryDark, marginBottom: 4 }}>
+                                  ✂️ Trim — empezar en {currentOffset.toFixed(1)}s · clip: {clipDuration.toFixed(1)}s total
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={Math.max(0, clipDuration - 1)}
+                                  step={0.5}
+                                  value={currentOffset}
+                                  onChange={(e) => setVisualClipOffset(i, parseFloat(e.target.value))}
+                                  style={{ width: "100%", accentColor: BRAND.colors.primary }}
+                                />
+                                <div style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 2 }}>
+                                  Se reproducirán {Math.min(v.durationSec, clipDuration - currentOffset).toFixed(1)}s del clip (el slot dura {v.durationSec.toFixed(1)}s)
+                                </div>
+                              </div>
+                            )}
                             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                               <label style={{
                                 display: "inline-flex", alignItems: "center", gap: 4,
@@ -1146,7 +1193,7 @@ export default function NewVideoPage() {
                                 border: `1px solid ${BRAND.colors.primary}`,
                                 borderRadius: 6, cursor: "pointer",
                               }}>
-                                📎 Reemplazar con mi foto
+                                📎 Foto o video
                                 <input
                                   type="file"
                                   accept="image/*,video/*"
@@ -1154,7 +1201,7 @@ export default function NewVideoPage() {
                                   onChange={(e) => {
                                     const f = e.target.files?.[0];
                                     if (f) replaceTopVisualWithUpload(i, f);
-                                    e.target.value = ""; // permite re-elegir el mismo archivo
+                                    e.target.value = "";
                                   }}
                                 />
                               </label>
@@ -1169,7 +1216,7 @@ export default function NewVideoPage() {
                                     borderRadius: 6, cursor: "pointer",
                                   }}
                                 >
-                                  ✖ Quitar foto (usar texto)
+                                  ✖ Quitar (usar texto)
                                 </button>
                               )}
                             </div>
@@ -1716,7 +1763,7 @@ export default function NewVideoPage() {
                     analysis: project.analysis!,
                     form,
                     extraAssets: Object.fromEntries(
-                      extraAssets.map((a) => [a.id, { url: a.previewUrl, kind: a.kind }])
+                      extraAssets.map((a) => [a.id, { url: a.previewUrl, kind: a.kind, durationSec: a.durationSec }])
                     ),
                   }}
                   durationInFrames={totalFrames}
