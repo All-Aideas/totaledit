@@ -44,8 +44,8 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 - Next.js 15 + TypeScript + App Router
 - Tailwind + estilos inline con `BRAND` constants (`src/lib/brand.ts`)
 - Remotion `@remotion/player` (preview) + `@remotion/bundler` + `@remotion/renderer` (export MP4 server-side)
-- Gemini 2.5-flash → 2.0-flash fallback chain (`src/lib/gemini.ts`)
-- Imagen 3 (`imagen-3.0-generate-002`) para imágenes IA
+- Gemini `3.6-flash` → `flash-latest` → `3.1-flash-lite` fallback chain (`src/lib/gemini.ts`)
+- Imágenes IA: `generateImage()` en `src/lib/gemini.ts` (chain `3.1-flash-image` → `2.5-flash-image`) — **requiere facturación**
 - Whisper en Groq API para transcripción de video ultra rápida (extrae audio localmente con ffmpeg)
 - JSON local en `data/` (`history.json`, `brandkits.json`)
 
@@ -82,3 +82,10 @@ GROQ_API_KEY=
 |---|---|---|
 | Port 3000 en uso pero no responde | Proceso node zombi | `taskkill //PID <PID> //F`, después `npm run dev` |
 | "GROQ_API_KEY no configurado" | `.env.local` vacío o sin reiniciar | Pegar API Key + reiniciar `npm run dev` |
+| Gemini 404 "no longer available to new users" | Google dio de baja el modelo para keys nuevas (sigue listado en `/v1beta/models`) | `npm run qa` dice cuál cayó → actualizar `MODEL_CHAIN` en `src/lib/gemini.ts` |
+| Imágenes IA 429 quota | La generación de imágenes no entra en el free tier | Habilitar facturación en el proyecto de Google Cloud. La app degrada sola a Unsplash |
+| Unsplash 401 | Pegaste la Secret key en vez de la Access key | Copiar la **Access key** de unsplash.com/oauth/applications |
+| Panel superior del video muestra siempre el mismo cartel | `/api/video/segment-visuals` caído → `topVisuals` vacío → fallback a `KineticTypography(title)` | `npm run qa` tiene el check de regresión. Ver `src/app/api/video/segment-visuals/route.ts` |
+
+**Antes de cerrar sesión: `npm run qa`.** Detecta modelos deprecados, keys vencidas y regresiones
+de endpoints sin tener que subir un video a mano.

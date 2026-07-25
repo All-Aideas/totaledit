@@ -93,8 +93,8 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 |---|---|
 | Framework | Next.js 15 + TypeScript + App Router |
 | Estilos | Tailwind CSS |
-| IA texto | Google Gemini 2.5-flash / 2.0-flash (fallback automático) |
-| IA imágenes | Google Gemini (`gemini-2.5-flash-image` vía generateContent) |
+| IA texto | Google Gemini 3.6-flash → flash-latest → 3.1-flash-lite (fallback automático) |
+| IA imágenes | Google Gemini (`gemini-3.1-flash-image` → `gemini-2.5-flash-image`) — **requiere facturación** |
 | Fotos stock | Unsplash API |
 | Renderizado slides | Remotion `@remotion/player` + Puppeteer (export) |
 | Renderizado video | Remotion `VideoComposition` con efectos |
@@ -133,8 +133,28 @@ GROQ_API_KEY=             # Groq Console — Whisper API ultra rápida
 ```
 
 - Gemini: https://aistudio.google.com/app/apikey
-- Unsplash: https://unsplash.com/developers
+- Unsplash: https://unsplash.com/developers — copiá la **Access key**, no la Secret key (una Secret da 401)
 - Groq: https://console.groq.com/keys
+
+> **Imágenes IA y facturación:** el texto de Gemini anda con el free tier, pero la **generación de
+> imágenes no**: sin facturación habilitada en el proyecto de Google Cloud de la key, todos los
+> modelos de imagen devuelven `429 quota exceeded`. La app degrada sola a Unsplash, así que sigue
+> funcionando — pero no vas a ver imágenes generadas.
+
+### QA — verificar que todo funciona
+
+```bash
+npm run qa                  # keys + modelos + endpoints (incluye 1 imagen IA real)
+npm run qa -- --no-image    # sin generar imágenes (gratis)
+npm run qa -- --no-server   # sólo las API keys, sin dev server
+```
+
+Corrélo después de tocar `.env.local`, antes de un deploy, o cuando algo dejó de andar sin que
+hayas cambiado código — es lo que detecta modelos deprecados y keys vencidas.
+Chequea: formato de `.env.local`, las 3 keys contra su proveedor real, que cada modelo de las chains
+responda de verdad, que `ffmpeg` esté resoluble, y los endpoints principales end-to-end.
+Incluye un check de regresión del bug de "siempre la misma imagen": falla si todos los segmentos
+del panel superior caen a texto animado, o si comparten la misma imagen.
 
 ---
 
@@ -278,9 +298,15 @@ Export → ZIP PNGs o PDF (Puppeteer 1080×1080)
 ## 🤖 Gemini fallback chain
 
 ```typescript
-// gemini.ts — intenta en orden ante 503/429
-["gemini-2.5-flash", "gemini-2.0-flash"]
+// gemini.ts — intenta en orden ante 503 / 429 / 404-deprecado
+const MODEL_CHAIN       = ["gemini-3.6-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"];
+const IMAGE_MODEL_CHAIN = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"];
 ```
+
+⚠️ **Google da de baja modelos para API keys nuevas sin sacarlos del listado.**
+Siguen apareciendo en `/v1beta/models` pero devuelven `404 — no longer available to new users`.
+Toda la familia `gemini-2.x` cayó así. Por eso `callWithFallback` trata el 404 como recuperable
+y `npm run qa` **invoca** cada modelo en vez de sólo listarlo.
 
 ---
 
