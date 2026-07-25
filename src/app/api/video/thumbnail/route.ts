@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateJSON } from "@/lib/gemini";
+import { generateImage, generateJSON } from "@/lib/gemini";
 
 export async function POST(req: NextRequest) {
   const { transcriptionText, title, objective, platform, frameUrl } = await req.json() as {
@@ -52,34 +52,9 @@ Sé concreto y específico. El headline debe generar curiosidad o urgencia. La i
 
     if (!imageUrl) {
       try {
-        const key = process.env.GEMINI_API_KEY;
-        if (!key) throw new Error("GEMINI_API_KEY no configurado");
-
-        const imgPrompt = `YouTube/Instagram thumbnail background, ${result.imagePrompt}, professional quality, 16:9 ratio, leave space for text overlay, high contrast, cinematic. All Aideas brand palette: primary orange #FFA800, secondary #FF6F00, slate blue-gray #425066. No text, no watermark.`;
-
-        const imgRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${key}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{ parts: [{ text: imgPrompt }] }],
-              generationConfig: { responseModalities: ["IMAGE", "TEXT"] },
-            }),
-          }
-        );
-
-        if (imgRes.ok) {
-          const imgData = await imgRes.json();
-          const parts: { text?: string; inlineData?: { mimeType: string; data: string } }[] =
-            imgData.candidates?.[0]?.content?.parts ?? [];
-          const imagePart = parts.find((p) => p.inlineData?.data);
-          if (imagePart?.inlineData) {
-            const { mimeType, data } = imagePart.inlineData;
-            imageUrl = `data:${mimeType};base64,${data}`;
-          }
-        }
-      } catch { /* imagen opcional */ }
+        const imgPrompt = `YouTube/Instagram thumbnail background, ${result.imagePrompt}, 16:9 ratio, leave space for text overlay, high contrast, cinematic. All Aideas brand palette: primary orange #FFA800, secondary #FF6F00, slate blue-gray #425066.`;
+        imageUrl = await generateImage(imgPrompt);
+      } catch { /* imagen opcional — el thumbnail se devuelve igual, sin fondo */ }
     }
 
     return NextResponse.json({ ...result, imageUrl });
