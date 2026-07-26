@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateImage, generateJSON } from "@/lib/gemini";
 import type {
   ExtraAssetMeta,
+  SegmentDiagnostic,
   TopStrategy,
   TopVisual,
   TopVisualKind,
@@ -153,30 +154,89 @@ REGLAS IMPORTANTES:
 
 // ─── 3. Resolución de imágenes ──────────────────────────────────────────────
 
-async function fetchUnsplash(query: string): Promise<{ imageUrl: string; credit: string } | null> {
+// Cada fetcher devuelve el resultado o un motivo legible del fallo. Nunca
+// devuelve null pelado: sin el motivo, el usuario ve el segmento degradado a
+// texto y no tiene forma de saber si fue la key, la quota o que no hubo match.
+type Intento<T> = { ok: true; valor: T } | { ok: false; motivo: string };
+
+async function fetchUnsplash(query: string): Promise<Intento<{ imageUrl: string; credit: string }>> {
   const key = process.env.UNSPLASH_ACCESS_KEY;
-  if (!key) return null;
+  if (!key) return { ok: false, motivo: "falta UNSPLASH_ACCESS_KEY en .env.local" };
   try {
     const url = `https://api.unsplash.com/photos/random?query=${encodeURIComponent(query)}&orientation=squarish&content_filter=high`;
     const res = await fetch(url, { headers: { Authorization: `Client-ID ${key}` } });
-    if (!res.ok) return null;
+    if (res.status === 401) return { ok: false, motivo: "Unsplash 401 — ¿pegaste la Secret key en vez de la Access key?" };
+    if (res.status === 403) return { ok: false, motivo: "Unsplash 403 — se acabó la quota (50/hora en modo Demo)" };
+    if (!res.ok) return { ok: false, motivo: `Unsplash HTTP ${res.status}` };
     const data = await res.json();
-    if (!data?.urls?.regular) return null;
-    return { imageUrl: data.urls.regular, credit: `${data.user?.name ?? "Unsplash"} on Unsplash` };
-  } catch {
-    return null;
+    if (!data?.urls?.regular) return { ok: false, motivo: `Unsplash no encontró fotos para "${query}"` };
+    return { ok: true, valor: { imageUrl: data.urls.regular, credit: `${data.user?.name ?? "Unsplash"} on Unsplash` } };
+  } catch (e) {
+    return { ok: false, motivo: `Unsplash error de red: ${String(e).slice(0, 80)}` };
+  }
+}
+
+// ─── Pexels: clips de video de stock ────────────────────────────────────────
+// Alternativa gratuita a generar video con IA. La API es free (200 req/hora,
+// 20.000/mes, uso comercial) y sólo pide atribución visible.
+// El clip NO se descarga acá: se guarda la URL y Remotion la baja en el render.
+
+async function fetchPexelsVideo(query: string, durationSec: number): Promise<Intento<{ videoUrl: string; credit: string }>> {
+  const key = process.env.PEXELS_API_KEY;
+  if (!key) return { ok: false, motivo: "falta PEXELS_API_KEY en .env.local (es gratis, sin tarjeta)" };
+  try {
+    const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=10`;
+    const res = await fetch(url, { headers: { Authorization: key } });
+    if (res.status === 401) return { ok: false, motivo: "Pexels 401 — API key inválida" };
+    if (res.status === 429) return { ok: false, motivo: "Pexels 429 — se acabó la quota (200/hora)" };
+    if (!res.ok) return { ok: false, motivo: `Pexels HTTP ${res.status}` };
+
+    const data = await res.json();
+    const videos: Array<{
+      duration: number;
+      user?: { name?: string };
+      video_files?: Array<{ link: string; width: number; height: number; file_type: string }>;
+    }> = data.videos ?? [];
+
+    if (videos.length === 0) return { ok: false, motivo: `Pexels no tiene clips para "${query}"` };
+
+    // Preferimos clips que cubran el segmento completo, para no cortar a negro.
+    const candidatos = videos.filter((v) => v.duration >= durationSec);
+    const elegido = (candidatos.length > 0 ? candidatos : videos)[
+      Math.floor(Math.random() * (candidatos.length > 0 ? candidatos.length : videos.length))
+    ];
+
+    // De las variantes del clip, la de menor resolución que siga siendo >= 720p
+    // de ancho: alcanza para media pantalla y baja mucho el tiempo de descarga
+    // durante el render.
+    const files = (elegido.video_files ?? []).filter((f) => f.file_type === "video/mp4");
+    if (files.length === 0) return { ok: false, motivo: "el clip de Pexels no tiene variante mp4" };
+    const ordenados = [...files].sort((a, b) => a.width - b.width);
+    const file = ordenados.find((f) => f.width >= 720) ?? ordenados[ordenados.length - 1];
+
+    return {
+      ok: true,
+      valor: { videoUrl: file.link, credit: `${elegido.user?.name ?? "Pexels"} on Pexels` },
+    };
+  } catch (e) {
+    return { ok: false, motivo: `Pexels error de red: ${String(e).slice(0, 80)}` };
   }
 }
 
 // `index` rota el estilo fotográfico para que dos segmentos seguidos no salgan
 // visualmente idénticos.
-async function generateAiImage(imagePrompt: string, index: number): Promise<string | null> {
-  if (!process.env.GEMINI_API_KEY) return null;
+async function generateAiImage(imagePrompt: string, index: number): Promise<Intento<string>> {
+  if (!process.env.GEMINI_API_KEY) return { ok: false, motivo: "falta GEMINI_API_KEY en .env.local" };
   try {
-    return await generateImage(imagePrompt, index);
-  } catch {
-    // Sin quota o modelo caído → el caller degrada a Unsplash y después a texto.
-    return null;
+    const url = await generateImage(imagePrompt, index);
+    if (!url) return { ok: false, motivo: "el modelo respondió sin imagen" };
+    return { ok: true, valor: url };
+  } catch (e) {
+    const detalle = String(e);
+    if (detalle.includes("429") || /quota/i.test(detalle)) {
+      return { ok: false, motivo: "sin quota de imágenes IA — habilitá facturación en Google Cloud" };
+    }
+    return { ok: false, motivo: `Gemini imagen: ${detalle.slice(0, 90)}` };
   }
 }
 
@@ -205,15 +265,30 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ topVisuals: [] });
   }
 
-  // Estrategias activas. "asset" sólo si el usuario subió algo; "unsplash" sólo
-  // con key; "imagen" sólo con key. Si no queda ninguna → todo kinetic.
+  // Estrategias activas. Una estrategia sin su requisito (key, assets) se
+  // descarta ACÁ y se reporta, en vez de fallar segmento por segmento.
   const requested: TopStrategy[] = strategies?.length
     ? strategies
-    : ["asset", "unsplash", "imagen", "kinetic"];
+    : ["asset", "unsplash", "imagen", "stock", "kinetic"];
+
+  const descartadas: string[] = [];
   const active = requested.filter((s) => {
-    if (s === "asset") return extraAssets.length > 0;
-    if (s === "unsplash") return Boolean(process.env.UNSPLASH_ACCESS_KEY);
-    if (s === "imagen") return Boolean(process.env.GEMINI_API_KEY);
+    if (s === "asset" && extraAssets.length === 0) {
+      descartadas.push("📎 Material extra: no subiste ningún archivo");
+      return false;
+    }
+    if (s === "unsplash" && !process.env.UNSPLASH_ACCESS_KEY) {
+      descartadas.push("🌄 Unsplash: falta UNSPLASH_ACCESS_KEY en .env.local");
+      return false;
+    }
+    if (s === "imagen" && !process.env.GEMINI_API_KEY) {
+      descartadas.push("🤖 Imagen IA: falta GEMINI_API_KEY en .env.local");
+      return false;
+    }
+    if (s === "stock" && !process.env.PEXELS_API_KEY) {
+      descartadas.push("🎬 Videos de stock: falta PEXELS_API_KEY en .env.local (es gratis, sacala en pexels.com/api)");
+      return false;
+    }
     return true;
   });
   const pool: TopStrategy[] = active.length > 0 ? active : ["kinetic"];
@@ -232,13 +307,18 @@ export async function POST(req: NextRequest) {
   let aiUsed = 0;
   let assetCursor = 0;
 
+  const diagnostics: SegmentDiagnostic[] = [];
+
   const topVisuals = await Promise.all(
     segments.map(async (seg, i): Promise<TopVisual> => {
       const idea = ideas[i];
-      let kind: TopVisualKind = pool[i % pool.length] as TopVisualKind;
+      const intentado: TopVisualKind = pool[i % pool.length] as TopVisualKind;
+      let kind: TopVisualKind = intentado;
+      const motivos: string[] = [];
 
       // Techo de imágenes IA — el resto de los slots "imagen" caen a Unsplash.
       if (kind === "imagen" && aiUsed >= MAX_AI_IMAGES) {
+        motivos.push(`tope de ${MAX_AI_IMAGES} imágenes IA por video`);
         kind = pool.includes("unsplash") ? "unsplash" : "kinetic";
       }
 
@@ -249,42 +329,88 @@ export async function POST(req: NextRequest) {
         text: idea.caption || seg.text,
       };
 
+      /** Registra cómo terminó el segmento y devuelve el visual. */
+      const cerrar = (visual: TopVisual): TopVisual => {
+        diagnostics.push({
+          index: i,
+          atSec: seg.atSec,
+          intentado,
+          resultado: visual.kind,
+          ok: visual.kind === intentado,
+          motivo: motivos.length > 0 ? motivos.join(" · ") : undefined,
+        });
+        return visual;
+      };
+
       if (kind === "asset") {
         const asset = extraAssets[assetCursor % extraAssets.length];
         assetCursor++;
-        return {
+        return cerrar({
           ...base,
           kind: "asset",
           assetId: asset.id,
           durationSec: asset.preferredDurationSec ?? seg.durationSec,
-        };
+        });
+      }
+
+      if (kind === "stock") {
+        const clip = await fetchPexelsVideo(idea.query, seg.durationSec);
+        if (clip.ok) {
+          return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0 });
+        }
+        motivos.push(clip.motivo);
+        // Degradamos a foto antes de caer a texto.
+        const foto = await fetchUnsplash(idea.query);
+        if (foto.ok) {
+          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+        }
+        motivos.push(foto.motivo);
+        return cerrar(base);
       }
 
       if (kind === "unsplash") {
-        const photo = await fetchUnsplash(idea.query);
-        if (photo) {
-          return { ...base, kind: "unsplash", imageUrl: photo.imageUrl, query: idea.query, credit: photo.credit };
+        const foto = await fetchUnsplash(idea.query);
+        if (foto.ok) {
+          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
         }
-        return base; // sin foto → kinetic
+        motivos.push(foto.motivo);
+        return cerrar(base);
       }
 
       if (kind === "imagen") {
         const slot = aiUsed++;
-        const imageUrl = await generateAiImage(idea.imagePrompt, slot);
-        if (imageUrl) {
-          return { ...base, kind: "imagen", imageUrl, query: idea.imagePrompt };
+        const imagen = await generateAiImage(idea.imagePrompt, slot);
+        if (imagen.ok) {
+          return cerrar({ ...base, kind: "imagen", imageUrl: imagen.valor, query: idea.imagePrompt });
         }
+        motivos.push(imagen.motivo);
         // Si falló la IA, intentamos Unsplash antes de caer a texto.
-        const photo = await fetchUnsplash(idea.query);
-        if (photo) {
-          return { ...base, kind: "unsplash", imageUrl: photo.imageUrl, query: idea.query, credit: photo.credit };
+        const foto = await fetchUnsplash(idea.query);
+        if (foto.ok) {
+          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
         }
-        return base;
+        motivos.push(foto.motivo);
+        return cerrar(base);
       }
 
-      return base;
+      return cerrar(base);
     })
   );
 
-  return NextResponse.json({ topVisuals });
+  diagnostics.sort((a, b) => a.index - b.index);
+
+  return NextResponse.json({
+    topVisuals,
+    // El front muestra esto cuando algo degradó. Sin esto, un segmento que cae
+    // a texto animado es indistinguible de uno que la IA quiso que fuera texto.
+    diagnostics,
+    estrategiasDescartadas: descartadas,
+    resumen: {
+      segmentos: topVisuals.length,
+      conImagen: topVisuals.filter((v) => v.imageUrl).length,
+      conVideo: topVisuals.filter((v) => v.videoUrl).length,
+      soloTexto: topVisuals.filter((v) => v.kind === "kinetic").length,
+      degradados: diagnostics.filter((d) => !d.ok).length,
+    },
+  });
 }

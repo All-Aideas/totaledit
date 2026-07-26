@@ -4,7 +4,7 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
-import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
+import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
 import { formatSec, getTrimWindow, insertTopVisual, parseTime, suggestNewSegmentSlot } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
@@ -42,6 +42,7 @@ const STRATEGY_LABEL: Record<TopStrategy, string> = {
   asset: "📎 Material extra (foto que vos subiste)",
   unsplash: "🌄 Unsplash (foto real buscada en internet)",
   imagen: "🤖 Gemini Imagen (imagen generada por IA)",
+  stock: "🎬 Videos de stock (Pexels, gratis)",
   kinetic: "✨ Texto animado (frase con tipografía cinética)",
 };
 
@@ -51,7 +52,8 @@ const STRATEGY_HELP: Record<TopStrategy, string> = {
   asset: "Usa las fotos o videos cortos que subiste manualmente en 'Material extra'. La IA elige cuál poner en cada momento del video.",
   unsplash: "La IA busca en Unsplash (banco de fotos gratis) una imagen real relacionada con lo que estás diciendo en ese segmento.",
   imagen: "La IA (Gemini Imagen) genera una imagen original a partir del texto del segmento. Útil cuando no hay foto stock buena.",
-  kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras 3 estrategias fallan, esta es el fallback seguro.",
+  stock: "Busca en Pexels un VIDEO corto relacionado con lo que estás diciendo y lo recorta al largo del segmento. Es gratis y no consume créditos de IA. Necesita PEXELS_API_KEY en .env.local.",
+  kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras estrategias fallan, esta es el fallback seguro.",
 };
 
 const DEFAULT_CUSTOM_PALETTE: CustomPaletteColors = {
@@ -163,6 +165,21 @@ export default function NewVideoPage() {
   const [topVisualsError, setTopVisualsError] = useState<string | null>(null);
   const extraFileRef = useRef<HTMLInputElement>(null);
 
+  // Diagnóstico de la última generación de visuales: qué estrategia le tocaba a
+  // cada segmento, con qué terminó y por qué. Sin esto, un segmento degradado a
+  // texto es indistinguible de uno que la IA quiso que fuera texto.
+  const [visualsReport, setVisualsReport] = useState<{
+    diagnostics: SegmentDiagnostic[];
+    estrategiasDescartadas: string[];
+    resumen: { segmentos: number; conImagen: number; conVideo: number; soloTexto: number; degradados: number };
+  } | null>(null);
+
+  // Estado del "pegar URL": por índice de segmento, o "extra" para material extra.
+  const [urlInputFor, setUrlInputFor] = useState<number | "extra" | null>(null);
+  const [urlDraft, setUrlDraft] = useState("");
+  const [urlLoading, setUrlLoading] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
+
   // Música de fondo opcional. Se sube como FormData y el server la sirve junto
   // con el video; Remotion la mete en un <Audio> con auto-ducking sobre las
   // palabras del speaker (volumen baja cuando hay habla).
@@ -198,6 +215,32 @@ export default function NewVideoPage() {
   // El usuario puede corregir cada visual elegido por la IA: reemplazarlo con
   // su propia foto (se suma a extraAssets como kind=asset) o sacar la foto y
   // dejar solo texto animado (kind=kinetic). Mantiene atSec/durationSec/text.
+
+  // ─── Traer un archivo desde una URL ──────────────────────────────────────
+  // El browser no puede leer los bytes de un mp4 de otro dominio (CORS), así que
+  // pasa por /api/media/fetch. Una vez que vuelve, lo convertimos en File y sigue
+  // por el mismo camino que un archivo subido a mano.
+
+  const fetchMediaFromUrl = useCallback(async (url: string): Promise<File> => {
+    const res = await fetch("/api/media/fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url }),
+    });
+
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try {
+        const err = await res.json();
+        msg = err.hint ? `${err.error} — ${err.hint}` : (err.error ?? msg);
+      } catch { /* la respuesta no era JSON */ }
+      throw new Error(msg);
+    }
+
+    const blob = await res.blob();
+    const nombre = decodeURIComponent(res.headers.get("X-Filename") ?? "descarga.mp4");
+    return new File([blob], nombre, { type: blob.type });
+  }, []);
 
   const replaceTopVisualWithUpload = useCallback(async (visualIdx: number, file: File) => {
     const id = `asset-replace-${Date.now()}-${visualIdx}`;
@@ -246,6 +289,42 @@ export default function NewVideoPage() {
       return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
     });
   }, []);
+
+  /** Baja la URL pegada y la aplica a un segmento del panel superior. */
+  const applyUrlToVisual = useCallback(async (visualIdx: number) => {
+    const url = urlDraft.trim();
+    if (!url) return;
+    setUrlLoading(true);
+    setUrlError(null);
+    try {
+      const file = await fetchMediaFromUrl(url);
+      await replaceTopVisualWithUpload(visualIdx, file);
+      setUrlInputFor(null);
+      setUrlDraft("");
+    } catch (e) {
+      setUrlError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUrlLoading(false);
+    }
+  }, [urlDraft, fetchMediaFromUrl, replaceTopVisualWithUpload]);
+
+  /** Baja la URL pegada y la suma como material extra. */
+  const applyUrlToExtraAssets = useCallback(async () => {
+    const url = urlDraft.trim();
+    if (!url) return;
+    setUrlLoading(true);
+    setUrlError(null);
+    try {
+      const file = await fetchMediaFromUrl(url);
+      addExtraAssets([file]);
+      setUrlInputFor(null);
+      setUrlDraft("");
+    } catch (e) {
+      setUrlError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUrlLoading(false);
+    }
+  }, [urlDraft, fetchMediaFromUrl, addExtraAssets]);
 
   // ─── Agregar / borrar / reubicar segmentos del top panel ─────────────────
   // La IA propone una secuencia de segmentos, pero el usuario tiene que poder
@@ -417,9 +496,25 @@ export default function NewVideoPage() {
       const { ok, data } = await safeJson(res);
       if (!ok) {
         setTopVisualsError(`✅ Analizado · ❌ Visuales top falló: ${data.detail ?? data.error}`);
+        setVisualsReport(null);
         return null;
       }
-      return (data as { topVisuals: TopVisual[] }).topVisuals;
+      const parsed = data as unknown as {
+        topVisuals: TopVisual[];
+        diagnostics?: SegmentDiagnostic[];
+        estrategiasDescartadas?: string[];
+        resumen?: { segmentos: number; conImagen: number; conVideo: number; soloTexto: number; degradados: number };
+      };
+      setVisualsReport(
+        parsed.resumen
+          ? {
+              diagnostics: parsed.diagnostics ?? [],
+              estrategiasDescartadas: parsed.estrategiasDescartadas ?? [],
+              resumen: parsed.resumen,
+            }
+          : null
+      );
+      return parsed.topVisuals;
     } catch (e) {
       setTopVisualsError(`❌ Visuales top error de red: ${String(e)}`);
       return null;
@@ -810,6 +905,46 @@ export default function NewVideoPage() {
               </ul>
             </div>
 
+            {/* Traer material desde una URL */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🔗 Traer un video o GIF desde una URL
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>En <strong>Material extra</strong> → botón <strong>🔗 Sumar desde una URL</strong>. También hay uno por segmento en <em>Corregir visuales</em>.</li>
+                <li>Pegás el link, lo descargo yo en el server y queda como si lo hubieras subido a mano.</li>
+                <li>Tiene que ser el <strong>link directo al archivo</strong>: que termine en <code>.mp4</code>, <code>.gif</code>, <code>.webm</code>, <code>.mov</code>, <code>.png</code> o <code>.jpg</code>.</li>
+                <li><strong>No sirve</strong> el link de una publicación de YouTube, Instagram o TikTok — ahí el video no es un archivo suelto. Si pegás uno, te lo digo con ese mismo mensaje.</li>
+                <li>Máximo 100 MB. Para encontrar el link directo: clic derecho sobre el video → “Copiar dirección del video”.</li>
+              </ul>
+            </div>
+
+            {/* Videos de stock */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🎬 Que salga a buscar videos solo (Pexels)
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Es una estrategia más del panel superior, al lado de Unsplash e Imagen IA.</li>
+                <li>Por cada segmento busca un <strong>video corto</strong> relacionado con lo que estás diciendo y lo recorta al largo del segmento.</li>
+                <li><strong>Para habilitarla</strong>: sacá una API key gratis en <a href="https://www.pexels.com/api/" style={{ color: BRAND.colors.primaryDark, fontWeight: 600 }}>pexels.com/api</a>, pegala en <code>.env.local</code> como <code>PEXELS_API_KEY=</code> y reiniciá <code>npm run dev</code>.</li>
+                <li><strong>No hace falta tarjeta ni facturación</strong> — a diferencia de las imágenes de Gemini. Son 200 búsquedas por hora, gratis.</li>
+                <li>Si la key falta, el botón 🎬 queda apagado y el aviso te lo dice con ese texto.</li>
+              </ul>
+            </div>
+
+            {/* Diagnóstico */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                ⚠️ Cuando un segmento no sale como esperabas
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Debajo de las estrategias aparece un cartel amarillo si algún segmento <strong>no pudo</strong> usar la estrategia que le tocaba.</li>
+                <li>Abrilo y te dice, segmento por segmento: qué pedía, con qué terminó y <strong>por qué</strong> (sin quota, falta la key, no hubo resultados…).</li>
+                <li>Si no aparece el cartel, salió todo como estaba previsto.</li>
+              </ul>
+            </div>
+
             {/* Reiniciar todo */}
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -986,6 +1121,63 @@ export default function NewVideoPage() {
                   e.target.value = ""; // permitir re-seleccionar el mismo archivo
                 }}
               />
+            </div>
+
+            {/* Sumar por URL — para material que ya está en internet y no querés
+                bajar a mano. El server lo descarga y entra como un archivo más. */}
+            <div style={{ marginTop: 8 }}>
+              <button
+                onClick={() => {
+                  setUrlInputFor(urlInputFor === "extra" ? null : "extra");
+                  setUrlDraft("");
+                  setUrlError(null);
+                }}
+                title="Pegá el link directo a un video o GIF que ya esté en internet y lo descargo yo. Tiene que terminar en .mp4 / .gif / .webm — el link de una publicación de YouTube o Instagram no sirve."
+                style={{
+                  padding: "6px 12px", fontSize: 12, fontWeight: 700, borderRadius: 8, cursor: "pointer",
+                  background: urlInputFor === "extra" ? BRAND.colors.primary : BRAND.colors.white,
+                  color: urlInputFor === "extra" ? BRAND.colors.white : BRAND.colors.primaryDark,
+                  border: `2px solid ${BRAND.colors.primary}`,
+                }}
+              >
+                🔗 Sumar desde una URL
+              </button>
+
+              {urlInputFor === "extra" && (
+                <div style={{ marginTop: 8, padding: 10, background: `${BRAND.colors.primary}10`, borderRadius: 8 }}>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input
+                      type="url"
+                      autoFocus
+                      value={urlDraft}
+                      onChange={(e) => setUrlDraft(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") applyUrlToExtraAssets(); }}
+                      placeholder="https://…/video.mp4  o  https://…/animacion.gif"
+                      style={{ flex: 1, padding: "7px 10px", fontSize: 12, borderRadius: 6, border: `1px solid ${BRAND.colors.lightGray}` }}
+                    />
+                    <button
+                      onClick={applyUrlToExtraAssets}
+                      disabled={urlLoading || !urlDraft.trim()}
+                      style={{
+                        padding: "7px 14px", fontSize: 12, fontWeight: 700, borderRadius: 6,
+                        border: "none", cursor: urlLoading ? "wait" : "pointer",
+                        background: BRAND.colors.primary, color: BRAND.colors.white,
+                        opacity: urlLoading || !urlDraft.trim() ? 0.5 : 1,
+                      }}
+                    >
+                      {urlLoading ? "⏳ Bajando…" : "Traer"}
+                    </button>
+                  </div>
+                  {urlError && (
+                    <div style={{ fontSize: 11, color: "#c62828", marginTop: 6, lineHeight: 1.4 }}>{urlError}</div>
+                  )}
+                  <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6, lineHeight: 1.4 }}>
+                    Tiene que ser el <strong>link directo al archivo</strong> (que termine en .mp4, .gif, .webm…).
+                    El link de una publicación de YouTube, Instagram o TikTok no sirve — ahí el video no es un archivo suelto.
+                    Máximo 100 MB.
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Lista de assets ya agregados — ahora cada uno con duración + modo */}
@@ -1265,7 +1457,7 @@ export default function NewVideoPage() {
                 Cada vez que decís una frase distinta, el panel de arriba muestra algo nuevo. Acá decidís de dónde puede sacar ese contenido (podés activar varias y se alternan).
               </p>
               <div className="flex flex-wrap gap-2 mt-2">
-                {(["asset", "unsplash", "imagen", "kinetic"] as const).map((s) => {
+                {(["asset", "unsplash", "imagen", "stock", "kinetic"] as const).map((s) => {
                   const active = (form.topStrategies ?? []).includes(s);
                   return (
                     <button
@@ -1331,6 +1523,38 @@ export default function NewVideoPage() {
               )}
               {topVisualsError && (
                 <div style={{ marginTop: 8, fontSize: 12, color: "#c62828" }}>{topVisualsError}</div>
+              )}
+
+              {/* Diagnóstico — qué le pasó a cada segmento y por qué.
+                  Sólo aparece si algo degradó: si salió todo bien no molesta. */}
+              {visualsReport && (visualsReport.resumen.degradados > 0 || visualsReport.estrategiasDescartadas.length > 0) && (
+                <details style={{ marginTop: 10, borderRadius: 8, border: "1px solid #FFCC80", background: "#FFF8E1", overflow: "hidden" }}>
+                  <summary style={{ cursor: "pointer", padding: "8px 12px", fontSize: 12, fontWeight: 700, color: "#E65100" }}>
+                    ⚠️ {visualsReport.resumen.degradados} de {visualsReport.resumen.segmentos} segmentos no salieron como estaba previsto — ver por qué
+                  </summary>
+                  <div style={{ padding: "10px 12px", fontSize: 11, color: BRAND.colors.dark, lineHeight: 1.5 }}>
+                    <div style={{ marginBottom: 8, color: BRAND.colors.gray }}>
+                      {visualsReport.resumen.conImagen} con imagen · {visualsReport.resumen.conVideo} con video · {visualsReport.resumen.soloTexto} solo texto
+                    </div>
+
+                    {visualsReport.estrategiasDescartadas.length > 0 && (
+                      <div style={{ marginBottom: 8, padding: 8, background: BRAND.colors.white, borderRadius: 6 }}>
+                        <div style={{ fontWeight: 700, marginBottom: 4 }}>Estrategias que no se usaron:</div>
+                        <ul style={{ marginLeft: 16 }}>
+                          {visualsReport.estrategiasDescartadas.map((d, i) => <li key={i}>{d}</li>)}
+                        </ul>
+                      </div>
+                    )}
+
+                    {visualsReport.diagnostics.filter((d) => !d.ok).map((d) => (
+                      <div key={d.index} style={{ padding: "4px 0", borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>
+                        <strong>{String(d.index + 1).padStart(2, "0")}</strong> ({d.atSec.toFixed(1)}s) ·
+                        {" "}pedía <strong>{d.intentado}</strong>, quedó <strong>{d.resultado}</strong>
+                        {d.motivo && <div style={{ color: "#c62828", marginTop: 2 }}>↳ {d.motivo}</div>}
+                      </div>
+                    ))}
+                  </div>
+                </details>
               )}
 
               {/* ── Editor por-visual del top panel ─────────────────────────────
@@ -1427,6 +1651,46 @@ export default function NewVideoPage() {
                                 borderRadius: 5, border: `1px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.dark,
                               }}
                             />
+                            {/* Pegar URL — se descarga server-side y entra como
+                                asset, igual que un archivo subido a mano. */}
+                            {urlInputFor === i && (
+                              <div style={{ marginBottom: 8, padding: 8, background: `${BRAND.colors.primary}10`, borderRadius: 6 }}>
+                                <div style={{ display: "flex", gap: 6 }}>
+                                  <input
+                                    type="url"
+                                    autoFocus
+                                    value={urlDraft}
+                                    onChange={(e) => setUrlDraft(e.target.value)}
+                                    onKeyDown={(e) => { if (e.key === "Enter") applyUrlToVisual(i); }}
+                                    placeholder="https://…/video.mp4  o  https://…/animacion.gif"
+                                    style={{
+                                      flex: 1, padding: "5px 8px", fontSize: 11, borderRadius: 5,
+                                      border: `1px solid ${BRAND.colors.lightGray}`,
+                                    }}
+                                  />
+                                  <button
+                                    onClick={() => applyUrlToVisual(i)}
+                                    disabled={urlLoading || !urlDraft.trim()}
+                                    style={{
+                                      padding: "5px 10px", fontSize: 11, fontWeight: 700, borderRadius: 5,
+                                      border: "none", cursor: urlLoading ? "wait" : "pointer",
+                                      background: BRAND.colors.primary, color: BRAND.colors.white,
+                                      opacity: urlLoading || !urlDraft.trim() ? 0.5 : 1,
+                                    }}
+                                  >
+                                    {urlLoading ? "⏳ Bajando…" : "Traer"}
+                                  </button>
+                                </div>
+                                {urlError && (
+                                  <div style={{ fontSize: 10, color: "#c62828", marginTop: 5, lineHeight: 1.4 }}>{urlError}</div>
+                                )}
+                                <div style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 5, lineHeight: 1.4 }}>
+                                  Tiene que ser el <strong>link directo al archivo</strong> (que termine en .mp4, .gif, .webm…).
+                                  El link de una publicación de YouTube, Instagram o TikTok no sirve.
+                                </div>
+                              </div>
+                            )}
+
                             {/* Trim de clip — solo cuando es asset de tipo video */}
                             {isVideoAsset && clipDuration > 0 && (
                               <div style={{ marginBottom: 8, padding: "6px 8px", background: `${BRAND.colors.primary}10`, borderRadius: 6 }}>
@@ -1482,6 +1746,23 @@ export default function NewVideoPage() {
                                   ✖ Quitar (usar texto)
                                 </button>
                               )}
+                              <button
+                                onClick={() => {
+                                  setUrlInputFor(urlInputFor === i ? null : i);
+                                  setUrlDraft("");
+                                  setUrlError(null);
+                                }}
+                                title="Pegá el link directo a un video o GIF y lo descargo yo. Tiene que terminar en .mp4 / .gif / .webm — el link de una publicación de YouTube o Instagram no sirve."
+                                style={{
+                                  padding: "4px 8px", fontSize: 11, fontWeight: 600,
+                                  background: urlInputFor === i ? BRAND.colors.primary : BRAND.colors.white,
+                                  color: urlInputFor === i ? BRAND.colors.white : BRAND.colors.primaryDark,
+                                  border: `1px solid ${BRAND.colors.primary}`,
+                                  borderRadius: 6, cursor: "pointer",
+                                }}
+                              >
+                                🔗 Pegar URL
+                              </button>
                               <button
                                 onClick={() => deleteTopVisual(i)}
                                 title="Elimina este segmento por completo. Durante ese tramo el panel superior queda sin contenido propio y cae al título animado."

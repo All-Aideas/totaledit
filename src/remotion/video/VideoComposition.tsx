@@ -818,6 +818,38 @@ function TopPanelDynamic({
     return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} />
   }
 
+  // ─── kind: stock (clip de Pexels por URL remota) ───────────────────────────
+  // No se descarga previamente: Remotion baja el mp4 durante el render.
+  if (active.kind === "stock" && active.videoUrl) {
+    return (
+      <div
+        style={{
+          width: "100%", height: "100%", overflow: "hidden", background: "#000",
+          position: "relative",
+          opacity: entryOpacity,
+          transform: `scale(${entryScaleVal})`,
+        }}
+      >
+        <OffthreadVideo
+          src={active.videoUrl}
+          muted
+          volume={0}
+          startFrom={Math.round((active.clipOffsetSec ?? 0) * fps)}
+          style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
+        />
+        {active.credit && !showCaption && (
+          <div style={{
+            position: "absolute", top: 8, right: 12,
+            fontSize: 11, color: "rgba(255,255,255,0.7)",
+            background: "rgba(0,0,0,0.4)", padding: "2px 8px", borderRadius: 4,
+          }}>
+            {active.credit}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // ─── kind: unsplash o imagen ───────────────────────────────────────────────
   if ((active.kind === "unsplash" || active.kind === "imagen") && active.imageUrl) {
     return (

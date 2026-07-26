@@ -56,7 +56,9 @@ export interface AssetPlacement {
 // contenido distinto al speaker (asset extra, foto Unsplash, imagen IA, o
 // tipografía animada). Se generan a partir del texto transcripto por Whisper.
 
-export type TopVisualKind = "asset" | "unsplash" | "imagen" | "kinetic";
+// "stock" = clip de video de Pexels, referenciado por URL remota (no se descarga:
+// Remotion lo baja solo en el render).
+export type TopVisualKind = "asset" | "unsplash" | "imagen" | "stock" | "kinetic";
 
 export interface TopVisual {
   atSec: number;          // segundo donde arranca este visual
@@ -66,9 +68,24 @@ export interface TopVisual {
   // Opcionales según kind:
   assetId?: string;       // si kind="asset" → id del ExtraAssetMeta
   imageUrl?: string;      // si kind="unsplash" o "imagen" → URL final (regular o data:base64)
-  query?: string;         // keyword usado para Unsplash, o prompt para Imagen
-  credit?: string;        // si Unsplash, atribución del fotógrafo
-  clipOffsetSec?: number; // trim start: segundos dentro del archivo de video a partir del cual reproducir (solo kind="asset" video)
+  videoUrl?: string;      // si kind="stock" → URL del clip remoto (mp4)
+  query?: string;         // keyword usado para Unsplash/Pexels, o prompt para Imagen
+  credit?: string;        // atribución obligatoria en Unsplash y Pexels
+  clipOffsetSec?: number; // trim start: segundos dentro del clip a partir del cual reproducir (kind="asset" video o "stock")
+}
+
+// ─── Diagnóstico por segmento ────────────────────────────────────────────────
+// Sin esto, cuando una estrategia falla el segmento cae a texto animado en
+// silencio y el usuario no tiene forma de saber por qué. Es exactamente el
+// síntoma de "el panel de arriba muestra siempre lo mismo".
+
+export interface SegmentDiagnostic {
+  index: number;          // posición del segmento
+  atSec: number;
+  intentado: TopVisualKind;   // qué estrategia le tocaba por round-robin
+  resultado: TopVisualKind;   // con qué terminó realmente
+  ok: boolean;                // false si tuvo que degradar
+  motivo?: string;            // por qué degradó, en castellano
 }
 
 // ─── AI Analysis ──────────────────────────────────────────────────────────────
@@ -96,7 +113,7 @@ export type VideoLayout = "split" | "single";
 
 // Estrategias para llenar el top panel del split-screen.
 // El usuario activa/desactiva cada una y el server alterna round-robin entre las activas.
-export type TopStrategy = "asset" | "unsplash" | "imagen" | "kinetic";
+export type TopStrategy = "asset" | "unsplash" | "imagen" | "stock" | "kinetic";
 
 // Paletas pre-definidas que reemplazan a los colores del brand kit en el render.
 // "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel, o colores personalizados.
