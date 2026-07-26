@@ -828,9 +828,9 @@ async function main() {
     } else {
       fail(
         "Dev server",
-        `Está corriendo pero la home devuelve HTTP ${code}. Casi siempre es el caché de Next corrupto: ` +
-          `paralo, borrá la carpeta .next y volvé a levantarlo. Si el proyecto vive en OneDrive, ` +
-          `excluí .next de la sincronización — el sync corrompe el caché mientras Next escribe.`
+        `Está corriendo pero la home devuelve HTTP ${code}. Casi siempre es el caché de Next corrupto ` +
+          `por haber cortado el server de golpe mientras escribía: paralo, borrá la carpeta .next y ` +
+          `volvé a levantarlo. Es seguro borrarla, se regenera sola.`
       );
     }
   }

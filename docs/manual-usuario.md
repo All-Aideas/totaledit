@@ -484,26 +484,40 @@ Una vez que el video está procesado, podés **cambiar cualquier opción y expor
 | **Un segmento no salió como esperaba** | Abrí el cartel amarillo debajo de las estrategias: dice segmento por segmento qué pedía, con qué terminó y por qué. |
 | **"Esa URL devuelve una página web"** | Pegaste el link de una publicación (YouTube/Instagram/TikTok), no el del archivo. Clic derecho sobre el video → *Copiar dirección del video*. |
 | **La estrategia 🎬 no aparece o no hace nada** | Falta `PEXELS_API_KEY` en `.env.local`. Es gratis y sin tarjeta: [pexels.com/api](https://www.pexels.com/api/). Reiniciá `npm run dev` después de pegarla. |
-| **La home (`/`) da 404 o 500 pero `/video/new` anda** | El caché de Next se corrompió. Pará el server, borrá la carpeta `.next` y volvé a levantarlo. Si el proyecto está en OneDrive, esto va a repetirse: ver la nota de abajo. |
+| **La home (`/`) da 404 o 500 pero `/video/new` anda** | El caché de Next se corrompió, casi siempre por haber cortado el server de golpe. Pará el server, borrá la carpeta `.next` y volvé a levantarlo. |
 | **Las imágenes IA dan error de cuota (429)** | La generación de imágenes de Gemini **no entra en el plan gratuito**. Hay que habilitar facturación en Google Cloud. La app degrada sola a Unsplash. |
 | **El GIF no se mueve** | Verificá que sea un `.gif` real y no un `.mp4` renombrado. En la lista de segmentos tiene que figurar como GIF. |
 | **Los subtítulos quedaron desfasados tras recortar** | No debería pasar: el recorte corre los tiempos solo. Corré `npm run qa` — tiene 15 casos que chequean justo eso. |
 
 ---
 
-## ⚠️ El proyecto está en OneDrive
+## ⚠️ El caché `.next` se puede corromper
 
-`C:\Users\riat8\OneDrive\Documents\Totaledit` está adentro de OneDrive, y eso trae un problema real:
-OneDrive sincroniza la carpeta `.next` (el caché de compilación) **mientras Next la está escribiendo**.
-El resultado son 404 o 500 fantasma en páginas que hasta hace un minuto andaban.
+Síntoma: `/video/new` responde bien pero la home (`/`) tira 404 o 500, con el archivo compilado
+presente en disco.
 
-Ya pasó en esta instalación: la home tiraba 404 con el archivo compilado presente.
+**Causa más común:** el dev server se cortó de golpe (Ctrl+C a destiempo, cerrar la terminal,
+o matar el proceso) justo mientras Next escribía el caché. Pasó dos veces durante el desarrollo,
+siempre después de frenar el server abruptamente.
 
-**Solución de fondo (recomendada):** mover el proyecto fuera de OneDrive, por ejemplo a
-`C:\Users\riat8\Proyectos\Totaledit`. Es copiar la carpeta y listo — la herramienta corre igual,
-y `node_modules` (563 paquetes) deja de sincronizarse al pedo.
+**Solución:** pará el server, borrá la carpeta `.next` y volvé a levantarlo.
 
-**Parche mientras tanto:** cuando pase, pará el server, borrá `.next` y volvé a levantarlo.
+```
+rmdir /s /q .next
+npm run dev
+```
+
+Es seguro borrarla: se regenera sola, no contiene nada tuyo.
+
+### Nota sobre la ubicación del proyecto
+
+El proyecto vive en `C:\Users\riat8\OneDrive\Documents\Totaledit`, es decir dentro de la carpeta de
+OneDrive. **Hoy no molesta**, porque OneDrive no está corriendo ni configurado para arrancar solo
+en esta máquina.
+
+Pero si algún día se activa, va a intentar sincronizar `node_modules` (1,2 GB, 563 paquetes) y el
+caché `.next` mientras Next lo escribe. En ese escenario conviene mover el proyecto a una ruta
+fuera de OneDrive, por ejemplo `C:\Users\riat8\Proyectos\Totaledit`. La herramienta corre igual.
 
 ---
 
