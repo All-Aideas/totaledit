@@ -1,6 +1,7 @@
 import { Composition } from "remotion";
 import { VideoComposition } from "./video/VideoComposition";
 import type { VideoCompositionProps } from "./video/VideoComposition";
+import { getTrimWindow } from "../lib/video-trim";
 
 const defaultProps: VideoCompositionProps = {
   videoUrl: "",
@@ -26,10 +27,15 @@ export const RemotionRoot: React.FC = () => {
         calculateMetadata={({ props }) => {
           const fps = 30;
           const p = props as unknown as VideoCompositionProps;
-          const duration = p.transcription?.duration ?? 10;
+          // La duración sale de la ventana de trim, no del video completo: si el
+          // usuario pidió del segundo 20 al 50, el render dura 30s.
+          const { durationSec } = getTrimWindow(
+            { duration: p.transcription?.duration ?? 10 },
+            p.form ?? {},
+          );
           const isVertical = p.form?.format !== "16:9";
           return {
-            durationInFrames: Math.max(30, Math.ceil(duration * fps)),
+            durationInFrames: Math.max(30, Math.ceil(durationSec * fps)),
             width: isVertical ? 1080 : 1920,
             height: isVertical ? 1920 : 1080,
             fps,

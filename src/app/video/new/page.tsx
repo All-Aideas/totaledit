@@ -5,6 +5,7 @@ import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
 import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
+import { formatSec, getTrimWindow, insertTopVisual, parseTime, suggestNewSegmentSlot } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
 // Estructura local en el cliente: además del meta, guardamos el File y un objectURL
@@ -16,7 +17,11 @@ interface ExtraAssetLocal extends ExtraAssetMeta {
 }
 
 function detectAssetKind(file: File): AssetKind {
-  return file.type.startsWith("video/") ? "video" : "image";
+  if (file.type.startsWith("video/")) return "video";
+  // Los GIF necesitan <Gif> de @remotion/gif para animarse. En el preview los
+  // assets son blob: URLs sin extensión, así que el kind hay que decidirlo acá.
+  if (file.type === "image/gif" || file.name.toLowerCase().endsWith(".gif")) return "gif";
+  return "image";
 }
 
 const defaultForm: VideoForm = {
@@ -242,6 +247,60 @@ export default function NewVideoPage() {
     });
   }, []);
 
+  // ─── Agregar / borrar / reubicar segmentos del top panel ─────────────────
+  // La IA propone una secuencia de segmentos, pero el usuario tiene que poder
+  // sumar uno propio: un momento donde quiere mostrar algo puntual que la IA no
+  // detectó. El slot sugerido cae en el hueco más grande de la línea de tiempo.
+
+  const addTopVisual = useCallback(() => {
+    setProject((p) => {
+      if (!p.analysis || !p.transcription) return p;
+      const actuales = p.analysis.topVisuals ?? [];
+      const slot = suggestNewSegmentSlot(actuales, p.transcription.duration);
+      const nuevo: TopVisual = {
+        atSec: slot.atSec,
+        durationSec: slot.durationSec,
+        kind: "kinetic",
+        text: "Segmento nuevo",
+      };
+      return { ...p, analysis: { ...p.analysis, topVisuals: insertTopVisual(actuales, nuevo) } };
+    });
+  }, []);
+
+  const deleteTopVisual = useCallback((visualIdx: number) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals) return p;
+      const visuals = p.analysis.topVisuals.filter((_, i) => i !== visualIdx);
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+    });
+  }, []);
+
+  /** Edita atSec o durationSec de un segmento y reordena si hizo falta. */
+  const setVisualTiming = useCallback((visualIdx: number, patch: { atSec?: number; durationSec?: number }) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals || !p.transcription) return p;
+      const total = p.transcription.duration;
+      const visuals = p.analysis.topVisuals
+        .map((v, i) => {
+          if (i !== visualIdx) return v;
+          const atSec = Math.max(0, Math.min(patch.atSec ?? v.atSec, Math.max(0, total - 0.5)));
+          const durationSec = Math.max(0.5, Math.min(patch.durationSec ?? v.durationSec, total - atSec));
+          return { ...v, atSec: +atSec.toFixed(2), durationSec: +durationSec.toFixed(2) };
+        })
+        .sort((a, b) => a.atSec - b.atSec);
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+    });
+  }, []);
+
+  /** Cambia el texto del segmento — es lo que se ve si queda en modo kinetic. */
+  const setVisualText = useCallback((visualIdx: number, text: string) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals) return p;
+      const visuals = p.analysis.topVisuals.map((v, i) => (i === visualIdx ? { ...v, text } : v));
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+    });
+  }, []);
+
   // Cleanup de los object URLs al desmontar
   useEffect(() => {
     return () => {
@@ -251,8 +310,15 @@ export default function NewVideoPage() {
   }, []);
 
   const FPS = 30;
+  // La duración del preview sale de la ventana de trim, igual que en el export
+  // (Root.tsx usa getTrimWindow), para que el Player muestre exactamente el clip
+  // que se va a renderizar.
+  const trimWin = getTrimWindow(
+    { duration: project.transcription?.duration ?? 10 },
+    project.form ?? defaultForm,
+  );
   const totalFrames = project.transcription
-    ? Math.ceil(project.transcription.duration * FPS)
+    ? Math.max(30, Math.ceil(trimWin.durationSec * FPS))
     : 300;
 
   // ─── Upload + transcribe ──────────────────────────────────────────────────
@@ -700,6 +766,50 @@ export default function NewVideoPage() {
               </table>
             </div>
 
+            {/* Recorte in/out */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                ✂️ Recortar: elegí desde y hasta qué segundo
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>El panel <strong>Recorte del video</strong> aparece recién <em>después</em> de subir el video (necesita saber cuánto dura).</li>
+                <li>Escribí los tiempos como <code style={{ background: BRAND.colors.lightGray, padding: "1px 6px", borderRadius: 4 }}>1:20</code> o como <code style={{ background: BRAND.colors.lightGray, padding: "1px 6px", borderRadius: 4 }}>80</code> — son lo mismo.</li>
+                <li>Ejemplo: <strong>Desde 0:20 · Hasta 0:50</strong> exporta un clip de 30 segundos.</li>
+                <li>Los subtítulos, efectos y visuales del panel superior se recortan y se corren solos. No hay que reajustar nada a mano.</li>
+                <li>El preview de la derecha ya muestra el tramo recortado: lo que ves es lo que se exporta.</li>
+                <li><strong>↺ Video completo</strong> deshace el recorte.</li>
+              </ul>
+            </div>
+
+            {/* Audio en off */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🎙️ Audio en off (voz sin cámara)
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Tildalo cuando <strong>no se ve a nadie hablando</strong> — solo se escucha la narración.</li>
+                <li>Los visuales pasan a ocupar la <strong>pantalla completa</strong> en vez de media pantalla.</li>
+                <li>Del video original se usa <strong>únicamente el audio</strong>.</li>
+                <li>Anula la opción de <em>Layout</em>: no importa si elegiste Split o Pantalla completa.</li>
+                <li>El export es más rápido, porque no hay que decodificar la imagen del video.</li>
+              </ul>
+            </div>
+
+            {/* Segmentos del panel superior */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                ➕ Agregar y editar segmentos
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>.</li>
+                <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo.</li>
+                <li>En cada segmento podés cambiar <strong>cuándo entra</strong> y <strong>cuánto dura</strong>, y el texto que se muestra.</li>
+                <li><strong>📎 Foto, GIF o video</strong> reemplaza lo que eligió la IA con un archivo tuyo. Los <strong>GIF se reproducen animados</strong>.</li>
+                <li><strong>🗑 Borrar segmento</strong> lo elimina; ese tramo queda con el título animado.</li>
+                <li>Los segmentos se reordenan solos por tiempo, no importa en qué orden los agregues.</li>
+              </ul>
+            </div>
+
             {/* Reiniciar todo */}
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -709,7 +819,7 @@ export default function NewVideoPage() {
                 <li><strong>Frená el servidor de Next.js</strong> — en la terminal donde corre <code style={{ background: BRAND.colors.lightGray, padding: "1px 6px", borderRadius: 4 }}>npm run dev</code> apretá <kbd>Ctrl + C</kbd>.</li>
                 <li><strong>Cerrá la pestaña</strong> de localhost:3000 en el navegador.</li>
                 <li><strong>Abrí una terminal nueva</strong> y ubicate en el proyecto:
-                  <pre style={{ background: BRAND.colors.lightGray, padding: 8, borderRadius: 6, fontSize: 12, marginTop: 4 }}>cd C:\Users\ASUS\Documents\TotalEdit</pre>
+                  <pre style={{ background: BRAND.colors.lightGray, padding: 8, borderRadius: 6, fontSize: 12, marginTop: 4 }}>cd C:\Users\riat8\OneDrive\Documents\Totaledit</pre>
                 </li>
                 <li><strong>Verificá <code>.env.local</code></strong> — debe tener <code>GROQ_API_KEY</code> y <code>GEMINI_API_KEY</code> seteadas (sin espacios, sin comillas).</li>
                 <li><strong>Levantá el server</strong>:
@@ -739,8 +849,11 @@ export default function NewVideoPage() {
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“GROQ_API_KEY no configurado”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Faltó setear la key en <code>.env.local</code>. Pegala y reiniciá <code>npm run dev</code>.</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Trabado en “🎙️ Transcribiendo”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Probablemente Groq tardó o se cortó. Refrescá y reintentá. Si persiste, mirá la consola del navegador (F12).</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“Error analizando con Gemini”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Cuota de Gemini agotada o <code>GEMINI_API_KEY</code> mal seteada.</td></tr>
-                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Imágenes IA con naranjas raros</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Ya forzamos paleta oficial (#FFA800 / #FF6F00) en el prompt. Si insiste, regenerá una vez más; Imagen 3 es estocástico.</td></tr>
-                  <tr><td style={{ padding: 6 }}>Export MP4 falla / timeout</td><td style={{ padding: 6 }}>Probá con un clip más corto (&lt; 30s). Render largo = mucho frame.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Imágenes IA con naranjas raros</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Ya forzamos paleta oficial (#FFA800 / #FF6F00) en el prompt. Si insiste, regenerá una vez más; el modelo de imagen es estocástico.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>El panel de arriba muestra siempre lo mismo</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Los visuales no se generaron y cayó al título animado. Tocá <strong>🔁 Regenerar visuales del top</strong>. Si sigue, corré <code>npm run qa</code> en la terminal.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Las imágenes IA dan error de cuota</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>La generación de imágenes de Gemini no entra en el plan gratuito. Hay que habilitar facturación en Google Cloud. Mientras tanto usa Unsplash solo.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>El GIF no se mueve</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Verificá que el archivo sea <code>.gif</code> real y no un <code>.mp4</code> renombrado. En la lista de segmentos tiene que decir GIF.</td></tr>
+                  <tr><td style={{ padding: 6 }}>Export MP4 falla / timeout</td><td style={{ padding: 6 }}>Probá con un clip más corto (&lt; 30s), o usá el <strong>Recorte del video</strong> para exportar solo el tramo que te interesa.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -834,7 +947,8 @@ export default function NewVideoPage() {
               Material extra (opcional)
             </label>
             <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 4, marginBottom: 8 }}>
-              Imágenes o videos cortos que la IA va a intercalar como b-roll en los momentos relevantes.
+              Imágenes, GIFs o videos cortos que la IA va a intercalar como b-roll en los momentos relevantes.
+              Los GIFs se reproducen animados, no como imagen fija.
             </div>
 
             <div
@@ -855,15 +969,15 @@ export default function NewVideoPage() {
             >
               <div style={{ fontSize: 24 }}>📎</div>
               <div style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.dark, marginTop: 4 }}>
-                Sumar imágenes o videos
+                Sumar imágenes, GIFs o videos
               </div>
               <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2 }}>
-                JPG, PNG, MP4, MOV — hasta 50MB c/u
+                JPG, PNG, GIF, MP4, MOV — hasta 50MB c/u
               </div>
               <input
                 ref={extraFileRef}
                 type="file"
-                accept="image/*,video/*"
+                accept="image/*,image/gif,video/*"
                 multiple
                 style={{ display: "none" }}
                 onChange={(e) => {
@@ -1040,10 +1154,109 @@ export default function NewVideoPage() {
             <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6 }}>
               Split divide vertical 50/50: arriba aparecen imágenes/animaciones generadas a partir del texto que decís (Whisper); abajo se ve el speaker.
             </p>
+
+            {/* Audio en off — no hay nadie en cámara, el visual ocupa todo */}
+            <label
+              title="Activalo cuando el video es una voz en off: no se ve a nadie hablando, solo se escucha la narración. En vez de reservar media pantalla para la cara del speaker, los visuales del panel superior pasan a ocupar todo el cuadro. Del video original se usa únicamente el audio."
+              style={{
+                display: "flex", alignItems: "flex-start", gap: 8, marginTop: 12,
+                padding: "10px 12px", borderRadius: 8, cursor: "pointer",
+                border: `2px solid ${form.voiceOver ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                background: form.voiceOver ? `${BRAND.colors.primary}15` : BRAND.colors.white,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={form.voiceOver ?? false}
+                onChange={(e) => setForm({ voiceOver: e.target.checked })}
+                style={{ marginTop: 2, accentColor: BRAND.colors.primary }}
+              />
+              <span>
+                <span style={{ fontSize: 13, fontWeight: 700, color: form.voiceOver ? BRAND.colors.primaryDark : BRAND.colors.dark }}>
+                  🎙️ Audio en off (no se ve a nadie en cámara)
+                </span>
+                <span style={{ display: "block", fontSize: 11, color: BRAND.colors.gray, marginTop: 2, lineHeight: 1.4 }}>
+                  Los visuales ocupan la pantalla completa y del video original se usa solo el audio.
+                  Anula el Layout de arriba. Como no se decodifica la imagen del video, el export es más rápido.
+                </span>
+              </span>
+            </label>
           </div>
 
-          {/* Top strategies — qué generar para el panel superior del split */}
-          {(form.layout ?? "split") === "split" && (
+          {/* Recorte in/out — qué tramo del video original se exporta */}
+          {project.transcription && (
+            <div className="mb-6">
+              <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                Recorte del video
+              </label>
+              <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 4, marginBottom: 8 }}>
+                Elegí desde y hasta qué segundo se exporta. Podés escribir <code>1:20</code> o <code>80</code>, es lo mismo.
+                Los subtítulos, efectos y visuales se recortan y se corren solos.
+              </p>
+
+              <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
+                {([
+                  { key: "trimStartSec" as const, label: "Desde", value: form.trimStartSec ?? 0 },
+                  { key: "trimEndSec" as const, label: "Hasta", value: form.trimEndSec ?? project.transcription.duration },
+                ]).map(({ key, label, value }) => (
+                  <div key={key}>
+                    <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, marginBottom: 3 }}>{label}</div>
+                    <input
+                      type="text"
+                      defaultValue={formatSec(value)}
+                      key={`${key}-${value}`}
+                      onBlur={(e) => {
+                        const parsed = parseTime(e.target.value);
+                        if (parsed === null) {
+                          e.target.value = formatSec(value);
+                          return;
+                        }
+                        setForm({ [key]: parsed } as Partial<VideoForm>);
+                      }}
+                      style={{
+                        width: 90, padding: "8px 10px", borderRadius: 8, fontSize: 14, fontWeight: 700,
+                        border: `2px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.dark,
+                        fontFamily: "monospace",
+                      }}
+                    />
+                  </div>
+                ))}
+
+                <div style={{
+                  padding: "8px 12px", borderRadius: 8,
+                  background: `${BRAND.colors.primary}15`,
+                  border: `1px solid ${BRAND.colors.primary}`,
+                }}>
+                  <div style={{ fontSize: 11, color: BRAND.colors.gray }}>Dura</div>
+                  <div style={{ fontSize: 15, fontWeight: 800, color: BRAND.colors.primaryDark, fontFamily: "monospace" }}>
+                    {formatSec(trimWin.durationSec)}
+                  </div>
+                </div>
+
+                {trimWin.isTrimmed && (
+                  <button
+                    onClick={() => setForm({ trimStartSec: undefined, trimEndSec: undefined })}
+                    title="Vuelve a exportar el video completo."
+                    style={{
+                      padding: "8px 12px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                      background: BRAND.colors.white, color: BRAND.colors.gray,
+                      border: `1px solid ${BRAND.colors.lightGray}`,
+                    }}
+                  >
+                    ↺ Video completo
+                  </button>
+                )}
+              </div>
+
+              <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 8 }}>
+                Original: {formatSec(project.transcription.duration)} · el preview de la derecha ya muestra el tramo recortado.
+              </p>
+            </div>
+          )}
+
+          {/* Top strategies — qué generar para el panel superior.
+              También aplica en audio en off, donde el visual ocupa todo el cuadro. */}
+          {((form.layout ?? "split") === "split" || form.voiceOver) && (
             <div className="mb-6">
               <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
                 Visual del panel superior
@@ -1126,8 +1339,20 @@ export default function NewVideoPage() {
                    (cae a texto animado). */}
               {project.analysis?.topVisuals && project.analysis.topVisuals.length > 0 && (
                 <div style={{ marginTop: 16, padding: 12, borderRadius: 10, background: "#FAFAFA", border: `1px solid ${BRAND.colors.lightGray}` }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
-                    Corregir visuales (segmento por segmento)
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
+                      Corregir visuales ({project.analysis.topVisuals.length} segmentos)
+                    </div>
+                    <button
+                      onClick={addTopVisual}
+                      title="Agrega un segmento nuevo al panel superior, además de los que eligió la IA. Se ubica solo en el hueco más grande de la línea de tiempo; después le ajustás el inicio, la duración y qué se ve."
+                      style={{
+                        padding: "6px 12px", borderRadius: 8, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                        background: BRAND.colors.primary, color: BRAND.colors.white, border: "none",
+                      }}
+                    >
+                      ➕ Agregar segmento
+                    </button>
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 360, overflowY: "auto" }}>
                     {project.analysis.topVisuals.map((v, i) => {
@@ -1158,12 +1383,50 @@ export default function NewVideoPage() {
                           </div>
                           {/* Info + actions */}
                           <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 2 }}>
-                              {String(i + 1).padStart(2, "0")} · {v.atSec.toFixed(1)}s–{(v.atSec + v.durationSec).toFixed(1)}s · {kindLabel}
+                            <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 4 }}>
+                              {String(i + 1).padStart(2, "0")} · {kindLabel}
                             </div>
-                            <div style={{ fontSize: 12, color: BRAND.colors.dark, lineHeight: 1.3, marginBottom: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={v.text}>
-                              {v.text}
+
+                            {/* Tiempos editables: el usuario decide cuándo entra
+                                y cuánto dura cada segmento, no solo la IA. */}
+                            <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: 10, color: BRAND.colors.gray }}>Entra en</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={Math.max(0, (project.transcription?.duration ?? 0) - 0.5)}
+                                step={0.5}
+                                value={v.atSec}
+                                onChange={(e) => setVisualTiming(i, { atSec: parseFloat(e.target.value) })}
+                                style={{ width: 62, padding: "3px 6px", fontSize: 11, borderRadius: 5, border: `1px solid ${BRAND.colors.lightGray}`, fontFamily: "monospace" }}
+                              />
+                              <span style={{ fontSize: 10, color: BRAND.colors.gray }}>s · dura</span>
+                              <input
+                                type="number"
+                                min={0.5}
+                                step={0.5}
+                                value={v.durationSec}
+                                onChange={(e) => setVisualTiming(i, { durationSec: parseFloat(e.target.value) })}
+                                style={{ width: 62, padding: "3px 6px", fontSize: 11, borderRadius: 5, border: `1px solid ${BRAND.colors.lightGray}`, fontFamily: "monospace" }}
+                              />
+                              <span style={{ fontSize: 10, color: BRAND.colors.gray }}>
+                                s · hasta {formatSec(v.atSec + v.durationSec)}
+                              </span>
                             </div>
+
+                            {/* El texto es lo que se ve cuando el segmento queda
+                                en modo texto animado, y el pie de foto si no. */}
+                            <input
+                              type="text"
+                              value={v.text}
+                              onChange={(e) => setVisualText(i, e.target.value)}
+                              placeholder="Texto del segmento"
+                              title="Lo que se muestra si el segmento queda en modo texto animado. También se usa como pie de foto cuando los subtítulos están apagados."
+                              style={{
+                                width: "100%", padding: "4px 8px", fontSize: 12, marginBottom: 6,
+                                borderRadius: 5, border: `1px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.dark,
+                              }}
+                            />
                             {/* Trim de clip — solo cuando es asset de tipo video */}
                             {isVideoAsset && clipDuration > 0 && (
                               <div style={{ marginBottom: 8, padding: "6px 8px", background: `${BRAND.colors.primary}10`, borderRadius: 6 }}>
@@ -1193,10 +1456,10 @@ export default function NewVideoPage() {
                                 border: `1px solid ${BRAND.colors.primary}`,
                                 borderRadius: 6, cursor: "pointer",
                               }}>
-                                📎 Foto o video
+                                📎 Foto, GIF o video
                                 <input
                                   type="file"
-                                  accept="image/*,video/*"
+                                  accept="image/*,image/gif,video/*"
                                   style={{ display: "none" }}
                                   onChange={(e) => {
                                     const f = e.target.files?.[0];
@@ -1219,6 +1482,19 @@ export default function NewVideoPage() {
                                   ✖ Quitar (usar texto)
                                 </button>
                               )}
+                              <button
+                                onClick={() => deleteTopVisual(i)}
+                                title="Elimina este segmento por completo. Durante ese tramo el panel superior queda sin contenido propio y cae al título animado."
+                                style={{
+                                  padding: "4px 8px", fontSize: 11, fontWeight: 600,
+                                  background: BRAND.colors.white,
+                                  color: "#c62828",
+                                  border: "1px solid #ef9a9a",
+                                  borderRadius: 6, cursor: "pointer",
+                                }}
+                              >
+                                🗑 Borrar segmento
+                              </button>
                             </div>
                           </div>
                         </div>

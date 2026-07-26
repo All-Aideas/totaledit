@@ -11,8 +11,10 @@ import {
   spring,
   Sequence,
 } from "remotion";
+import { Gif } from "@remotion/gif";
 import { loadFont } from "@remotion/google-fonts/Montserrat";
 import { BRAND } from "../../lib/brand";
+import { applyTrim } from "../../lib/video-trim";
 
 // Carga Montserrat para preview + render server-side (Lambda/CLI export)
 loadFont();
@@ -54,6 +56,15 @@ function getPaletteColors(palette?: ColorPalette, custom?: CustomPaletteColors):
         navy: BRAND.colors.navy,
       };
   }
+}
+
+/**
+ * Detecta GIFs por URL. Sirve para imágenes que no pasan por `extraAssets` y
+ * por lo tanto no tienen un `kind` declarado (fotos de Unsplash, imágenes IA,
+ * o cualquier URL remota que el usuario pegue).
+ */
+function isGifUrl(url: string): boolean {
+  return /\.gif($|\?)/i.test(url) || url.startsWith("data:image/gif");
 }
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -773,7 +784,7 @@ function TopPanelDynamic({
           }}
         >
           {asset.kind === "image" ? (
-            // Ken Burns wrapper: solo en imágenes (en video queda mareador)
+            // Ken Burns wrapper: solo en imágenes fijas (en video o gif queda mareador)
             <div
               style={{
                 width: "100%", height: "100%",
@@ -784,6 +795,13 @@ function TopPanelDynamic({
             >
               <Img src={asset.url} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }} />
             </div>
+          ) : asset.kind === "gif" ? (
+            // <Gif> de @remotion/gif reproduce todos los frames y los sincroniza
+            // con el timeline. Un <Img> con .gif congelaría el primer frame.
+            <Gif
+              src={asset.url}
+              style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
+            />
           ) : (
             <OffthreadVideo
               src={asset.url}
@@ -811,17 +829,25 @@ function TopPanelDynamic({
           transform: `scale(${entryScaleVal})`,
         }}
       >
-        {/* Ken Burns wrapper sobre la imagen */}
-        <div
-          style={{
-            width: "100%", height: "100%",
-            transform: kbTransform,
-            transformOrigin: "center center",
-            willChange: "transform",
-          }}
-        >
-          <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }} />
-        </div>
+        {/* Ken Burns wrapper sobre la imagen. Los GIFs van con <Gif> y sin Ken
+            Burns: ya tienen movimiento propio y sumarle zoom marea. */}
+        {isGifUrl(active.imageUrl) ? (
+          <Gif
+            src={active.imageUrl}
+            style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
+          />
+        ) : (
+          <div
+            style={{
+              width: "100%", height: "100%",
+              transform: kbTransform,
+              transformOrigin: "center center",
+              willChange: "transform",
+            }}
+          >
+            <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }} />
+          </div>
+        )}
         {/* Caption con la frase del segmento — sólo si los subtítulos globales
             están apagados (sino se ve duplicado: uno acá y otro al centro/abajo). */}
         {showCaption && (
@@ -865,6 +891,7 @@ function TopPanelDynamic({
 
 function BottomPanelSpeaker({
   videoUrl,
+  videoStartFrom = 0,
   hasBW,
   zoomScale,
   posX = 50,
@@ -872,6 +899,7 @@ function BottomPanelSpeaker({
   colorFilter = "none",
 }: {
   videoUrl: string;
+  videoStartFrom?: number;
   hasBW: boolean;
   zoomScale: number;
   posX?: number;
@@ -894,6 +922,7 @@ function BottomPanelSpeaker({
           MEDIA_ELEMENT_ERROR Format error de Chromium con codecs no soportados. */}
       <OffthreadVideo
         src={videoUrl}
+        startFrom={videoStartFrom}
         style={{
           width: "100%",
           height: "100%",
@@ -912,6 +941,7 @@ function BottomPanelSpeaker({
 
 function SplitLayout({
   videoUrl,
+  videoStartFrom = 0,
   analysis,
   form,
   extraAssets,
@@ -921,6 +951,7 @@ function SplitLayout({
   fsProgress = 0,
 }: {
   videoUrl: string;
+  videoStartFrom?: number;
   analysis: VideoAnalysis;
   form: VideoForm;
   extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
@@ -975,7 +1006,7 @@ function SplitLayout({
           zIndex: 6,
         }}
       >
-        <BottomPanelSpeaker videoUrl={videoUrl} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} colorFilter={form.bottomFilter} />
+        <BottomPanelSpeaker videoUrl={videoUrl} videoStartFrom={videoStartFrom} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} colorFilter={form.bottomFilter} />
       </div>
 
       {/* Línea divisoria — usa el primary de la paleta activa. Se desvanece en fullscreen. */}
@@ -995,16 +1026,72 @@ function SplitLayout({
   );
 }
 
+// ─── Voice-over layout: visuales a pantalla completa, del video sólo el audio ─
+//
+// Para videos narrados donde no hay nadie en cámara. El video original no se
+// muestra: se monta con <Audio>, que Remotion sabe extraer de un archivo de
+// video. Todo el cuadro queda para los visuales del panel superior.
+//
+// Ventaja secundaria: al no decodificar frames del video original, el render es
+// bastante más liviano que en split.
+
+function VoiceOverLayout({
+  videoUrl,
+  videoStartFrom = 0,
+  analysis,
+  form,
+  extraAssets,
+  primary,
+  primaryDark,
+  navy,
+}: {
+  videoUrl: string;
+  videoStartFrom?: number;
+  analysis: VideoAnalysis;
+  form: VideoForm;
+  extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
+  primary: string;
+  primaryDark: string;
+  navy: string;
+}) {
+  const { hasBW } = useActiveEffects(analysis, form);
+
+  return (
+    <AbsoluteFill style={{ background: "#000" }}>
+      {/* Audio del video original. Sin esto la voz en off se perdería, porque no
+          hay ningún <OffthreadVideo> montado que la aporte. */}
+      <Audio src={videoUrl} startFrom={videoStartFrom} />
+
+      <TopPanelDynamic
+        analysis={analysis}
+        extraAssets={extraAssets}
+        hasBW={hasBW}
+        primary={primary}
+        primaryDark={primaryDark}
+        navy={navy}
+        showCaption={form.subtitleStyle === "none"}
+        posX={form.topPosX}
+        posY={form.topPosY}
+        colorFilter={form.topFilter}
+        kenBurns={form.kenBurns}
+        kenBurnsIntensity={form.kenBurnsIntensity}
+      />
+    </AbsoluteFill>
+  );
+}
+
 // ─── Single layout: video full-frame con efectos en el Video real ────────────
 
 function SingleLayout({
   videoUrl,
+  videoStartFrom = 0,
   analysis,
   form,
   extraAssets,
   primary,
 }: {
   videoUrl: string;
+  videoStartFrom?: number;
   analysis: VideoAnalysis;
   form: VideoForm;
   extraAssets: Record<string, { url: string; kind: AssetKind }>;
@@ -1018,6 +1105,7 @@ function SingleLayout({
     <AbsoluteFill style={{ background: "#000" }}>
       <OffthreadVideo
         src={videoUrl}
+        startFrom={videoStartFrom}
         style={{
           width: "100%", height: "100%",
           objectFit: "cover",
@@ -1051,6 +1139,8 @@ function SingleLayout({
               <div style={wrapperStyle}>
                 {asset.kind === "image" ? (
                   <Img src={asset.url} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
+                ) : asset.kind === "gif" ? (
+                  <Gif src={asset.url} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
                 ) : (
                   <OffthreadVideo src={asset.url} muted volume={0} style={{ width: "100%", height: "100%", objectFit: "cover", filter: filterStyle }} />
                 )}
@@ -1065,13 +1155,33 @@ function SingleLayout({
 
 // ─── Main composition ─────────────────────────────────────────────────────────
 
-export function VideoComposition({ videoUrl, transcription, analysis, form, extraAssets, musicUrl }: VideoCompositionProps) {
+export function VideoComposition({
+  videoUrl,
+  transcription: rawTranscription,
+  analysis: rawAnalysis,
+  form,
+  extraAssets,
+  musicUrl,
+}: VideoCompositionProps) {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
   const assets = extraAssets ?? {};
-  const layout = form.layout ?? "split";
   const showWatermark = form.showWatermark ?? true;
   const { primary, primaryDark, navy } = getPaletteColors(form.palette, form.customPalette);
+
+  // ─── Trim (in / out) ────────────────────────────────────────────────────────
+  // Corre toda la línea de tiempo al nuevo cero. Se hace acá adentro y no en el
+  // caller para que preview y export usen exactamente la misma lógica.
+  const { transcription, analysis, win } = applyTrim(rawTranscription, rawAnalysis, form);
+  // El video original tiene que arrancar en el segundo elegido, no en el 0.
+  const videoStartFrom = Math.round(win.startSec * fps);
+
+  // ─── Audio en off ───────────────────────────────────────────────────────────
+  // Sin hablante en cámara no tiene sentido reservar medio cuadro para su cara:
+  // los visuales pasan a pantalla completa y del video original queda sólo el
+  // audio, que se monta aparte con <Audio>.
+  const voiceOver = form.voiceOver ?? false;
+  const layout = voiceOver ? "voiceover" : (form.layout ?? "split");
 
   const subtitlePosition =
     form.subtitlePosition ?? (layout === "split" ? "middle" : "bottom");
@@ -1145,9 +1255,21 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
         <Audio src={musicUrl} volume={musicVolume} loop />
       )}
 
-      {layout === "split" ? (
+      {layout === "voiceover" ? (
+        <VoiceOverLayout
+          videoUrl={videoUrl}
+          videoStartFrom={videoStartFrom}
+          analysis={analysis}
+          form={form}
+          extraAssets={assets}
+          primary={primary}
+          primaryDark={primaryDark}
+          navy={navy}
+        />
+      ) : layout === "split" ? (
         <SplitLayout
           videoUrl={videoUrl}
+          videoStartFrom={videoStartFrom}
           analysis={analysis}
           form={form}
           extraAssets={assets}
@@ -1159,6 +1281,7 @@ export function VideoComposition({ videoUrl, transcription, analysis, form, extr
       ) : (
         <SingleLayout
           videoUrl={videoUrl}
+          videoStartFrom={videoStartFrom}
           analysis={analysis}
           form={form}
           extraAssets={assets}

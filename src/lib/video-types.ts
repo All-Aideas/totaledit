@@ -27,7 +27,11 @@ export interface VideoEffect {
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
 
-export type AssetKind = "image" | "video";
+// "gif" se separa de "image" porque necesita <Gif> de @remotion/gif para
+// animarse: un <Img> con un .gif muestra sólo el primer frame en el render.
+// No alcanza con mirar la extensión del archivo — en el preview los assets son
+// blob: URLs sin extensión.
+export type AssetKind = "image" | "gif" | "video";
 export type AssetMode = "fullscreen" | "overlay";
 
 export interface ExtraAssetMeta {
@@ -152,6 +156,15 @@ export interface VideoForm {
   // Animación Ken Burns (zoom/paneo lento sobre imágenes del panel superior)
   kenBurns?: boolean;                    // default true — anima las imágenes fijas
   kenBurnsIntensity?: number;            // 1.0-1.3, default 1.08 (zoom máximo)
+  // Trim del video original: qué tramo se exporta. Los timestamps son del video
+  // ORIGINAL; applyTrim() en src/lib/video-trim.ts los corre al nuevo cero.
+  // Ej: trimStartSec 20 + trimEndSec 50 → un clip de 30s.
+  trimStartSec?: number;                 // default 0
+  trimEndSec?: number;                   // default = duración total
+  // Audio en off / voz en off: no hay hablante en cámara, así que no tiene
+  // sentido reservar medio cuadro para su cara. Los visuales pasan a pantalla
+  // completa y del video original sólo se usa el audio.
+  voiceOver?: boolean;                   // default false
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────

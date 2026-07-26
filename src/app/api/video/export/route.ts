@@ -27,7 +27,11 @@ function startTmpServer(tmpDir: string): Promise<{ baseUrl: string; close: () =>
           ext === ".mp4" || ext === ".mov" ? "video/mp4" :
           ext === ".webm" ? "video/webm" :
           ext === ".png" ? "image/png" :
+          ext === ".gif" ? "image/gif" :
+          ext === ".webp" ? "image/webp" :
           ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" :
+          ext === ".mp3" ? "audio/mpeg" :
+          ext === ".wav" ? "audio/wav" :
           "application/octet-stream";
         res.setHeader("Content-Type", contentType);
         res.setHeader("Content-Length", String(st.size));
@@ -139,7 +143,8 @@ export async function POST(req: NextRequest) {
       const blob = fd.get(`extra_${m.id}`);
       if (!(blob instanceof Blob)) continue;
       const ext = m.filename.includes(".") ? m.filename.slice(m.filename.lastIndexOf(".")) : "";
-      const assetFilename = `${m.id}${ext || (m.kind === "image" ? ".png" : ".mp4")}`;
+      const fallbackExt = m.kind === "video" ? ".mp4" : m.kind === "gif" ? ".gif" : ".png";
+      const assetFilename = `${m.id}${ext || fallbackExt}`;
       const assetPath = path.join(tmpDir, assetFilename);
       const assetBuf = Buffer.from(await blob.arrayBuffer());
       await fs.writeFile(assetPath, assetBuf);
