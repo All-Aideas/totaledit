@@ -60,6 +60,9 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Audio en off** — para narración sin nadie en cámara: los visuales pasan a pantalla completa y del video original se usa sólo el audio. Anula el layout y acelera el render
 - **Agregar / borrar segmentos del panel superior** — además de corregir los que propone la IA, sumás los tuyos con ➕; el slot cae solo en el hueco más grande. Inicio, duración y texto editables por segmento
 - **GIFs animados** — soportados como material extra y por segmento, vía `@remotion/gif` (un `<Img>` con un .gif congelaría el primer frame)
+- **Videos de stock (Pexels)** — nueva estrategia 🎬 del panel superior: busca un clip por segmento y lo recorta. Gratis, sin facturación, con atribución automática. Alternativa barata a generar video con IA
+- **Traer material desde una URL** — pegás el link directo a un video/GIF y `/api/media/fetch` lo baja server-side (el browser no puede por CORS). Valida tipo, tamaño (100 MB) y bloquea destinos de red local
+- **Diagnóstico por segmento** — cuando una estrategia falla, la respuesta de `segment-visuals` dice qué pedía cada segmento, con qué terminó y por qué. El front lo muestra en un panel plegable. Antes degradaba en silencio, que era justamente el síntoma de "el panel muestra siempre lo mismo"
 
 ### 🏠 Home dashboard
 - Stats del historial en tiempo real (publicaciones + slides)
@@ -131,14 +134,18 @@ npm run dev
 ### Variables de entorno
 
 ```env
-GEMINI_API_KEY=           # Google AI Studio — gemini-2.5-flash
+GEMINI_API_KEY=           # Google AI Studio — texto + imágenes IA
 UNSPLASH_ACCESS_KEY=      # Unsplash Developers — fotos de fondo
 GROQ_API_KEY=             # Groq Console — Whisper API ultra rápida
+PEXELS_API_KEY=           # Pexels — videos de stock (opcional, gratis, sin tarjeta)
 ```
 
 - Gemini: https://aistudio.google.com/app/apikey
 - Unsplash: https://unsplash.com/developers — copiá la **Access key**, no la Secret key (una Secret da 401)
 - Groq: https://console.groq.com/keys
+- Pexels: https://www.pexels.com/api/ — **opcional**. Habilita la estrategia 🎬 de videos de stock
+  en el panel superior. Gratis y sin tarjeta: 200 req/hora, 20.000/mes, uso comercial. Sin la key
+  esa estrategia queda apagada y el resto funciona igual.
 
 > **Imágenes IA y facturación:** el texto de Gemini anda con el free tier, pero la **generación de
 > imágenes no**: sin facturación habilitada en el proyecto de Google Cloud de la key, todos los

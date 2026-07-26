@@ -275,6 +275,48 @@ El botón **"➕ Agregar segmento"** (arriba a la derecha de la lista) suma un s
 
 ---
 
+### Paso 5.54 (opcional): Traer un video o GIF desde una URL
+
+Si el material que querés usar ya está en internet, no hace falta que lo bajes a mano.
+
+- En **Material extra** → botón **"🔗 Sumar desde una URL"**.
+- También hay uno **por segmento**, en la lista de *Corregir visuales* → **"🔗 Pegar URL"**.
+
+Pegás el link, el server lo descarga y queda como si lo hubieras subido vos.
+
+> **Tiene que ser el link directo al archivo** — que termine en `.mp4`, `.gif`, `.webm`, `.mov`, `.png` o `.jpg`.
+> **No sirve** el link de una publicación de YouTube, Instagram o TikTok: ahí el video no es un archivo suelto.
+> Si pegás uno, la herramienta te lo dice con ese mismo mensaje en vez de fallar en silencio.
+
+Para encontrar el link directo: clic derecho sobre el video → *"Copiar dirección del video"*.
+
+Límite: 100 MB por archivo.
+
+---
+
+### Paso 5.545 (opcional): Que salga a buscar videos solo (Pexels)
+
+Es una **estrategia más** del panel superior, al lado de Unsplash e Imagen IA: **🎬 Videos de stock**.
+Por cada segmento busca un video corto relacionado con lo que estás diciendo y lo recorta al largo del segmento.
+
+**Cómo se habilita** (es distinto a las imágenes de Gemini — acá **no hace falta tarjeta ni facturación**):
+
+1. Entrá a [pexels.com/api](https://www.pexels.com/api/) y creá una cuenta gratis.
+2. Copiá la API key.
+3. Pegala en `.env.local`:
+   ```
+   PEXELS_API_KEY=tu_key_aca
+   ```
+4. Reiniciá `npm run dev`.
+5. En el form, tildá **🎬 Videos de stock**.
+
+Son 200 búsquedas por hora y 20.000 por mes, gratis, con uso comercial permitido.
+La atribución al autor aparece sola arriba a la derecha del clip (la licencia de Pexels la exige).
+
+> Si la key falta, el botón 🎬 queda apagado y el aviso amarillo te dice exactamente eso.
+
+---
+
 ### Paso 5.55 (opcional): Recortar el video (desde / hasta)
 
 El panel **"Recorte del video"** aparece **después** de subir el video, porque necesita saber cuánto dura.
@@ -439,9 +481,29 @@ Una vez que el video está procesado, podés **cambiar cualquier opción y expor
 | Imágenes IA con tonos naranjas raros | Ya forzamos paleta oficial (`#FFA800` / `#FF6F00`) en el prompt. Si insiste, regenerá: el modelo es estocástico. |
 | Material extra no aparece en el video | Verificá que tocaste **"↻ Re-analizar con estos extras"** después de subirlos (el primer análisis no los ve). |
 | **El panel de arriba muestra siempre lo mismo** | Los visuales no se generaron y cayó al título animado. Tocá **"🔁 Regenerar visuales del top"**. Si sigue, corré `npm run qa`. |
+| **Un segmento no salió como esperaba** | Abrí el cartel amarillo debajo de las estrategias: dice segmento por segmento qué pedía, con qué terminó y por qué. |
+| **"Esa URL devuelve una página web"** | Pegaste el link de una publicación (YouTube/Instagram/TikTok), no el del archivo. Clic derecho sobre el video → *Copiar dirección del video*. |
+| **La estrategia 🎬 no aparece o no hace nada** | Falta `PEXELS_API_KEY` en `.env.local`. Es gratis y sin tarjeta: [pexels.com/api](https://www.pexels.com/api/). Reiniciá `npm run dev` después de pegarla. |
+| **La home (`/`) da 404 o 500 pero `/video/new` anda** | El caché de Next se corrompió. Pará el server, borrá la carpeta `.next` y volvé a levantarlo. Si el proyecto está en OneDrive, esto va a repetirse: ver la nota de abajo. |
 | **Las imágenes IA dan error de cuota (429)** | La generación de imágenes de Gemini **no entra en el plan gratuito**. Hay que habilitar facturación en Google Cloud. La app degrada sola a Unsplash. |
 | **El GIF no se mueve** | Verificá que sea un `.gif` real y no un `.mp4` renombrado. En la lista de segmentos tiene que figurar como GIF. |
 | **Los subtítulos quedaron desfasados tras recortar** | No debería pasar: el recorte corre los tiempos solo. Corré `npm run qa` — tiene 15 casos que chequean justo eso. |
+
+---
+
+## ⚠️ El proyecto está en OneDrive
+
+`C:\Users\riat8\OneDrive\Documents\Totaledit` está adentro de OneDrive, y eso trae un problema real:
+OneDrive sincroniza la carpeta `.next` (el caché de compilación) **mientras Next la está escribiendo**.
+El resultado son 404 o 500 fantasma en páginas que hasta hace un minuto andaban.
+
+Ya pasó en esta instalación: la home tiraba 404 con el archivo compilado presente.
+
+**Solución de fondo (recomendada):** mover el proyecto fuera de OneDrive, por ejemplo a
+`C:\Users\riat8\Proyectos\Totaledit`. Es copiar la carpeta y listo — la herramienta corre igual,
+y `node_modules` (563 paquetes) deja de sincronizarse al pedo.
+
+**Parche mientras tanto:** cuando pase, pará el server, borrá `.next` y volvé a levantarlo.
 
 ---
 

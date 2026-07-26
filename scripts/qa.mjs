@@ -288,6 +288,54 @@ async function checkUnsplash(key) {
   }
 }
 
+// ─── Pexels (videos de stock) ────────────────────────────────────────────────
+// Es opcional: sin la key la estrategia 🎬 simplemente no se ofrece. Por eso
+// avisa en vez de fallar.
+
+async function checkPexels(key) {
+  if (!key) {
+    warn(
+      "PEXELS_API_KEY presente",
+      "Falta en .env.local — la estrategia 🎬 Videos de stock queda apagada. Es gratis y sin tarjeta: https://www.pexels.com/api/"
+    );
+    return;
+  }
+  pass("PEXELS_API_KEY presente", mask(key));
+
+  try {
+    const res = await fetchWithTimeout(
+      "https://api.pexels.com/videos/search?query=technology&orientation=portrait&per_page=3",
+      { headers: { Authorization: key } }
+    );
+    if (res.status === 401) {
+      fail("Pexels: key válida", "401 — la API key es inválida. Copiala de nuevo de pexels.com/api.");
+      return;
+    }
+    if (res.status === 429) {
+      warn("Pexels: key válida", "429 — se acabó la quota de esta hora (200/hora). La key sirve.");
+      return;
+    }
+    if (!res.ok) {
+      fail("Pexels: key válida", `HTTP ${res.status} — ${short(await res.text())}`);
+      return;
+    }
+    const data = await res.json();
+    const videos = data.videos ?? [];
+    if (videos.length === 0) {
+      fail("Pexels: key válida", "Respondió 200 pero sin videos.");
+      return;
+    }
+    const mp4 = (videos[0].video_files ?? []).filter((f) => f.file_type === "video/mp4");
+    if (mp4.length === 0) {
+      fail("Pexels: clips con variante mp4", "El primer clip no trae mp4 — el render no lo podría usar.");
+    } else {
+      pass("Pexels: key válida", `${videos.length} clips · ${mp4.length} variantes mp4 en el primero`);
+    }
+  } catch (e) {
+    fail("Pexels: key válida", short(e.message ?? e));
+  }
+}
+
 // ─── 4. Groq ─────────────────────────────────────────────────────────────────
 
 const GROQ_MODEL = "whisper-large-v3"; // src/app/api/video/transcribe/route.ts
@@ -522,13 +570,29 @@ async function checkRemotionBundle() {
 
 // ─── 8. Endpoints del dev server ─────────────────────────────────────────────
 
-async function serverUp() {
-  try {
-    const res = await fetchWithTimeout(BASE_URL, { method: "HEAD" }, 4000);
-    return res.ok;
-  } catch {
-    return false;
+/**
+ * Distingue tres casos que dan diagnósticos muy distintos:
+ *  - "off": no hay nada escuchando en el puerto → hay que levantar el server
+ *  - "error": el server responde pero rompe → suele ser el caché .next corrupto
+ *  - "ok": responde bien
+ * Decir "levantá el server" cuando en realidad está corriendo y devolviendo 500
+ * manda a buscar el problema al lugar equivocado.
+ */
+async function serverStatus() {
+  // Reintenta: el dev server puede estar recompilando y devolver 404 o 500 por
+  // un instante. Un falso "está roto" manda a borrar el caché al pedo.
+  let ultimo = { estado: "off" };
+  for (let intento = 0; intento < 3; intento++) {
+    if (intento > 0) await new Promise((r) => setTimeout(r, 2500));
+    try {
+      const res = await fetchWithTimeout(BASE_URL, { method: "GET" }, 8000);
+      if (res.ok) return { estado: "ok" };
+      ultimo = { estado: "error", code: res.status };
+    } catch {
+      ultimo = { estado: "off" };
+    }
   }
+  return ultimo;
 }
 
 /** Transcripción sintética: sin timestamps, para ejercitar el camino degradado. */
@@ -654,6 +718,50 @@ async function checkEndpoints() {
     fail("POST /api/video/segment-visuals", short(e.message ?? e));
   }
 
+  // Descarga por URL — se chequean los rechazos, que son los que tienen que dar
+  // un mensaje accionable, y una descarga real chica.
+  const casosUrl = [
+    { nombre: "rechaza URL inválida", url: "no-es-una-url", esperado: 400 },
+    { nombre: "rechaza la red local (SSRF)", url: "http://127.0.0.1:3000/", esperado: 400 },
+    // Una página HTML real: es el error más probable del usuario (pegar el link
+    // de una publicación de YouTube/Instagram en vez del archivo).
+    { nombre: "rechaza una página HTML", url: "https://en.wikipedia.org/wiki/GIF", esperado: 415 },
+  ];
+  for (const { nombre, url, esperado } of casosUrl) {
+    try {
+      const res = await post("/api/media/fetch", { url }, 30_000);
+      if (res.status !== esperado) {
+        fail(`POST /api/media/fetch — ${nombre}`, `esperaba HTTP ${esperado}, dio ${res.status}`);
+        continue;
+      }
+      const body = JSON.parse(await res.text());
+      if (!body.hint) fail(`POST /api/media/fetch — ${nombre}`, "rechaza bien pero sin 'hint' — el usuario no sabe qué hacer");
+      else pass(`POST /api/media/fetch — ${nombre}`);
+    } catch (e) {
+      fail(`POST /api/media/fetch — ${nombre}`, short(e.message ?? e));
+    }
+  }
+
+  try {
+    // GIF chico y estable de Wikimedia.
+    const res = await post(
+      "/api/media/fetch",
+      { url: "https://upload.wikimedia.org/wikipedia/commons/2/2c/Rotating_earth_%28large%29.gif" },
+      60_000
+    );
+    if (!res.ok) {
+      warn("POST /api/media/fetch — descarga real", `HTTP ${res.status} — puede ser la red o que el archivo remoto cambió`);
+    } else {
+      const buf = await res.arrayBuffer();
+      const tipo = res.headers.get("content-type");
+      if (tipo !== "image/gif") fail("POST /api/media/fetch — descarga real", `content-type fue ${tipo}, esperaba image/gif`);
+      else if (buf.byteLength < 1000) fail("POST /api/media/fetch — descarga real", `bajó sólo ${buf.byteLength} bytes`);
+      else pass("POST /api/media/fetch — descarga real", `${(buf.byteLength / 1024).toFixed(0)} KB · ${tipo}`);
+    }
+  } catch (e) {
+    warn("POST /api/media/fetch — descarga real", short(e.message ?? e));
+  }
+
   // Imagen IA suelta (botón ✨ de los slides)
   if (SKIP_IMAGE) {
     warn("POST /api/image/ai", "salteado por --no-image");
@@ -691,6 +799,9 @@ async function main() {
   group("Unsplash");
   await checkUnsplash(env.UNSPLASH_ACCESS_KEY);
 
+  group("Pexels (videos de stock)");
+  await checkPexels(env.PEXELS_API_KEY);
+
   group("Groq / Whisper");
   await checkGroq(env.GROQ_API_KEY);
 
@@ -702,18 +813,26 @@ async function main() {
     await checkRemotionBundle();
   }
 
+  group("Endpoints");
   if (SKIP_SERVER) {
-    group("Endpoints");
     warn("Dev server", "salteado por --no-server");
-  } else if (await serverUp()) {
-    group("Endpoints");
-    // Las keys las lee el proceso de Next, no este script: si el dev server se
-    // levantó antes de que pegaras las keys, acá vas a ver 500 aunque los
-    // checks de arriba estén en verde. Reiniciá `npm run dev`.
-    await checkEndpoints();
   } else {
-    group("Endpoints");
-    warn("Dev server", `No responde en ${BASE_URL}. Levantalo con "npm run dev" y corré el QA de nuevo.`);
+    const { estado, code } = await serverStatus();
+    if (estado === "ok") {
+      // Las keys las lee el proceso de Next, no este script: si el dev server se
+      // levantó antes de que pegaras las keys, acá vas a ver 500 aunque los
+      // checks de arriba estén en verde. Reiniciá `npm run dev`.
+      await checkEndpoints();
+    } else if (estado === "off") {
+      warn("Dev server", `Nada escuchando en ${BASE_URL}. Levantalo con "npm run dev" y corré el QA de nuevo.`);
+    } else {
+      fail(
+        "Dev server",
+        `Está corriendo pero la home devuelve HTTP ${code}. Casi siempre es el caché de Next corrupto: ` +
+          `paralo, borrá la carpeta .next y volvé a levantarlo. Si el proyecto vive en OneDrive, ` +
+          `excluí .next de la sincronización — el sync corrompe el caché mientras Next escribe.`
+      );
+    }
   }
 
   // ─── Resumen ───────────────────────────────────────────────────────────────

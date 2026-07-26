@@ -71,9 +71,21 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 GEMINI_API_KEY=
 UNSPLASH_ACCESS_KEY=
 GROQ_API_KEY=
+PEXELS_API_KEY=      # opcional — videos de stock del panel superior
 ```
 
 `GROQ_API_KEY` es necesaria para la transcripción de video con Whisper.
+`PEXELS_API_KEY` es opcional y **no requiere facturación** (a diferencia de las imágenes de Gemini):
+sin ella, la estrategia 🎬 del panel superior queda apagada y el resto funciona igual.
+
+## 🩺 Reporte de errores
+
+Regla: **un fallo silencioso es un bug.** Cuando una estrategia del panel superior no puede cumplir,
+`segment-visuals` devuelve `diagnostics[]` con qué se intentó, con qué terminó y el motivo en
+castellano; el front lo muestra en un panel plegable. Si agregás una estrategia nueva, sumale el
+motivo de fallo — no devuelvas `null` pelado.
+
+Lo mismo para rutas nuevas: devolvé `hint` con la acción concreta, no sólo el error.
 
 ---
 
