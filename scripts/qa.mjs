@@ -27,6 +27,7 @@ const TIMEOUT_MS = 45_000;
 const args = process.argv.slice(2);
 const SKIP_IMAGE = args.includes("--no-image");
 const SKIP_SERVER = args.includes("--no-server");
+const WITH_BUNDLE = args.includes("--bundle");
 
 // ─── Salida ──────────────────────────────────────────────────────────────────
 
@@ -329,7 +330,197 @@ async function checkFfmpeg() {
   }
 }
 
-// ─── 6. Endpoints del dev server ─────────────────────────────────────────────
+// ─── 6. Lógica pura de trim y segmentos ──────────────────────────────────────
+//
+// El recorte in/out corre TODA la línea de tiempo (palabras, efectos, visuales,
+// clips) al nuevo cero. Es la clase de lógica donde un off-by-one no se ve en el
+// preview pero desincroniza los subtítulos del video exportado, así que se
+// chequea acá con casos concretos en vez de a ojo.
+//
+// Importa el .ts directo: Node 22.18+ / 24 hacen type-stripping sin flags.
+
+async function checkTrimLogic() {
+  let trim;
+  try {
+    trim = await import("../src/lib/video-trim.ts");
+  } catch (e) {
+    warn("Lógica de trim", `No se pudo importar video-trim.ts (¿Node < 22.18?): ${short(e.message ?? e, 100)}`);
+    return;
+  }
+
+  const { applyTrim, getTrimWindow, suggestNewSegmentSlot, parseTime, formatSec } = trim;
+
+  const transcription = {
+    text: "uno dos tres cuatro cinco",
+    duration: 60,
+    language: "es",
+    words: [
+      { word: "uno", start: 1, end: 2 },
+      { word: "dos", start: 21, end: 22 },
+      { word: "tres", start: 30, end: 31 },
+      { word: "cuatro", start: 49, end: 50 },
+      { word: "cinco", start: 55, end: 56 },
+    ],
+  };
+
+  const analysis = {
+    title: "T", caption: "C", hashtags: [],
+    effects: [
+      { type: "zoom", startSec: 18, endSec: 24 },      // cruza el borde de entrada
+      { type: "highlight", startSec: 31, endSec: 31 }, // puntual, adentro
+      { type: "bw", startSec: 5, endSec: 8 },          // afuera
+    ],
+    splitScreenAt: [10, 35, 58],
+    topVisuals: [
+      { atSec: 0, durationSec: 6, kind: "kinetic", text: "a" },
+      { atSec: 25, durationSec: 6, kind: "unsplash", text: "b", imageUrl: "x" },
+      { atSec: 18, durationSec: 8, kind: "asset", text: "c", assetId: "a1", clipOffsetSec: 3 },
+    ],
+  };
+
+  const casos = [];
+  const check = (nombre, fn) => {
+    try {
+      const problema = fn();
+      casos.push({ nombre, problema: problema || null });
+    } catch (e) {
+      casos.push({ nombre, problema: String(e.message ?? e) });
+    }
+  };
+
+  check("ventana 20→50 dura 30s", () => {
+    const w = getTrimWindow({ duration: 60 }, { trimStartSec: 20, trimEndSec: 50 });
+    if (w.durationSec !== 30) return `esperaba 30, dio ${w.durationSec}`;
+  });
+  check("sin trim usa el video entero", () => {
+    const w = getTrimWindow({ duration: 60 }, {});
+    if (w.durationSec !== 60 || w.isTrimmed) return "debería no estar trimmeado";
+  });
+  check("fin más allá del video se recorta", () => {
+    const w = getTrimWindow({ duration: 60 }, { trimStartSec: 50, trimEndSec: 999 });
+    if (w.endSec !== 60) return `esperaba 60, dio ${w.endSec}`;
+  });
+  check("fin antes del inicio no rompe", () => {
+    const w = getTrimWindow({ duration: 60 }, { trimStartSec: 30, trimEndSec: 10 });
+    if (!(w.durationSec >= 1)) return `duración inválida: ${w.durationSec}`;
+  });
+
+  const { transcription: tr, analysis: an } = applyTrim(transcription, analysis, { trimStartSec: 20, trimEndSec: 50 });
+
+  check("descarta palabras fuera de rango", () => {
+    const got = tr.words.map((w) => w.word).join(",");
+    if (got !== "dos,tres,cuatro") return `quedaron: ${got}`;
+  });
+  check("corre los timestamps al nuevo cero", () => {
+    if (tr.words[0].start !== 1) return `esperaba 1, dio ${tr.words[0].start}`;
+  });
+  check("recorta efectos que cruzan el borde", () => {
+    const z = an.effects.find((e) => e.type === "zoom");
+    if (!z || z.startSec !== 0 || z.endSec !== 4) return `zoom quedó ${z?.startSec}–${z?.endSec}, esperaba 0–4`;
+  });
+  check("conserva efectos puntuales adentro", () => {
+    const h = an.effects.find((e) => e.type === "highlight");
+    if (!h || h.startSec !== 11) return `highlight quedó en ${h?.startSec}, esperaba 11`;
+  });
+  check("descarta efectos de afuera", () => {
+    if (an.effects.some((e) => e.type === "bw")) return "el bw de 5–8s debería haberse ido";
+  });
+  check("filtra splitScreenAt", () => {
+    const got = JSON.stringify(an.splitScreenAt);
+    if (got !== "[15]") return `quedó ${got}, esperaba [15]`;
+  });
+  check("avanza clipOffsetSec del clip cortado por la cabeza", () => {
+    const c = an.topVisuals.find((v) => v.text === "c");
+    if (!c || c.clipOffsetSec !== 5) return `clipOffsetSec quedó ${c?.clipOffsetSec}, esperaba 5`;
+  });
+  check("no inventa clipOffsetSec en los que no se cortan", () => {
+    const b = an.topVisuals.find((v) => v.text === "b");
+    if (b?.clipOffsetSec !== undefined) return `apareció clipOffsetSec=${b?.clipOffsetSec}`;
+  });
+  check("sin trim no clona objetos", () => {
+    const r = applyTrim(transcription, analysis, {});
+    if (r.transcription !== transcription) return "clonó de más — hace re-render inútil del Player";
+  });
+  check("segmento nuevo cae en el hueco más grande", () => {
+    const v = [
+      { atSec: 0, durationSec: 5, kind: "kinetic", text: "" },
+      { atSec: 40, durationSec: 5, kind: "kinetic", text: "" },
+    ];
+    const s = suggestNewSegmentSlot(v, 60);
+    if (s.atSec !== 5) return `sugirió ${s.atSec}s, esperaba 5s`;
+  });
+  check("parseo de tiempo mm:ss y segundos", () => {
+    if (parseTime("1:35") !== 95) return `1:35 dio ${parseTime("1:35")}`;
+    if (parseTime("95") !== 95) return `95 dio ${parseTime("95")}`;
+    if (parseTime("abc") !== null) return "'abc' debería dar null";
+    if (formatSec(95) !== "1:35") return `formatSec(95) dio ${formatSec(95)}`;
+  });
+
+  const fallidos = casos.filter((c) => c.problema);
+  if (fallidos.length === 0) {
+    pass("Lógica de trim y segmentos", `${casos.length} casos OK`);
+  } else {
+    for (const f of fallidos) fail(`Trim: ${f.nombre}`, f.problema);
+  }
+}
+
+// ─── 7. Bundle de Remotion (opt-in: --bundle) ────────────────────────────────
+//
+// Es el único chequeo que ejercita el camino del EXPORT y no el del preview.
+// Detecta imports que rompen sólo en el bundle server-side (típico: usar el
+// alias @/ dentro de src/remotion/*) y valida que la duración calculada
+// respete el trim. Tarda ~1 min, por eso no corre por defecto.
+
+async function checkRemotionBundle() {
+  try {
+    const path = await import("node:path");
+    const { bundle } = await import("@remotion/bundler");
+    const { selectComposition } = await import("@remotion/renderer");
+
+    const t0 = Date.now();
+    const bundleLocation = await bundle({
+      entryPoint: path.join(ROOT, "src", "remotion", "index.ts"),
+      webpackOverride: (c) => c,
+    });
+    pass("Remotion: bundle compila", `${((Date.now() - t0) / 1000).toFixed(1)}s`);
+
+    const transcription = {
+      text: "uno dos tres", duration: 60, language: "es",
+      words: [
+        { word: "uno", start: 1, end: 2 },
+        { word: "dos", start: 25, end: 26 },
+        { word: "tres", start: 55, end: 56 },
+      ],
+    };
+    const analysis = { title: "T", caption: "C", hashtags: [], effects: [], topVisuals: [] };
+    const baseForm = { objective: "virality", tone: "conversational", format: "9:16", subtitleStyle: "highlighted", effects: [] };
+
+    const escenarios = [
+      { nombre: "sin trim", form: baseForm, esperadoSeg: 60 },
+      { nombre: "trim 20→50", form: { ...baseForm, trimStartSec: 20, trimEndSec: 50 }, esperadoSeg: 30 },
+      { nombre: "audio en off + trim 10→40", form: { ...baseForm, voiceOver: true, trimStartSec: 10, trimEndSec: 40 }, esperadoSeg: 30 },
+    ];
+
+    for (const { nombre, form, esperadoSeg } of escenarios) {
+      const comp = await selectComposition({
+        serveUrl: bundleLocation,
+        id: "Video",
+        inputProps: { videoUrl: "", transcription, analysis, form },
+        timeoutInMilliseconds: 120_000,
+      });
+      const seg = comp.durationInFrames / comp.fps;
+      if (Math.abs(seg - esperadoSeg) > 0.1) {
+        fail(`Remotion: duración ${nombre}`, `esperaba ${esperadoSeg}s, dio ${seg.toFixed(1)}s`);
+      } else {
+        pass(`Remotion: duración ${nombre}`, `${seg.toFixed(1)}s · ${comp.width}x${comp.height}`);
+      }
+    }
+  } catch (e) {
+    fail("Remotion: bundle compila", short(e.message ?? e, 220));
+  }
+}
+
+// ─── 8. Endpoints del dev server ─────────────────────────────────────────────
 
 async function serverUp() {
   try {
@@ -502,6 +693,14 @@ async function main() {
 
   group("Groq / Whisper");
   await checkGroq(env.GROQ_API_KEY);
+
+  group("Lógica interna");
+  await checkTrimLogic();
+
+  if (WITH_BUNDLE) {
+    group("Remotion (export)");
+    await checkRemotionBundle();
+  }
 
   if (SKIP_SERVER) {
     group("Endpoints");

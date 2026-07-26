@@ -56,6 +56,10 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Preview sticky en tiempo real** — la columna del Player se queda visible mientras scrolleás el form; cada cambio de opción se refleja inmediatamente sin exportar
 - **UX re-exportar sin re-subir** — banner explicativo + botón Exportar flotante (sticky bottom-right) cuando el video está procesado
 - **Lower third en carruseles (Feature 1)** — nombre + handle en la portada (hook slide) con la misma estética que el video
+- **Recorte in/out del video** — elegís desde y hasta qué segundo se exporta (`0:20` → `0:50` = clip de 30s). Subtítulos, efectos, visuales y clips se recortan y se corren solos al nuevo cero (`src/lib/video-trim.ts`)
+- **Audio en off** — para narración sin nadie en cámara: los visuales pasan a pantalla completa y del video original se usa sólo el audio. Anula el layout y acelera el render
+- **Agregar / borrar segmentos del panel superior** — además de corregir los que propone la IA, sumás los tuyos con ➕; el slot cae solo en el hueco más grande. Inicio, duración y texto editables por segmento
+- **GIFs animados** — soportados como material extra y por segmento, vía `@remotion/gif` (un `<Img>` con un .gif congelaría el primer frame)
 
 ### 🏠 Home dashboard
 - Stats del historial en tiempo real (publicaciones + slides)
@@ -144,17 +148,25 @@ GROQ_API_KEY=             # Groq Console — Whisper API ultra rápida
 ### QA — verificar que todo funciona
 
 ```bash
-npm run qa                  # keys + modelos + endpoints (incluye 1 imagen IA real)
+npm run qa                  # keys + modelos + lógica + endpoints (incluye 1 imagen IA real)
 npm run qa -- --no-image    # sin generar imágenes (gratis)
 npm run qa -- --no-server   # sólo las API keys, sin dev server
+npm run qa -- --bundle      # suma el bundle de Remotion + duraciones con trim (~1 min)
 ```
 
 Corrélo después de tocar `.env.local`, antes de un deploy, o cuando algo dejó de andar sin que
 hayas cambiado código — es lo que detecta modelos deprecados y keys vencidas.
 Chequea: formato de `.env.local`, las 3 keys contra su proveedor real, que cada modelo de las chains
-responda de verdad, que `ffmpeg` esté resoluble, y los endpoints principales end-to-end.
-Incluye un check de regresión del bug de "siempre la misma imagen": falla si todos los segmentos
-del panel superior caen a texto animado, o si comparten la misma imagen.
+responda de verdad, que `ffmpeg` esté resoluble, la lógica de recorte, y los endpoints end-to-end.
+
+Dos grupos de checks valen la pena aparte:
+
+- **Regresión de "siempre la misma imagen"** — falla si todos los segmentos del panel superior
+  caen a texto animado, o si comparten la misma imagen.
+- **Lógica de trim** — 15 casos sobre `src/lib/video-trim.ts`. Un off-by-one ahí no se ve en el
+  preview pero desincroniza los subtítulos del MP4 exportado, así que se chequea con casos
+  concretos: palabras fuera de rango, efectos que cruzan el borde, efectos puntuales,
+  `clipOffsetSec` de clips cortados por la cabeza.
 
 ---
 

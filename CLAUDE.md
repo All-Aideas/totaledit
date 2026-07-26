@@ -43,7 +43,8 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 ## 🛠 Stack rápido
 - Next.js 15 + TypeScript + App Router
 - Tailwind + estilos inline con `BRAND` constants (`src/lib/brand.ts`)
-- Remotion `@remotion/player` (preview) + `@remotion/bundler` + `@remotion/renderer` (export MP4 server-side)
+- Remotion `@remotion/player` (preview) + `@remotion/bundler` + `@remotion/renderer` (export MP4 server-side) + `@remotion/gif` (GIFs animados)
+- Recorte in/out en `src/lib/video-trim.ts` — funciones puras compartidas por preview y export. **Si tocás timestamps, correr `npm run qa`**: tiene 15 casos sobre esto
 - Gemini `3.6-flash` → `flash-latest` → `3.1-flash-lite` fallback chain (`src/lib/gemini.ts`)
 - Imágenes IA: `generateImage()` en `src/lib/gemini.ts` (chain `3.1-flash-image` → `2.5-flash-image`) — **requiere facturación**
 - Whisper en Groq API para transcripción de video ultra rápida (extrae audio localmente con ffmpeg)

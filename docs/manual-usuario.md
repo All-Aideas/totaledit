@@ -193,7 +193,8 @@ Antes de subir el video, necesitás configurar la clave de API de Groq (Whisper)
 
 Antes de procesar podés agregar imágenes y videos cortos para que la IA los intercale en momentos relevantes del video principal:
 
-1. En el bloque **"📎 Material extra (opcional)"**, hacé clic o arrastrá archivos (JPG, PNG, MP4, MOV — hasta 50MB c/u).
+1. En el bloque **"📎 Material extra (opcional)"**, hacé clic o arrastrá archivos (JPG, PNG, **GIF**, MP4, MOV — hasta 50MB c/u).
+   Los **GIF se reproducen animados** en el render, no como imagen fija.
 2. Aparecen como miniaturas con botón ✕ para quitar.
 3. Por cada asset podés ajustar:
    - **Duración** (1.0–10.0s) — cuánto se ve en pantalla. Por defecto 2.5s.
@@ -251,14 +252,59 @@ Las imágenes (📎/🌄/🤖) tienen **Ken Burns sutil** — un zoom o paneo le
 
 #### Cambiar lo que la IA eligió
 
-Debajo del selector de estrategias, en **"Corregir visuales (segmento por segmento)"** vas a ver la lista de cada visual con:
+Debajo del selector de estrategias, en **"Corregir visuales (N segmentos)"** vas a ver la lista de cada visual con:
 
 - Preview de la imagen (o "Aa" si es texto animado)
-- Frase del segmento + rango temporal (ej: `02 · 4.2s–7.8s · 🌄 Unsplash`)
-- Botón **"📎 Reemplazar con mi foto"** — subí tu propia imagen/video y queda como asset extra del render
-- Botón **"✖ Quitar foto (usar texto)"** — vuelve a tipografía animada
+- Número de segmento y tipo (ej: `02 · 🌄 Unsplash`)
+- **Entra en** / **dura** — dos campos editables para mover el segmento en el tiempo
+- **Texto del segmento** — lo que se muestra si queda en modo texto animado
+- Botón **"📎 Foto, GIF o video"** — subí tu propio archivo y queda como asset extra del render
+- Botón **"✖ Quitar (usar texto)"** — vuelve a tipografía animada
+- Botón **"🗑 Borrar segmento"** — lo elimina de la lista
 
 Mientras se reconfeccionan los visuales (al regenerar o tocar estrategias) vas a ver una **barra animada** indicando que está procesando.
+
+#### Agregar un segmento propio
+
+El botón **"➕ Agregar segmento"** (arriba a la derecha de la lista) suma un segmento que la IA no propuso.
+
+- Se ubica solo en el **hueco más grande** de la línea de tiempo, así no se pisa con los existentes.
+- Nace en modo texto animado; después le cargás foto, GIF o video con **"📎 Foto, GIF o video"**.
+- Ajustale **cuándo entra** y **cuánto dura** con los dos campos numéricos.
+- La lista **se reordena sola por tiempo**: no importa en qué orden agregues los segmentos.
+
+---
+
+### Paso 5.55 (opcional): Recortar el video (desde / hasta)
+
+El panel **"Recorte del video"** aparece **después** de subir el video, porque necesita saber cuánto dura.
+
+1. Escribí **Desde** y **Hasta**. Podés usar `1:20` o `80` — son lo mismo.
+2. El cartel naranja te muestra cuánto va a **durar** el clip resultante.
+3. **"↺ Video completo"** deshace el recorte.
+
+**Ejemplo:** *Desde* `0:20` y *Hasta* `0:50` exporta un clip de 30 segundos.
+
+> Los subtítulos, efectos y visuales del panel superior **se recortan y se corren solos**. No hay que reajustar nada a mano.
+> El preview de la derecha ya muestra el tramo recortado: lo que ves es exactamente lo que se exporta.
+
+Además de acortar el video, sirve para que un export pesado no falle por timeout: recortás el tramo que te interesa y renderizás sólo eso.
+
+---
+
+### Paso 5.56 (opcional): Audio en off
+
+Debajo del selector de **Layout** hay un check: **"🎙️ Audio en off (no se ve a nadie en cámara)"**.
+
+Tildalo cuando el video es una **voz en off** — se escucha la narración pero no se ve a nadie hablando.
+
+| Sin tildar (default) | Con audio en off |
+|---|---|
+| Media pantalla para los visuales, media para la cara del speaker | Los visuales ocupan **toda** la pantalla |
+| Se usa imagen + audio del video | Se usa **sólo el audio** del video |
+| Respeta el Layout elegido | **Anula** el Layout |
+
+Como no hay que decodificar la imagen del video original, el **export es más rápido**.
 
 ---
 
@@ -389,9 +435,34 @@ Una vez que el video está procesado, podés **cambiar cualquier opción y expor
 | El video tarda mucho en procesarse | Revisá tu conexión a internet o el tamaño del video original. El audio se extrae localmente. |
 | "GROQ_API_KEY no configurado" | Setealo en `.env.local` y reiniciá `npm run dev`. |
 | "Error analizando con Gemini" | Verificá `GEMINI_API_KEY` en `.env.local` o si llegaste al límite de cuota. |
-| El export MP4 falla con timeout | Render largo: probá un clip más corto (< 30s) primero. Remotion + ffmpeg necesitan Chromium instalado. |
-| Imágenes IA con tonos naranjas raros | Ya forzamos paleta oficial (`#FFA800` / `#FF6F00`) en el prompt de Imagen 3. Si insiste, regenerá: el modelo es estocástico. |
-| Material extra no aparece en el video | Verificá que tocaste **"↻ Re-analizar con estos extras"** después de subirlos (la primera análisis no los ve). |
+| El export MP4 falla con timeout | Render largo: usá **"Recorte del video"** para exportar sólo el tramo que te interesa. Remotion + ffmpeg necesitan Chromium instalado. |
+| Imágenes IA con tonos naranjas raros | Ya forzamos paleta oficial (`#FFA800` / `#FF6F00`) en el prompt. Si insiste, regenerá: el modelo es estocástico. |
+| Material extra no aparece en el video | Verificá que tocaste **"↻ Re-analizar con estos extras"** después de subirlos (el primer análisis no los ve). |
+| **El panel de arriba muestra siempre lo mismo** | Los visuales no se generaron y cayó al título animado. Tocá **"🔁 Regenerar visuales del top"**. Si sigue, corré `npm run qa`. |
+| **Las imágenes IA dan error de cuota (429)** | La generación de imágenes de Gemini **no entra en el plan gratuito**. Hay que habilitar facturación en Google Cloud. La app degrada sola a Unsplash. |
+| **El GIF no se mueve** | Verificá que sea un `.gif` real y no un `.mp4` renombrado. En la lista de segmentos tiene que figurar como GIF. |
+| **Los subtítulos quedaron desfasados tras recortar** | No debería pasar: el recorte corre los tiempos solo. Corré `npm run qa` — tiene 15 casos que chequean justo eso. |
+
+---
+
+## 🧪 Verificar que todo funciona
+
+Cuando algo dejó de andar sin que hayas cambiado nada, corré en la terminal:
+
+```
+npm run qa
+```
+
+Chequea las 3 API keys contra su proveedor real, que los modelos de IA sigan disponibles
+(Google los da de baja seguido), que `ffmpeg` esté, la lógica de recorte, y los endpoints principales.
+Te dice exactamente qué se rompió y qué hacer.
+
+| Variante | Para qué |
+|---|---|
+| `npm run qa` | Todo. Genera una imagen IA real (se factura). |
+| `npm run qa -- --no-image` | Igual pero sin generar imágenes — gratis. |
+| `npm run qa -- --no-server` | Sólo las API keys, sin necesidad de `npm run dev` corriendo. |
+| `npm run qa -- --bundle` | Suma el chequeo del motor de export (tarda ~1 min más). |
 
 ---
 
@@ -401,7 +472,7 @@ Una vez que el video está procesado, podés **cambiar cualquier opción y expor
 2. **Cerrá la pestaña** de localhost:3000 en el navegador.
 3. **Abrí una terminal nueva** y ubicate en el proyecto:
    ```
-   cd C:\Users\ASUS\Documents\TotalEdit
+   cd C:\Users\riat8\OneDrive\Documents\Totaledit
    ```
 4. **Verificá `.env.local`** — debe tener `GROQ_API_KEY` y `GEMINI_API_KEY` seteadas (sin espacios, sin comillas).
 5. **Levantá el server**:
