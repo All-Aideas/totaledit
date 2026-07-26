@@ -201,10 +201,16 @@ async function fetchPexelsVideo(query: string, durationSec: number): Promise<Int
     if (videos.length === 0) return { ok: false, motivo: `Pexels no tiene clips para "${query}"` };
 
     // Preferimos clips que cubran el segmento completo, para no cortar a negro.
-    const candidatos = videos.filter((v) => v.duration >= durationSec);
-    const elegido = (candidatos.length > 0 ? candidatos : videos)[
-      Math.floor(Math.random() * (candidatos.length > 0 ? candidatos.length : videos.length))
-    ];
+    // Y entre esos, los más CORTOS: Remotion baja el archivo entero durante el
+    // render, así que agarrar un clip de 60s para usar 6s significa descargar
+    // ~100 MB al pedo. Nos quedamos con los 4 más cortos que sirvan y elegimos
+    // al azar entre ellos, para no repetir siempre el mismo.
+    const sirven = videos.filter((v) => v.duration >= durationSec);
+    const pool = (sirven.length > 0 ? sirven : videos)
+      .slice()
+      .sort((a, b) => a.duration - b.duration)
+      .slice(0, 4);
+    const elegido = pool[Math.floor(Math.random() * pool.length)];
 
     // De las variantes del clip, la de menor resolución que siga siendo >= 720p
     // de ancho: alcanza para media pantalla y baja mucho el tiempo de descarga

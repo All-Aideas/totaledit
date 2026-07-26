@@ -732,7 +732,9 @@ async function checkEndpoints() {
   // Visuales del panel superior — la ruta que faltaba en el repo y hacía que el
   // video mostrara siempre el mismo cartel. Este es EL check de esa regresión.
   try {
-    const strategies = SKIP_IMAGE ? ["unsplash", "kinetic"] : ["unsplash", "imagen", "kinetic"];
+    const strategies = SKIP_IMAGE
+      ? ["unsplash", "stock", "kinetic"]
+      : ["unsplash", "imagen", "stock", "kinetic"];
     const res = await post("/api/video/segment-visuals", { transcription: FAKE_TRANSCRIPTION, extraAssets: [], strategies }, 180_000);
     const body = await res.text();
     if (!res.ok) {
@@ -743,7 +745,8 @@ async function checkEndpoints() {
         fail("POST /api/video/segment-visuals", "Devolvió 0 visuales — el panel superior quedaría vacío.");
       } else {
         const kinds = visuals.map((v) => v.kind);
-        const withImage = visuals.filter((v) => v.imageUrl).length;
+        // Un segmento "con contenido" es el que trae imagen o clip de video.
+        const withImage = visuals.filter((v) => v.imageUrl || v.videoUrl).length;
         pass("POST /api/video/segment-visuals", `${visuals.length} segmentos · kinds: ${[...new Set(kinds)].join(", ")}`);
 
         // Regresión concreta: si TODOS los visuales son kinetic, estamos otra
@@ -754,12 +757,30 @@ async function checkEndpoints() {
           pass("Visuales variados (no todo kinetic)", `${withImage} de ${visuals.length} con imagen`);
         }
 
-        // Y si hay imágenes, que no sean todas la misma URL.
-        const urls = visuals.filter((v) => v.imageUrl).map((v) => v.imageUrl);
+        // Y si hay contenido, que no sea todo la misma URL.
+        const urls = visuals.map((v) => v.imageUrl || v.videoUrl).filter(Boolean);
         if (urls.length >= 2) {
           const unique = new Set(urls).size;
-          if (unique === 1) fail("Imágenes distintas entre segmentos", "Todos los segmentos comparten la misma imagen.");
-          else pass("Imágenes distintas entre segmentos", `${unique} imágenes únicas de ${urls.length}`);
+          if (unique === 1) fail("Visuales distintos entre segmentos", "Todos los segmentos comparten la misma URL.");
+          else pass("Visuales distintos entre segmentos", `${unique} únicos de ${urls.length}`);
+        }
+
+        // Los clips de stock los descarga Remotion durante el render: si uno
+        // pesa cientos de MB, el export se vuelve larguísimo o se cae.
+        const clips = visuals.filter((v) => v.kind === "stock" && v.videoUrl);
+        if (clips.length > 0) {
+          let maxMb = 0;
+          for (const c of clips) {
+            try {
+              const h = await fetchWithTimeout(c.videoUrl, { method: "HEAD" }, 20_000);
+              maxMb = Math.max(maxMb, Number(h.headers.get("content-length") ?? 0) / 1024 / 1024);
+            } catch { /* si el HEAD falla lo cubre el render */ }
+          }
+          if (maxMb > 60) {
+            warn("Peso de los clips de stock", `el más pesado son ${maxMb.toFixed(0)} MB — el render va a tardar en bajarlo`);
+          } else {
+            pass("Peso de los clips de stock", `${clips.length} clips · el más pesado ${maxMb.toFixed(1)} MB`);
+          }
         }
       }
     }
