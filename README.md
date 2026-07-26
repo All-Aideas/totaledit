@@ -57,7 +57,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **UX re-exportar sin re-subir** — banner explicativo + botón Exportar flotante (sticky bottom-right) cuando el video está procesado
 - **Lower third en carruseles (Feature 1)** — nombre + handle en la portada (hook slide) con la misma estética que el video
 - **Recorte in/out del video** — elegís desde y hasta qué segundo se exporta (`0:20` → `0:50` = clip de 30s). Subtítulos, efectos, visuales y clips se recortan y se corren solos al nuevo cero (`src/lib/video-trim.ts`)
-- **Audio en off** — para narración sin nadie en cámara: los visuales pasan a pantalla completa y del video original se usa sólo el audio. Anula el layout y acelera el render
+- **Audio en off, por tramos** — marcás en qué partes del video no se te ve: ahí el visual pasa a cuadro completo y sigue sonando tu voz. Todo el video o tramos puntuales (ej. split 0–20s → off 20–50s → split hasta el final). La pista de audio se monta una sola vez fuera de los layouts, así no se corta en los cambios; los tramos solapados se fusionan y los subtítulos bajan solos para no chocar con el visual
 - **Agregar / borrar segmentos del panel superior** — además de corregir los que propone la IA, sumás los tuyos con ➕; el slot cae solo en el hueco más grande. Inicio, duración y texto editables por segmento
 - **GIFs animados** — soportados como material extra y por segmento, vía `@remotion/gif` (un `<Img>` con un .gif congelaría el primer frame)
 - **Videos de stock (Pexels)** — nueva estrategia 🎬 del panel superior: busca un clip por segmento y lo recorta. Gratis, sin facturación, con atribución automática. Alternativa barata a generar video con IA

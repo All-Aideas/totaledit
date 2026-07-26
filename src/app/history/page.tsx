@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import type { HistoryEntry } from "@/app/api/history/route";
 import type { VideoHistoryEntry } from "@/app/api/video/history/route";
@@ -144,7 +145,7 @@ export default function HistoryPage() {
               📥 Exportar CSV
             </button>
           )}
-          <a href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
+          <Link href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</Link>
         </div>
       </header>
 

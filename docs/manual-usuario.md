@@ -336,17 +336,44 @@ Además de acortar el video, sirve para que un export pesado no falle por timeou
 
 ### Paso 5.56 (opcional): Audio en off
 
-Debajo del selector de **Layout** hay un check: **"🎙️ Audio en off (no se ve a nadie en cámara)"**.
+Debajo del selector de **Layout** está el bloque **"🎙️ Audio en off"**.
 
-Tildalo cuando el video es una **voz en off** — se escucha la narración pero no se ve a nadie hablando.
+Sigue sonando **tu voz**, pero en pantalla se ve **el visual que vos elegís** a cuadro completo,
+en vez de tu cara.
 
-| Sin tildar (default) | Con audio en off |
-|---|---|
-| Media pantalla para los visuales, media para la cara del speaker | Los visuales ocupan **toda** la pantalla |
-| Se usa imagen + audio del video | Se usa **sólo el audio** del video |
-| Respeta el Layout elegido | **Anula** el Layout |
+Hay dos formas de usarlo.
 
-Como no hay que decodificar la imagen del video original, el **export es más rápido**.
+#### a) Todo el video en off
+
+El check **"Todo el video en off"**. Para narraciones enteras donde no aparecés nunca en cámara.
+
+#### b) Solo en ciertos tramos ← el caso más común
+
+Con **"➕ Agregar tramo"** marcás desde y hasta qué segundo no se te ve.
+Fuera de esos tramos vuelve el layout normal.
+
+**Ejemplo concreto**, un video de 1 minuto:
+
+| Tramo | Qué configurás | Qué se ve |
+|---|---|---|
+| 0:00 – 0:20 | *(nada)* | Pantalla dividida: visual arriba, vos abajo |
+| 0:20 – 0:50 | Un tramo `desde 0:20 hasta 0:50` | Pantalla completa con el video lindo que conseguiste |
+| 0:50 – final | *(nada)* | Vuelve la pantalla dividida |
+
+Y tu voz sigue sonando parejo durante todo el minuto.
+
+**Detalles que ya están resueltos:**
+
+- Si cargás tramos, **ellos mandan** y el check de "todo el video" se ignora (queda gris).
+- Los tramos que se **pisan se fusionan solos**, así el layout no parpadea en el borde.
+- Tu voz **no se corta** en los cambios: la pista de audio se monta una sola vez para todo el
+  video, independiente de lo que se esté mostrando. Verificado midiendo el volumen del MP4
+  exportado tramo por tramo.
+- Dentro de un tramo en off los **subtítulos bajan solos**, para no taparse con el texto del visual.
+- Si recortás el video (paso 5.55), los tramos **se recortan y se corren solos** junto con todo lo demás.
+
+> Qué poner en pantalla durante el tramo en off lo elegís en *Corregir visuales*: foto propia,
+> GIF, un video que pegues por URL, o un clip de Pexels. Ver pasos 5.5 y 5.54.
 
 ---
 

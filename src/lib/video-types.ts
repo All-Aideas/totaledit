@@ -100,6 +100,17 @@ export interface VideoAnalysis {
   topVisuals?: TopVisual[];  // secuencia de visuales para el panel superior (split layout)
 }
 
+// ─── Audio en off por tramos ──────────────────────────────────────────────────
+// Un tramo del video donde no se ve al hablante: suena su voz y en pantalla va
+// el visual del panel superior a cuadro completo. Los segundos son del video
+// ORIGINAL — applyTrim() los corre igual que todo el resto de la línea de tiempo.
+
+export interface VoiceOverRange {
+  startSec: number;
+  endSec: number;
+  label?: string;   // nota del usuario, ej. "acá va el drone"
+}
+
 // ─── Video Form ───────────────────────────────────────────────────────────────
 
 export type VideoFormat = "9:16" | "16:9" | "both";
@@ -178,10 +189,15 @@ export interface VideoForm {
   // Ej: trimStartSec 20 + trimEndSec 50 → un clip de 30s.
   trimStartSec?: number;                 // default 0
   trimEndSec?: number;                   // default = duración total
-  // Audio en off / voz en off: no hay hablante en cámara, así que no tiene
-  // sentido reservar medio cuadro para su cara. Los visuales pasan a pantalla
-  // completa y del video original sólo se usa el audio.
-  voiceOver?: boolean;                   // default false
+  // ─── Audio en off ─────────────────────────────────────────────────────────
+  // Tu voz sigue sonando, pero en pantalla se ve el visual elegido en vez de tu
+  // cara. Se puede aplicar a todo el video o sólo a ciertos tramos.
+  //
+  // `voiceOver: true` → todo el video en off.
+  // `voiceOverRanges` → sólo esos tramos; el resto usa el layout normal.
+  // Si hay tramos definidos, tienen prioridad sobre el booleano.
+  voiceOver?: boolean;
+  voiceOverRanges?: VoiceOverRange[];
 }
 
 // ─── Project state ────────────────────────────────────────────────────────────

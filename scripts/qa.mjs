@@ -497,6 +497,55 @@ async function checkTrimLogic() {
     const s = suggestNewSegmentSlot(v, 60);
     if (s.atSec !== 5) return `sugirió ${s.atSec}s, esperaba 5s`;
   });
+  const { isVoiceOverAt, normalizeVoiceOverRanges, suggestVoiceOverSlot } = trim;
+
+  check("audio en off por tramos: adentro sí, afuera no", () => {
+    const f = { voiceOverRanges: [{ startSec: 20, endSec: 50 }] };
+    if (isVoiceOverAt(10, f)) return "10s está fuera del tramo y dio true";
+    if (!isVoiceOverAt(35, f)) return "35s está dentro del tramo y dio false";
+    if (isVoiceOverAt(60, f)) return "60s está después del tramo y dio true";
+  });
+  check("audio en off por tramos: bordes", () => {
+    const f = { voiceOverRanges: [{ startSec: 20, endSec: 50 }] };
+    if (!isVoiceOverAt(20, f)) return "el inicio del tramo debe entrar";
+    if (isVoiceOverAt(50, f)) return "el fin del tramo NO debe entrar (evita pisarse con el siguiente)";
+  });
+  check("los tramos ganan sobre el booleano global", () => {
+    const f = { voiceOver: true, voiceOverRanges: [{ startSec: 20, endSec: 50 }] };
+    if (isVoiceOverAt(5, f)) return "con tramos definidos, 5s debería quedar fuera aunque voiceOver sea true";
+  });
+  check("sin tramos manda el booleano", () => {
+    if (!isVoiceOverAt(5, { voiceOver: true })) return "voiceOver true debería aplicar a todo";
+    if (isVoiceOverAt(5, { voiceOver: false })) return "voiceOver false no debería aplicar";
+  });
+  check("fusiona tramos solapados", () => {
+    const r = normalizeVoiceOverRanges(
+      [{ startSec: 30, endSec: 50 }, { startSec: 20, endSec: 35 }],
+      60
+    );
+    if (r.length !== 1) return `esperaba 1 tramo fusionado, dio ${r.length}`;
+    if (r[0].startSec !== 20 || r[0].endSec !== 50) return `fusionó mal: ${r[0].startSec}–${r[0].endSec}`;
+  });
+  check("descarta tramos demasiado cortos", () => {
+    const r = normalizeVoiceOverRanges([{ startSec: 10, endSec: 10.2 }], 60);
+    if (r.length !== 0) return "un tramo de 0.2s no debería sobrevivir";
+  });
+  check("el trim corre los tramos de audio en off", () => {
+    const t = { text: "x", duration: 60, language: "es", words: [] };
+    const a = { title: "", caption: "", hashtags: [], effects: [] };
+    const { form } = applyTrim(t, a, {
+      trimStartSec: 20, trimEndSec: 50,
+      voiceOverRanges: [{ startSec: 25, endSec: 40 }, { startSec: 55, endSec: 58 }],
+    });
+    const r = form.voiceOverRanges;
+    if (r.length !== 1) return `esperaba 1 tramo (el otro cae fuera), dio ${r.length}`;
+    if (r[0].startSec !== 5 || r[0].endSec !== 20) return `corrió mal: ${r[0].startSec}–${r[0].endSec}, esperaba 5–20`;
+  });
+  check("tramo nuevo cae en el hueco más grande", () => {
+    const s = suggestVoiceOverSlot([{ startSec: 0, endSec: 5 }], 60, 10);
+    if (s.startSec !== 5) return `sugirió ${s.startSec}s, esperaba 5s`;
+  });
+
   check("parseo de tiempo mm:ss y segundos", () => {
     if (parseTime("1:35") !== 95) return `1:35 dio ${parseTime("1:35")}`;
     if (parseTime("95") !== 95) return `95 dio ${parseTime("95")}`;

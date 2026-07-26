@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect } from "react";
+import Link from "next/link";
 import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
 import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
-import { formatSec, getTrimWindow, insertTopVisual, parseTime, suggestNewSegmentSlot } from "@/lib/video-trim";
+import { formatSec, getTrimWindow, insertTopVisual, normalizeVoiceOverRanges, parseTime, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
 // Estructura local en el cliente: además del meta, guardamos el File y un objectURL
@@ -325,6 +326,63 @@ export default function NewVideoPage() {
       setUrlLoading(false);
     }
   }, [urlDraft, fetchMediaFromUrl, addExtraAssets]);
+
+  // ─── Tramos de audio en off ──────────────────────────────────────────────
+  // El usuario marca en qué partes del video no se ve al hablante. Fuera de
+  // esos tramos vuelve el layout normal.
+
+  const addVoiceOverRange = useCallback(() => {
+    setProject((p) => {
+      const f = p.form ?? defaultForm;
+      const total = p.transcription?.duration ?? 0;
+      if (total <= 0) return p;
+      const nuevo = suggestVoiceOverSlot(f.voiceOverRanges ?? [], total);
+      return {
+        ...p,
+        form: {
+          ...f,
+          voiceOverRanges: normalizeVoiceOverRanges([...(f.voiceOverRanges ?? []), nuevo], total),
+        },
+      };
+    });
+  }, []);
+
+  const updateVoiceOverRange = useCallback((idx: number, patch: { startSec?: number; endSec?: number }) => {
+    setProject((p) => {
+      const f = p.form ?? defaultForm;
+      const total = p.transcription?.duration ?? 0;
+      const actuales = f.voiceOverRanges ?? [];
+      // Sin normalizar acá: si el usuario está tipeando "0:5" camino a "0:50",
+      // fusionar o descartar el tramo a mitad de la edición se siente roto.
+      const editados = actuales.map((r, i) =>
+        i === idx
+          ? {
+              ...r,
+              startSec: Math.max(0, Math.min(patch.startSec ?? r.startSec, total)),
+              endSec: Math.max(0, Math.min(patch.endSec ?? r.endSec, total)),
+            }
+          : r
+      );
+      return { ...p, form: { ...f, voiceOverRanges: editados } };
+    });
+  }, []);
+
+  /** Al soltar el foco sí ordenamos y fusionamos solapados. */
+  const commitVoiceOverRanges = useCallback(() => {
+    setProject((p) => {
+      const f = p.form ?? defaultForm;
+      const total = p.transcription?.duration ?? 0;
+      if (!f.voiceOverRanges || total <= 0) return p;
+      return { ...p, form: { ...f, voiceOverRanges: normalizeVoiceOverRanges(f.voiceOverRanges, total) } };
+    });
+  }, []);
+
+  const deleteVoiceOverRange = useCallback((idx: number) => {
+    setProject((p) => {
+      const f = p.form ?? defaultForm;
+      return { ...p, form: { ...f, voiceOverRanges: (f.voiceOverRanges ?? []).filter((_, i) => i !== idx) } };
+    });
+  }, []);
 
   // ─── Agregar / borrar / reubicar segmentos del top panel ─────────────────
   // La IA propone una secuencia de segmentos, pero el usuario tiene que poder
@@ -828,7 +886,7 @@ export default function NewVideoPage() {
         >
           <span>📖</span> Guía de uso
         </button>
-        <a href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none", marginLeft: 16 }}>← Inicio</a>
+        <Link href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none", marginLeft: 16 }}>← Inicio</Link>
       </header>
 
       {/* ── PANEL DE AYUDA INTERACTIVO ── */}
@@ -882,11 +940,14 @@ export default function NewVideoPage() {
                 🎙️ Audio en off (voz sin cámara)
               </div>
               <ul style={{ marginLeft: 20, marginTop: 4 }}>
-                <li>Tildalo cuando <strong>no se ve a nadie hablando</strong> — solo se escucha la narración.</li>
-                <li>Los visuales pasan a ocupar la <strong>pantalla completa</strong> en vez de media pantalla.</li>
-                <li>Del video original se usa <strong>únicamente el audio</strong>.</li>
-                <li>Anula la opción de <em>Layout</em>: no importa si elegiste Split o Pantalla completa.</li>
-                <li>El export es más rápido, porque no hay que decodificar la imagen del video.</li>
+                <li>Sigue sonando <strong>tu voz</strong>, pero en pantalla se ve el <strong>visual que vos elegís</strong> a cuadro completo en vez de tu cara.</li>
+                <li><strong>Todo el video en off</strong> — el check de arriba, para narraciones enteras sin cámara.</li>
+                <li><strong>Solo en ciertos tramos</strong> — <strong>➕ Agregar tramo</strong> y ponés desde/hasta. Es el caso típico: arrancás en cámara, en el medio va un video lindo que conseguiste, y al final volvés.</li>
+                <li>Ejemplo: sin tramos de 0 a 0:20 → tramo en off de <code>0:20</code> a <code>0:50</code> → sin tramos de 0:50 al final. Da: pantalla dividida, después pantalla completa, después dividida otra vez.</li>
+                <li>Si cargás tramos, <strong>ellos mandan</strong> y el check de “todo el video” se ignora.</li>
+                <li>Los tramos que se pisan <strong>se fusionan solos</strong>, así el layout no parpadea en el borde.</li>
+                <li>Tu voz <strong>no se corta</strong> en los cambios de tramo: la pista de audio corre continua de punta a punta.</li>
+                <li>Dentro de un tramo en off los subtítulos bajan solos, para no taparse con el texto del visual.</li>
               </ul>
             </div>
 
@@ -1347,32 +1408,136 @@ export default function NewVideoPage() {
               Split divide vertical 50/50: arriba aparecen imágenes/animaciones generadas a partir del texto que decís (Whisper); abajo se ve el speaker.
             </p>
 
-            {/* Audio en off — no hay nadie en cámara, el visual ocupa todo */}
-            <label
-              title="Activalo cuando el video es una voz en off: no se ve a nadie hablando, solo se escucha la narración. En vez de reservar media pantalla para la cara del speaker, los visuales del panel superior pasan a ocupar todo el cuadro. Del video original se usa únicamente el audio."
-              style={{
-                display: "flex", alignItems: "flex-start", gap: 8, marginTop: 12,
-                padding: "10px 12px", borderRadius: 8, cursor: "pointer",
-                border: `2px solid ${form.voiceOver ? BRAND.colors.primary : BRAND.colors.lightGray}`,
-                background: form.voiceOver ? `${BRAND.colors.primary}15` : BRAND.colors.white,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={form.voiceOver ?? false}
-                onChange={(e) => setForm({ voiceOver: e.target.checked })}
-                style={{ marginTop: 2, accentColor: BRAND.colors.primary }}
-              />
-              <span>
-                <span style={{ fontSize: 13, fontWeight: 700, color: form.voiceOver ? BRAND.colors.primaryDark : BRAND.colors.dark }}>
-                  🎙️ Audio en off (no se ve a nadie en cámara)
-                </span>
-                <span style={{ display: "block", fontSize: 11, color: BRAND.colors.gray, marginTop: 2, lineHeight: 1.4 }}>
-                  Los visuales ocupan la pantalla completa y del video original se usa solo el audio.
-                  Anula el Layout de arriba. Como no se decodifica la imagen del video, el export es más rápido.
-                </span>
-              </span>
-            </label>
+            {/* Audio en off — suena tu voz pero en pantalla va el visual */}
+            {(() => {
+              const rangos = form.voiceOverRanges ?? [];
+              const porTramos = rangos.length > 0;
+              const total = project.transcription?.duration ?? 0;
+              const activo = porTramos || form.voiceOver;
+              return (
+                <div style={{
+                  marginTop: 12, padding: "10px 12px", borderRadius: 8,
+                  border: `2px solid ${activo ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                  background: activo ? `${BRAND.colors.primary}15` : BRAND.colors.white,
+                }}>
+                  <div style={{ fontSize: 13, fontWeight: 700, color: activo ? BRAND.colors.primaryDark : BRAND.colors.dark }}>
+                    🎙️ Audio en off
+                  </div>
+                  <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, lineHeight: 1.4 }}>
+                    Sigue sonando <strong>tu voz</strong>, pero en pantalla se ve el <strong>visual que vos elijas</strong>
+                    {" "}a cuadro completo en vez de tu cara.
+                  </div>
+
+                  <label
+                    title="Aplica el audio en off a todo el video, de punta a punta. Si cargás tramos abajo, ellos mandan y esta opción se ignora."
+                    style={{
+                      display: "flex", alignItems: "center", gap: 8, marginTop: 10,
+                      cursor: porTramos ? "not-allowed" : "pointer", opacity: porTramos ? 0.45 : 1,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={porTramos}
+                      checked={(form.voiceOver ?? false) && !porTramos}
+                      onChange={(e) => setForm({ voiceOver: e.target.checked })}
+                      style={{ accentColor: BRAND.colors.primary }}
+                    />
+                    <span style={{ fontSize: 12, fontWeight: 600, color: BRAND.colors.dark }}>
+                      Todo el video en off
+                    </span>
+                  </label>
+
+                  {/* Tramos — el caso real: parte del video con cara, parte sin */}
+                  <div style={{ marginTop: 10, paddingTop: 10, borderTop: `1px solid ${BRAND.colors.lightGray}` }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.dark }}>
+                        …o solo en ciertos tramos
+                      </span>
+                      <button
+                        onClick={addVoiceOverRange}
+                        disabled={total <= 0}
+                        title={total <= 0
+                          ? "Primero subí el video: hace falta saber cuánto dura."
+                          : "Agrega un tramo donde no se te va a ver en cámara. Cae solo en el hueco más grande; después ajustás desde y hasta."}
+                        style={{
+                          padding: "5px 10px", fontSize: 11, fontWeight: 700, borderRadius: 6,
+                          border: "none", cursor: total <= 0 ? "not-allowed" : "pointer",
+                          background: BRAND.colors.primary, color: BRAND.colors.white,
+                          opacity: total <= 0 ? 0.4 : 1,
+                        }}
+                      >
+                        ➕ Agregar tramo
+                      </button>
+                    </div>
+
+                    {total <= 0 && (
+                      <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6 }}>
+                        Disponible después de subir el video.
+                      </div>
+                    )}
+
+                    {rangos.map((r, i) => (
+                      <div key={i} style={{
+                        display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap",
+                        marginTop: 6, padding: "6px 8px", background: BRAND.colors.white, borderRadius: 6,
+                      }}>
+                        <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primaryDark }}>
+                          {String(i + 1).padStart(2, "0")}
+                        </span>
+                        <span style={{ fontSize: 10, color: BRAND.colors.gray }}>desde</span>
+                        <input
+                          type="text"
+                          defaultValue={formatSec(r.startSec)}
+                          key={`vo-start-${i}-${r.startSec}`}
+                          onBlur={(e) => {
+                            const v = parseTime(e.target.value);
+                            if (v === null) { e.target.value = formatSec(r.startSec); return; }
+                            updateVoiceOverRange(i, { startSec: v });
+                            commitVoiceOverRanges();
+                          }}
+                          style={{ width: 62, padding: "3px 6px", fontSize: 11, borderRadius: 5, border: `1px solid ${BRAND.colors.lightGray}`, fontFamily: "monospace" }}
+                        />
+                        <span style={{ fontSize: 10, color: BRAND.colors.gray }}>hasta</span>
+                        <input
+                          type="text"
+                          defaultValue={formatSec(r.endSec)}
+                          key={`vo-end-${i}-${r.endSec}`}
+                          onBlur={(e) => {
+                            const v = parseTime(e.target.value);
+                            if (v === null) { e.target.value = formatSec(r.endSec); return; }
+                            updateVoiceOverRange(i, { endSec: v });
+                            commitVoiceOverRanges();
+                          }}
+                          style={{ width: 62, padding: "3px 6px", fontSize: 11, borderRadius: 5, border: `1px solid ${BRAND.colors.lightGray}`, fontFamily: "monospace" }}
+                        />
+                        <span style={{ fontSize: 10, color: BRAND.colors.gray }}>
+                          ({formatSec(Math.max(0, r.endSec - r.startSec))})
+                        </span>
+                        <button
+                          onClick={() => deleteVoiceOverRange(i)}
+                          title="Quita este tramo. Ese pedazo vuelve al layout normal."
+                          style={{
+                            marginLeft: "auto", padding: "3px 7px", fontSize: 11, fontWeight: 600,
+                            background: BRAND.colors.white, color: "#c62828",
+                            border: "1px solid #ef9a9a", borderRadius: 5, cursor: "pointer",
+                          }}
+                        >
+                          🗑
+                        </button>
+                      </div>
+                    ))}
+
+                    {porTramos && (
+                      <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 8, lineHeight: 1.4 }}>
+                        Dentro de estos tramos: pantalla completa con el visual. Fuera: el layout de arriba
+                        ({(form.layout ?? "split") === "split" ? "pantalla dividida" : "pantalla completa"}).
+                        Los tramos que se pisan se fusionan solos.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Recorte in/out — qué tramo del video original se exporta */}
@@ -1448,7 +1613,7 @@ export default function NewVideoPage() {
 
           {/* Top strategies — qué generar para el panel superior.
               También aplica en audio en off, donde el visual ocupa todo el cuadro. */}
-          {((form.layout ?? "split") === "split" || form.voiceOver) && (
+          {((form.layout ?? "split") === "split" || form.voiceOver || (form.voiceOverRanges ?? []).length > 0) && (
             <div className="mb-6">
               <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
                 Visual del panel superior

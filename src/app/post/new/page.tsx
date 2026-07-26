@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { Player } from "@remotion/player";
 import { SlideComposition } from "@/remotion/SlideComposition";
 import { StageProgress } from "@/components/StageProgress";
@@ -721,7 +722,7 @@ export default function NewPostPage() {
           )}
           <a href="/video/new#guia-uso" title="Cómo usar Total Edit (paso a paso)" style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.white, background: BRAND.colors.primary, textDecoration: "none", padding: "6px 12px", borderRadius: 6, boxShadow: "0 2px 6px rgba(255,147,30,0.3)" }}>📖 Guía</a>
           <a href="/history" title="Ver el historial de todas las generaciones anteriores" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>📋 Historial</a>
-          <a href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</a>
+          <Link href="/" style={{ fontSize: 13, color: BRAND.colors.gray, textDecoration: "none" }}>← Inicio</Link>
         </div>
       </header>
 
@@ -846,7 +847,7 @@ export default function NewPostPage() {
                       <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1, marginBottom: 4 }}>Hook recomendado</div>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                         <div style={{ flex: 1, fontSize: 13, fontWeight: 600, color: BRAND.colors.primaryDark, background: `${BRAND.colors.primary}10`, padding: "6px 10px", borderRadius: 8 }}>
-                          "{trending.recommended_hook}"
+                          &ldquo;{trending.recommended_hook}&rdquo;
                         </div>
                         <button
                           onClick={() => setForm((prev) => ({ ...prev, extraPrompt: `Hook de apertura: "${trending!.recommended_hook}". ${prev.extraPrompt ?? ""}`.trim() }))}

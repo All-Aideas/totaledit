@@ -5,6 +5,7 @@ import type {
   VideoAnalysis,
   VideoEffect,
   VideoForm,
+  VoiceOverRange,
 } from "./video-types";
 
 // ─── Trim (in / out) ─────────────────────────────────────────────────────────
@@ -58,15 +59,17 @@ function clipRange(
  * hay trim configurado devuelve los objetos originales sin tocar, para no
  * romper la identidad referencial y evitar re-renders del Player.
  */
-export function applyTrim(
+type TrimmableForm = Pick<VideoForm, "trimStartSec" | "trimEndSec" | "voiceOver" | "voiceOverRanges">;
+
+export function applyTrim<F extends TrimmableForm>(
   transcription: TranscriptionResult,
   analysis: VideoAnalysis,
-  form: Pick<VideoForm, "trimStartSec" | "trimEndSec">,
-): { transcription: TranscriptionResult; analysis: VideoAnalysis; win: ReturnType<typeof getTrimWindow> } {
+  form: F,
+): { transcription: TranscriptionResult; analysis: VideoAnalysis; form: F; win: ReturnType<typeof getTrimWindow> } {
   const win = getTrimWindow(transcription, form);
 
   if (!win.isTrimmed) {
-    return { transcription, analysis, win };
+    return { transcription, analysis, form, win };
   }
 
   // Palabras: sólo las que caen dentro, con start/end corridos.
@@ -133,7 +136,108 @@ export function applyTrim(
   return {
     transcription: trimmedTranscription,
     analysis: { ...analysis, effects, topVisuals, assetPlacements, splitScreenAt },
+    // Los tramos de audio en off también están en tiempos del original.
+    form: { ...form, voiceOverRanges: trimVoiceOverRanges(form.voiceOverRanges, win) },
     win,
+  };
+}
+
+// ─── Audio en off por tramos ─────────────────────────────────────────────────
+
+/**
+ * ¿Este segundo del video va en modo audio en off?
+ *
+ * Si hay tramos definidos mandan ellos; si no, manda el booleano global. Se
+ * evalúa por frame en la composición, así el video puede alternar entre split y
+ * pantalla completa a lo largo del timeline.
+ */
+export function isVoiceOverAt(
+  sec: number,
+  form: Pick<VideoForm, "voiceOver" | "voiceOverRanges">,
+): boolean {
+  const ranges = form.voiceOverRanges ?? [];
+  if (ranges.length > 0) {
+    return ranges.some((r) => sec >= r.startSec && sec < r.endSec);
+  }
+  return form.voiceOver === true;
+}
+
+/** Recorta los tramos de audio en off a la ventana de trim y los corre al nuevo cero. */
+export function trimVoiceOverRanges(
+  ranges: VoiceOverRange[] | undefined,
+  win: { startSec: number; endSec: number },
+): VoiceOverRange[] | undefined {
+  if (!ranges || ranges.length === 0) return ranges;
+  return ranges
+    .map((r): VoiceOverRange | null => {
+      const clipped = clipRange(r.startSec, r.endSec, win);
+      return clipped ? { ...r, startSec: clipped.start, endSec: clipped.end } : null;
+    })
+    .filter((r): r is VoiceOverRange => r !== null);
+}
+
+/**
+ * Normaliza una lista de tramos: ordena, sanea contra la duración y fusiona los
+ * que se solapan o se tocan. Sin esto, dos tramos encimados harían parpadear el
+ * layout en el borde.
+ */
+export function normalizeVoiceOverRanges(
+  ranges: VoiceOverRange[],
+  totalDurationSec: number,
+): VoiceOverRange[] {
+  const saneados = ranges
+    .map((r) => ({
+      ...r,
+      startSec: Math.max(0, Math.min(r.startSec, totalDurationSec)),
+      endSec: Math.max(0, Math.min(r.endSec, totalDurationSec)),
+    }))
+    .filter((r) => r.endSec - r.startSec >= 0.5)
+    .sort((a, b) => a.startSec - b.startSec);
+
+  const fusionados: VoiceOverRange[] = [];
+  for (const r of saneados) {
+    const ultimo = fusionados[fusionados.length - 1];
+    if (ultimo && r.startSec <= ultimo.endSec) {
+      ultimo.endSec = Math.max(ultimo.endSec, r.endSec);
+      if (!ultimo.label && r.label) ultimo.label = r.label;
+    } else {
+      fusionados.push({ ...r });
+    }
+  }
+  return fusionados;
+}
+
+/**
+ * Propone un tramo nuevo en el hueco más grande que quede libre.
+ * Mismo criterio que los segmentos del panel superior.
+ */
+export function suggestVoiceOverSlot(
+  ranges: VoiceOverRange[],
+  totalDurationSec: number,
+  defaultDurationSec = 10,
+): VoiceOverRange {
+  const ordenados = normalizeVoiceOverRanges(ranges, totalDurationSec);
+  if (ordenados.length === 0) {
+    return { startSec: 0, endSec: Math.min(defaultDurationSec, totalDurationSec) };
+  }
+
+  let mejor = { startSec: 0, gap: ordenados[0].startSec };
+  for (let i = 0; i < ordenados.length - 1; i++) {
+    const gap = ordenados[i + 1].startSec - ordenados[i].endSec;
+    if (gap > mejor.gap) mejor = { startSec: ordenados[i].endSec, gap };
+  }
+  const finUltimo = ordenados[ordenados.length - 1].endSec;
+  const gapFinal = totalDurationSec - finUltimo;
+  if (gapFinal > mejor.gap) mejor = { startSec: finUltimo, gap: gapFinal };
+
+  if (mejor.gap < 0.5) {
+    const startSec = Math.max(0, totalDurationSec - defaultDurationSec);
+    return { startSec: +startSec.toFixed(2), endSec: totalDurationSec };
+  }
+
+  return {
+    startSec: +mejor.startSec.toFixed(2),
+    endSec: +(mejor.startSec + Math.min(defaultDurationSec, mejor.gap)).toFixed(2),
   };
 }
 

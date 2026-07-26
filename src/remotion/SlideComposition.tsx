@@ -122,9 +122,9 @@ export function SlideComposition({ slide, index, total, themeId, brandKit, speak
           textShadow: "0 2px 16px rgba(0,0,0,0.5)",
           fontStyle: isQuote ? "italic" : "normal",
         }}>
-          {isQuote && <span style={{ color: quoteMarkColor, fontSize: "1.4em", lineHeight: 0.5 }}>"</span>}
+          {isQuote && <span style={{ color: quoteMarkColor, fontSize: "1.4em", lineHeight: 0.5 }}>{'"'}</span>}
           {slide.title}
-          {isQuote && <span style={{ color: quoteMarkColor, fontSize: "1.4em", lineHeight: 0.5 }}>"</span>}
+          {isQuote && <span style={{ color: quoteMarkColor, fontSize: "1.4em", lineHeight: 0.5 }}>{'"'}</span>}
         </div>
 
         {/* Body */}

@@ -14,7 +14,7 @@ import {
 import { Gif } from "@remotion/gif";
 import { loadFont } from "@remotion/google-fonts/Montserrat";
 import { BRAND } from "../../lib/brand";
-import { applyTrim } from "../../lib/video-trim";
+import { applyTrim, isVoiceOverAt } from "../../lib/video-trim";
 
 // Carga Montserrat para preview + render server-side (Lambda/CLI export)
 loadFont();
@@ -952,9 +952,12 @@ function BottomPanelSpeaker({
     >
       {/* OffthreadVideo: Remotion decodifica server-side con ffmpeg, evita el
           MEDIA_ELEMENT_ERROR Format error de Chromium con codecs no soportados. */}
+      {/* muted: la voz la aporta el <Audio> del componente principal. */}
       <OffthreadVideo
         src={videoUrl}
         startFrom={videoStartFrom}
+        muted
+        volume={0}
         style={{
           width: "100%",
           height: "100%",
@@ -1068,8 +1071,6 @@ function SplitLayout({
 // bastante más liviano que en split.
 
 function VoiceOverLayout({
-  videoUrl,
-  videoStartFrom = 0,
   analysis,
   form,
   extraAssets,
@@ -1077,8 +1078,6 @@ function VoiceOverLayout({
   primaryDark,
   navy,
 }: {
-  videoUrl: string;
-  videoStartFrom?: number;
   analysis: VideoAnalysis;
   form: VideoForm;
   extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
@@ -1090,10 +1089,8 @@ function VoiceOverLayout({
 
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      {/* Audio del video original. Sin esto la voz en off se perdería, porque no
-          hay ningún <OffthreadVideo> montado que la aporte. */}
-      <Audio src={videoUrl} startFrom={videoStartFrom} />
-
+      {/* La voz la aporta el <Audio> del componente principal, que vive fuera de
+          los layouts justamente para que no se corte al alternar entre ellos. */}
       <TopPanelDynamic
         analysis={analysis}
         extraAssets={extraAssets}
@@ -1135,9 +1132,12 @@ function SingleLayout({
 
   return (
     <AbsoluteFill style={{ background: "#000" }}>
+      {/* muted: la voz la aporta el <Audio> del componente principal. */}
       <OffthreadVideo
         src={videoUrl}
         startFrom={videoStartFrom}
+        muted
+        volume={0}
         style={{
           width: "100%", height: "100%",
           objectFit: "cover",
@@ -1204,19 +1204,26 @@ export function VideoComposition({
   // ─── Trim (in / out) ────────────────────────────────────────────────────────
   // Corre toda la línea de tiempo al nuevo cero. Se hace acá adentro y no en el
   // caller para que preview y export usen exactamente la misma lógica.
-  const { transcription, analysis, win } = applyTrim(rawTranscription, rawAnalysis, form);
+  const { transcription, analysis, form: formTrimmed, win } = applyTrim(rawTranscription, rawAnalysis, form);
   // El video original tiene que arrancar en el segundo elegido, no en el 0.
   const videoStartFrom = Math.round(win.startSec * fps);
 
   // ─── Audio en off ───────────────────────────────────────────────────────────
-  // Sin hablante en cámara no tiene sentido reservar medio cuadro para su cara:
-  // los visuales pasan a pantalla completa y del video original queda sólo el
-  // audio, que se monta aparte con <Audio>.
-  const voiceOver = form.voiceOver ?? false;
-  const layout = voiceOver ? "voiceover" : (form.layout ?? "split");
+  // Se evalúa POR FRAME: el video puede alternar entre pantalla dividida y
+  // audio en off a lo largo del timeline (ej. split de 0 a 20s, off de 20 a 50s,
+  // y split otra vez hasta el final).
+  const currentSecRaw = frame / fps;
+  const enVoiceOver = isVoiceOverAt(currentSecRaw, formTrimmed);
+  const layout = enVoiceOver ? "voiceover" : (form.layout ?? "split");
 
+  // En split el default es "middle" porque ahí cae justo sobre la línea de unión
+  // de los dos paneles. Pero en audio en off el visual ocupa todo el cuadro y su
+  // texto también va centrado: dejarlo al medio los encima. Por eso, mientras
+  // dura el tramo en off, los subtítulos bajan — salvo que el usuario haya
+  // elegido una posición a mano, que siempre manda.
   const subtitlePosition =
-    form.subtitlePosition ?? (layout === "split" ? "middle" : "bottom");
+    form.subtitlePosition ??
+    (enVoiceOver ? "bottom" : (form.layout ?? "split") === "split" ? "middle" : "bottom");
 
   // Auto-ducking
   const MUSIC_BASE = 0.45;
@@ -1283,14 +1290,18 @@ export function VideoComposition({
 
   return (
     <AbsoluteFill style={{ background: "#000", overflow: "hidden", fontFamily: "Montserrat, sans-serif" }}>
+      {/* Voz del video original, montada UNA sola vez para todo el timeline.
+          Los <OffthreadVideo> van muteados: si cada layout aportara su propio
+          audio, al alternar entre split y audio en off la pista se cortaría en
+          cada cambio. Así la voz corre continua sin importar qué se ve. */}
+      {videoUrl && <Audio src={videoUrl} startFrom={videoStartFrom} />}
+
       {musicUrl && (
         <Audio src={musicUrl} volume={musicVolume} loop />
       )}
 
       {layout === "voiceover" ? (
         <VoiceOverLayout
-          videoUrl={videoUrl}
-          videoStartFrom={videoStartFrom}
           analysis={analysis}
           form={form}
           extraAssets={assets}
