@@ -98,6 +98,7 @@ Lo mismo para rutas nuevas: devolvé `hint` con la acción concreta, no sólo el
 | Gemini 404 "no longer available to new users" | Google dio de baja el modelo para keys nuevas (sigue listado en `/v1beta/models`) | `npm run qa` dice cuál cayó → actualizar `MODEL_CHAIN` en `src/lib/gemini.ts` |
 | Imágenes IA 429 quota | La generación de imágenes no entra en el free tier | Habilitar facturación en el proyecto de Google Cloud. La app degrada sola a Unsplash |
 | Unsplash 401 | Pegaste la Secret key en vez de la Access key | Copiar la **Access key** de unsplash.com/oauth/applications |
+| "Transcripción falló: Cannot find ffmpeg" | `fluent-ffmpeg` busca el binario en el PATH del sistema | Ya resuelto con `setFfmpegPath(ffmpegInstaller.path)` en `transcribe/route.ts`. No depender del PATH: el binario viene en `@ffmpeg-installer/ffmpeg` |
 | Panel superior del video muestra siempre el mismo cartel | `/api/video/segment-visuals` caído → `topVisuals` vacío → fallback a `KineticTypography(title)` | `npm run qa` tiene el check de regresión. Ver `src/app/api/video/segment-visuals/route.ts` |
 
 **Antes de cerrar sesión: `npm run qa`.** Detecta modelos deprecados, keys vencidas y regresiones

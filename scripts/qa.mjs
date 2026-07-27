@@ -367,14 +367,52 @@ async function checkGroq(key) {
 
 // ─── 5. ffmpeg ───────────────────────────────────────────────────────────────
 
+// No alcanza con que el paquete resuelva una ruta: hay que EJECUTAR el binario,
+// y además verificar que fluent-ffmpeg (que es lo que usa /api/video/transcribe)
+// lo encuentre. Chequear sólo el paquete daba verde mientras la transcripción
+// fallaba con "Cannot find ffmpeg", porque fluent-ffmpeg busca en el PATH.
 async function checkFfmpeg() {
+  let bin;
   try {
     const mod = await import("@ffmpeg-installer/ffmpeg");
-    const bin = mod.default?.path ?? mod.path;
-    if (bin && existsSync(bin)) pass("ffmpeg disponible", path.basename(bin));
-    else fail("ffmpeg disponible", "El paquete resolvió una ruta que no existe. Reinstalá @ffmpeg-installer/ffmpeg.");
+    bin = mod.default?.path ?? mod.path;
+    if (!bin || !existsSync(bin)) {
+      fail("ffmpeg: binario presente", "El paquete resolvió una ruta que no existe. Corré 'npm install'.");
+      return;
+    }
+    pass("ffmpeg: binario presente", path.basename(bin));
   } catch (e) {
-    fail("ffmpeg disponible", short(e.message ?? e));
+    fail("ffmpeg: binario presente", short(e.message ?? e));
+    return;
+  }
+
+  // ¿Corre?
+  try {
+    const { spawnSync } = await import("node:child_process");
+    const r = spawnSync(bin, ["-version"], { encoding: "utf8" });
+    const linea = (r.stdout ?? "").split("\n")[0] ?? "";
+    if (r.status === 0 && linea.includes("ffmpeg version")) pass("ffmpeg: ejecuta", linea.slice(0, 60));
+    else fail("ffmpeg: ejecuta", `salió con código ${r.status}. ${short(r.stderr ?? "")}`);
+  } catch (e) {
+    fail("ffmpeg: ejecuta", short(e.message ?? e));
+  }
+
+  // ¿Lo encuentra fluent-ffmpeg, que es la vía real de la transcripción?
+  try {
+    const mod = await import("fluent-ffmpeg");
+    const fluent = mod.default ?? mod;
+    fluent.setFfmpegPath(bin);
+    const encontrado = await new Promise((resolve) => {
+      try {
+        fluent().getAvailableFormats((err) => resolve(!err));
+      } catch {
+        resolve(false);
+      }
+    });
+    if (encontrado) pass("ffmpeg: fluent-ffmpeg lo encuentra");
+    else fail("ffmpeg: fluent-ffmpeg lo encuentra", "La transcripción va a fallar con 'Cannot find ffmpeg'. Revisá setFfmpegPath en src/app/api/video/transcribe/route.ts.");
+  } catch (e) {
+    warn("ffmpeg: fluent-ffmpeg lo encuentra", short(e.message ?? e, 100));
   }
 }
 
@@ -786,6 +824,56 @@ async function checkEndpoints() {
     }
   } catch (e) {
     fail("POST /api/video/segment-visuals", short(e.message ?? e));
+  }
+
+  // Transcripción real: genera un video de prueba con ffmpeg y lo sube.
+  // Es el único check que ejercita la cadena completa ffmpeg → Groq → Whisper,
+  // que es justo donde apareció el "Cannot find ffmpeg".
+  try {
+    const { spawnSync } = await import("node:child_process");
+    const os = await import("node:os");
+    const { writeFileSync, readFileSync, rmSync } = await import("node:fs");
+    const mod = await import("@ffmpeg-installer/ffmpeg");
+    const bin = mod.default?.path ?? mod.path;
+    const tmpVideo = path.join(os.tmpdir(), `te-qa-${Date.now()}.mp4`);
+
+    // 3s de video con un tono: no importa qué transcriba, importa que la cadena
+    // ffmpeg → extracción de audio → Groq responda sin romperse.
+    const gen = spawnSync(bin, [
+      "-y",
+      "-f", "lavfi", "-i", "color=c=black:s=320x240:d=3",
+      "-f", "lavfi", "-i", "sine=frequency=440:duration=3",
+      "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+      tmpVideo,
+    ], { encoding: "utf8" });
+
+    if (gen.status !== 0) {
+      warn("POST /api/video/transcribe", "no se pudo generar el video de prueba con ffmpeg");
+    } else {
+      const fd = new FormData();
+      fd.append("file", new Blob([readFileSync(tmpVideo)], { type: "video/mp4" }), "prueba.mp4");
+      const res = await fetchWithTimeout(`${BASE_URL}/api/video/transcribe`, { method: "POST", body: fd }, 120_000);
+      const body = await res.text();
+      rmSync(tmpVideo, { force: true });
+
+      if (!res.ok) {
+        let msg = short(body, 200);
+        try {
+          const j = JSON.parse(body);
+          msg = j.hint ? `${j.error} → ${j.hint}` : `${j.error}: ${short(j.detail ?? "", 150)}`;
+        } catch { /* no era JSON */ }
+        fail("POST /api/video/transcribe", msg);
+      } else {
+        const data = JSON.parse(body);
+        if (typeof data.text !== "string" || !Array.isArray(data.words)) {
+          fail("POST /api/video/transcribe", `respondió 200 pero sin text/words: ${short(body, 150)}`);
+        } else {
+          pass("POST /api/video/transcribe", `ffmpeg + Whisper OK · ${data.words.length} palabras`);
+        }
+      }
+    }
+  } catch (e) {
+    fail("POST /api/video/transcribe", short(e.message ?? e, 180));
   }
 
   // Descarga por URL — se chequean los rechazos, que son los que tienen que dar

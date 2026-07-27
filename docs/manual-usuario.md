@@ -514,6 +514,7 @@ Una vez que el video está procesado, podés **cambiar cualquier opción y expor
 | **La home (`/`) da 404 o 500 pero `/video/new` anda** | El caché de Next se corrompió, casi siempre por haber cortado el server de golpe. Pará el server, borrá la carpeta `.next` y volvé a levantarlo. |
 | **Las imágenes IA dan error de cuota (429)** | La generación de imágenes de Gemini **no entra en el plan gratuito**. Hay que habilitar facturación en Google Cloud. La app degrada sola a Unsplash. |
 | **El GIF no se mueve** | Verificá que sea un `.gif` real y no un `.mp4` renombrado. En la lista de segmentos tiene que figurar como GIF. |
+| **"Transcripción falló: Cannot find ffmpeg"** | Ya está arreglado. Si reaparece: el binario viene con el proyecto, así que corré `npm install` y reiniciá `npm run dev`. `npm run qa` lo detecta antes de que subas un video. |
 | **Los subtítulos quedaron desfasados tras recortar** | No debería pasar: el recorte corre los tiempos solo. Corré `npm run qa` — tiene 15 casos que chequean justo eso. |
 
 ---

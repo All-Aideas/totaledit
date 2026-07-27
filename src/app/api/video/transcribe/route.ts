@@ -3,6 +3,15 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import ffmpeg from "fluent-ffmpeg";
+import ffmpegInstaller from "@ffmpeg-installer/ffmpeg";
+
+// fluent-ffmpeg busca el binario en el PATH del sistema. En una máquina sin
+// ffmpeg instalado a mano eso falla con "Cannot find ffmpeg", aunque el proyecto
+// traiga el binario en node_modules vía @ffmpeg-installer/ffmpeg.
+// Se lo apuntamos explícitamente para no depender del PATH.
+if (ffmpegInstaller?.path) {
+  ffmpeg.setFfmpegPath(ffmpegInstaller.path);
+}
 
 export async function POST(req: NextRequest) {
   let inputPath = "";
@@ -79,9 +88,27 @@ export async function POST(req: NextRequest) {
     if (inputPath && fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
     if (outputPath && fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
     
-    return NextResponse.json({ 
-      error: "Error procesando el video con Groq Whisper", 
-      detail: String(error) 
+    const detail = String(error);
+
+    // Un fallo silencioso es un bug: cada causa conocida devuelve la acción
+    // concreta, no sólo el mensaje crudo de la librería.
+    let hint: string | undefined;
+    if (/cannot find ffmpeg|spawn .*ffmpeg/i.test(detail)) {
+      hint = `No se encontró el binario de ffmpeg. Debería venir con el proyecto en @ffmpeg-installer/ffmpeg (esperado en: ${ffmpegInstaller?.path ?? "ruta no resuelta"}). Probá "npm install" y reiniciá "npm run dev".`;
+    } else if (/Invalid data found|moov atom|Output format/i.test(detail)) {
+      hint = "ffmpeg no pudo leer el video. Puede estar corrupto o incompleto — probá reexportarlo o convertirlo a MP4.";
+    } else if (detail.includes("401")) {
+      hint = "Groq rechazó la API key. Revisá GROQ_API_KEY en .env.local y reiniciá npm run dev.";
+    } else if (detail.includes("413")) {
+      hint = "El audio pesa demasiado para Groq. Usá un video más corto, o recortalo antes de subirlo.";
+    } else if (detail.includes("429")) {
+      hint = "Se agotó la cuota de Groq por ahora. Esperá unos minutos y reintentá.";
+    }
+
+    return NextResponse.json({
+      error: "Error procesando el video con Groq Whisper",
+      detail,
+      hint,
     }, { status: 500 });
   }
 }
