@@ -189,6 +189,13 @@ Antes de subir el video, necesitás configurar la clave de API de Groq (Whisper)
 
 ---
 
+> **Va un solo video principal.** Es el que se transcribe y el que marca el ritmo de todo lo demás.
+> Si soltás varios de una, el primero queda como principal y **el resto se suman automáticamente
+> como material extra** para el panel de arriba — con un cartel que te dice exactamente qué pasó
+> con cada uno. Antes se descartaban en silencio.
+
+---
+
 ### Paso 3.5 (opcional): Sumar material extra (b-roll)
 
 Antes de procesar podés agregar imágenes y videos cortos para que la IA los intercale en momentos relevantes del video principal:
@@ -511,6 +518,8 @@ Una vez que el video está procesado, podés **cambiar cualquier opción y expor
 | **Un segmento no salió como esperaba** | Abrí el cartel amarillo debajo de las estrategias: dice segmento por segmento qué pedía, con qué terminó y por qué. |
 | **"Esa URL devuelve una página web"** | Pegaste el link de una publicación (YouTube/Instagram/TikTok), no el del archivo. Clic derecho sobre el video → *Copiar dirección del video*. |
 | **La estrategia 🎬 no aparece o no hace nada** | Falta `PEXELS_API_KEY` en `.env.local`. Es gratis y sin tarjeta: [pexels.com/api](https://www.pexels.com/api/). Reiniciá `npm run dev` después de pegarla. |
+| **Subí dos videos y solo tomó uno** | Es así: va **un solo** video principal, el que se transcribe. Los demás se suman solos como material extra y un cartel te lo avisa. |
+| **Los clips de stock decían "✨ Texto" y sin miniatura** | Era un bug de la lista de segmentos: los clips estaban, la interfaz no los sabía mostrar. Corregido — ahora dicen **🎬 Video de stock** con miniatura y autor. |
 | **La home (`/`) da 404 o 500 pero `/video/new` anda** | El caché de Next se corrompió, casi siempre por haber cortado el server de golpe. Pará el server, borrá la carpeta `.next` y volvé a levantarlo. |
 | **Las imágenes IA dan error de cuota (429)** | La generación de imágenes de Gemini **no entra en el plan gratuito**. Hay que habilitar facturación en Google Cloud. La app degrada sola a Unsplash. |
 | **El GIF no se mueve** | Verificá que sea un `.gif` real y no un `.mp4` renombrado. En la lista de segmentos tiene que figurar como GIF. |

@@ -181,6 +181,10 @@ export default function NewVideoPage() {
   const [urlLoading, setUrlLoading] = useState(false);
   const [urlError, setUrlError] = useState<string | null>(null);
 
+  // Aviso cuando el usuario suelta varios archivos: le decimos cuál quedó como
+  // video principal y qué pasó con el resto, en vez de descartarlos callados.
+  const [avisoUpload, setAvisoUpload] = useState<string | null>(null);
+
   // Música de fondo opcional. Se sube como FormData y el server la sirve junto
   // con el video; Remotion la mete en un <Audio> con auto-ducking sobre las
   // palabras del speaker (volumen baja cuando hay habla).
@@ -619,11 +623,48 @@ export default function NewVideoPage() {
     }
   }, [project.transcription, project.form, extraAssets]);
 
+  // Soltar varios archivos en la zona del video principal era una trampa: se
+  // quedaba con el primero y descartaba el resto SIN DECIR NADA. El usuario
+  // creía haber subido dos videos y solo entraba uno.
+  //
+  // Total Edit trabaja sobre UN video principal (es el que se transcribe y
+  // marca el ritmo). Los demás tienen sentido como material extra, así que en
+  // vez de tirarlos los mandamos ahí y lo avisamos.
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (file?.type.startsWith("video/")) handleFile(file);
-  }, [handleFile]);
+    const todos = Array.from(e.dataTransfer.files);
+    if (todos.length === 0) return;
+
+    const videos = todos.filter((f) => f.type.startsWith("video/"));
+    const otros = todos.filter((f) => f.type.startsWith("image/"));
+
+    if (videos.length === 0) {
+      setError(
+        otros.length > 0
+          ? `❌ Eso no es un video. Soltaste ${otros.length} imagen(es) — van en “Material extra”, más abajo.`
+          : "❌ El archivo no es un video. Aceptamos MP4, MOV o WebM."
+      );
+      setStage("error");
+      return;
+    }
+
+    const [principal, ...resto] = videos;
+    const extras = [...resto, ...otros];
+
+    if (extras.length > 0) {
+      // El resto entra como b-roll en lugar de perderse.
+      addExtraAssets(extras);
+      setAvisoUpload(
+        `Soltaste ${todos.length} archivos. Tomé “${principal.name}” como video principal ` +
+        `(es el que se transcribe) y sumé ${extras.length} como material extra para el panel superior. ` +
+        `Si querías otro como principal, reiniciá y soltalo solo.`
+      );
+    } else {
+      setAvisoUpload(null);
+    }
+
+    handleFile(principal);
+  }, [handleFile, addExtraAssets]);
 
   const form = project.form ?? defaultForm;
   const setForm = (f: Partial<VideoForm>) => {
@@ -957,6 +998,8 @@ export default function NewVideoPage() {
                 ➕ Agregar y editar segmentos
               </div>
               <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Va <strong>un solo video principal</strong> — es el que se transcribe. Si soltás varios, el primero queda como principal y el resto se suman como material extra, con un cartel que te lo avisa.</li>
+                <li>Arriba de la lista hay un <strong>resumen</strong>: cuánto va a durar tu video, cuántos segmentos tiene, cuántos con video / imagen / texto, y qué porcentaje del tiempo cubren.</li>
                 <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>.</li>
                 <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo.</li>
                 <li>En cada segmento podés cambiar <strong>cuándo entra</strong> y <strong>cuánto dura</strong>, y el texto que se muestra.</li>
@@ -1130,11 +1173,37 @@ export default function NewVideoPage() {
                   <div style={{ fontSize: 14, fontWeight: 600, color: BRAND.colors.dark }}>Arrastrá tu video acá</div>
                   <div style={{ fontSize: 13, color: BRAND.colors.gray, marginTop: 4 }}>o hacé click para seleccionar</div>
                   <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 8 }}>MP4, MOV, WebM — hasta 500MB</div>
+                  <div style={{ fontSize: 11, color: BRAND.colors.primaryDark, marginTop: 8, fontWeight: 600 }}>
+                    Va <strong>un solo</strong> video principal — es el que se transcribe.
+                  </div>
+                  <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 2, lineHeight: 1.4 }}>
+                    Si soltás varios, el primero queda como principal y el resto se suman
+                    como material extra para el panel de arriba.
+                  </div>
                 </>
               )}
               <input ref={fileRef} type="file" accept="video/*" style={{ display: "none" }}
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFile(f); }} />
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) { setAvisoUpload(null); handleFile(f); } }} />
             </div>
+
+            {/* Qué pasó con los archivos de más */}
+            {avisoUpload && (
+              <div style={{
+                marginTop: 10, padding: "10px 12px", borderRadius: 8,
+                background: "#FFF8E1", border: "1px solid #FFCC80",
+                fontSize: 12, color: "#5D4037", lineHeight: 1.5,
+                display: "flex", gap: 8, alignItems: "flex-start",
+              }}>
+                <span style={{ fontSize: 15, lineHeight: 1 }}>ℹ️</span>
+                <span style={{ flex: 1 }}>{avisoUpload}</span>
+                <button
+                  onClick={() => setAvisoUpload(null)}
+                  style={{ background: "none", border: "none", cursor: "pointer", color: "#8D6E63", fontSize: 14, padding: 0 }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Material extra (b-roll / imágenes) */}
@@ -1728,6 +1797,40 @@ export default function NewVideoPage() {
                    (cae a texto animado). */}
               {project.analysis?.topVisuals && project.analysis.topVisuals.length > 0 && (
                 <div style={{ marginTop: 16, padding: 12, borderRadius: 10, background: "#FAFAFA", border: `1px solid ${BRAND.colors.lightGray}` }}>
+
+                  {/* Resumen — qué video vas a obtener, antes de exportar.
+                      Responde "cuánto video se puede hacer" sin tener que
+                      contar segmentos a mano. */}
+                  {(() => {
+                    const vs = project.analysis!.topVisuals!;
+                    const conVideo = vs.filter((v) => v.kind === "stock" || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind === "video")).length;
+                    const conImagen = vs.filter((v) => v.imageUrl || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind !== "video")).length;
+                    const soloTexto = vs.filter((v) => v.kind === "kinetic").length;
+                    const cubierto = vs.reduce((a, v) => a + v.durationSec, 0);
+                    const cobertura = trimWin.durationSec > 0 ? Math.min(100, Math.round((cubierto / trimWin.durationSec) * 100)) : 0;
+                    return (
+                      <div style={{
+                        marginBottom: 10, padding: "10px 12px", borderRadius: 8,
+                        background: `${BRAND.colors.primary}12`, border: `1px solid ${BRAND.colors.primary}55`,
+                      }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 4 }}>
+                          🎬 Tu video va a durar {formatSec(trimWin.durationSec)}
+                        </div>
+                        <div style={{ fontSize: 11, color: BRAND.colors.dark, lineHeight: 1.5 }}>
+                          {vs.length} segmentos en el panel de arriba ·{" "}
+                          <strong>{conVideo}</strong> con video ·{" "}
+                          <strong>{conImagen}</strong> con imagen ·{" "}
+                          <strong>{soloTexto}</strong> solo texto
+                        </div>
+                        <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 3 }}>
+                          Cubren el {cobertura}% del tiempo
+                          {cobertura < 90 && " — los huecos muestran el título animado"}
+                          {extraAssets.length > 0 && ` · ${extraAssets.length} archivo(s) de material extra cargados`}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
                     <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
                       Corregir visuales ({project.analysis.topVisuals.length} segmentos)
@@ -1746,22 +1849,29 @@ export default function NewVideoPage() {
                   <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 360, overflowY: "auto" }}>
                     {project.analysis.topVisuals.map((v, i) => {
                       const localAsset = v.assetId ? extraAssets.find((a) => a.id === v.assetId) : undefined;
-                      const previewSrc = localAsset?.previewUrl ?? v.imageUrl;
-                      const isVideoAsset = localAsset?.kind === "video";
+                      // Un segmento puede traer imagen (unsplash/IA), un clip remoto
+                      // (stock de Pexels) o un archivo subido. Los tres se previsualizan.
+                      const previewSrc = localAsset?.previewUrl ?? v.imageUrl ?? v.videoUrl;
+                      const esVideoSubido = localAsset?.kind === "video";
+                      const esGifSubido = localAsset?.kind === "gif";
+                      // El preview va en <video> tanto para un archivo subido como
+                      // para un clip de stock.
+                      const previewEsVideo = esVideoSubido || v.kind === "stock";
                       const clipDuration = localAsset?.durationSec ?? 0;
                       const currentOffset = v.clipOffsetSec ?? 0;
                       const kindLabel = v.kind === "asset"
-                        ? (isVideoAsset ? "🎞 Video subido" : "📎 Foto subida")
+                        ? (esVideoSubido ? "🎞 Video subido" : esGifSubido ? "🎞 GIF subido" : "📎 Foto subida")
                         : v.kind === "unsplash" ? "🌄 Unsplash"
                         : v.kind === "imagen" ? "🤖 IA"
+                        : v.kind === "stock" ? "🎬 Video de stock"
                         : "✨ Texto";
                       return (
                         <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: 8, background: BRAND.colors.white, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}` }}>
                           {/* Preview thumbnail */}
                           <div style={{ width: 64, height: 64, borderRadius: 6, overflow: "hidden", flexShrink: 0, background: BRAND.colors.lightGray, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, color: BRAND.colors.gray }}>
                             {previewSrc ? (
-                              isVideoAsset ? (
-                                <video src={previewSrc} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              previewEsVideo ? (
+                                <video src={previewSrc} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                               ) : (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img src={previewSrc} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -1774,6 +1884,9 @@ export default function NewVideoPage() {
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 4 }}>
                               {String(i + 1).padStart(2, "0")} · {kindLabel}
+                              {v.credit && (
+                                <span style={{ fontWeight: 400, color: BRAND.colors.gray }}> · {v.credit}</span>
+                              )}
                             </div>
 
                             {/* Tiempos editables: el usuario decide cuándo entra
@@ -1857,7 +1970,7 @@ export default function NewVideoPage() {
                             )}
 
                             {/* Trim de clip — solo cuando es asset de tipo video */}
-                            {isVideoAsset && clipDuration > 0 && (
+                            {esVideoSubido && clipDuration > 0 && (
                               <div style={{ marginBottom: 8, padding: "6px 8px", background: `${BRAND.colors.primary}10`, borderRadius: 6 }}>
                                 <div style={{ fontSize: 11, fontWeight: 600, color: BRAND.colors.primaryDark, marginBottom: 4 }}>
                                   ✂️ Trim — empezar en {currentOffset.toFixed(1)}s · clip: {clipDuration.toFixed(1)}s total

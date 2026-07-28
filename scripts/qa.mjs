@@ -584,6 +584,34 @@ async function checkTrimLogic() {
     if (s.startSec !== 5) return `sugirió ${s.startSec}s, esperaba 5s`;
   });
 
+  // Regresión de UI: cuando se agregó el kind "stock" se actualizó el motor de
+  // render pero NO la lista de "Corregir visuales", que no miraba videoUrl. El
+  // resultado era que los clips de stock aparecían como "✨ Texto" y sin
+  // miniatura: el usuario veía que "no trajo ningún video" aunque sí estaban.
+  // Esto verifica que el front sepa representar TODOS los kinds.
+  check("la UI contempla todos los kinds de segmento", () => {
+    const page = readFileSync(path.join(ROOT, "src/app/video/new/page.tsx"), "utf8");
+    const tipos = readFileSync(path.join(ROOT, "src/lib/video-types.ts"), "utf8");
+
+    const m = /export type TopVisualKind =([^;]+);/.exec(tipos);
+    if (!m) return "no se pudo leer TopVisualKind de video-types.ts";
+    const kinds = [...m[1].matchAll(/"([a-z]+)"/g)].map((x) => x[1]);
+
+    // El bloque del editor de visuales: desde kindLabel hasta el cierre del map.
+    const bloque = page.slice(page.indexOf("const kindLabel"), page.indexOf("const kindLabel") + 1200);
+    if (!bloque) return "no se encontró el bloque de kindLabel";
+
+    const faltan = kinds.filter((k) => k !== "kinetic" && !bloque.includes(`"${k}"`));
+    if (faltan.length > 0) {
+      return `kinds sin etiqueta propia en el editor: ${faltan.join(", ")} — van a mostrarse como "Texto"`;
+    }
+
+    // Y que la miniatura mire videoUrl, no sólo imageUrl.
+    if (!page.includes("v.imageUrl ?? v.videoUrl") && !page.includes("v.videoUrl ?? v.imageUrl")) {
+      return "el preview del segmento no contempla videoUrl — los clips de stock quedarían sin miniatura";
+    }
+  });
+
   check("parseo de tiempo mm:ss y segundos", () => {
     if (parseTime("1:35") !== 95) return `1:35 dio ${parseTime("1:35")}`;
     if (parseTime("95") !== 95) return `95 dio ${parseTime("95")}`;
