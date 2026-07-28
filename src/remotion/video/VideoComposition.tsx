@@ -582,9 +582,19 @@ function BrandingLayer({ showWatermark, primary, primaryDark }: { showWatermark:
 // ─── Kinetic typography (fallback / opción C) ────────────────────────────────
 // Animación de palabras del segmento entrando con spring + stagger.
 
-function KineticTypography({ text, localFrame, primary, primaryDark, navy }: { text: string; localFrame: number; primary: string; primaryDark: string; navy: string }) {
+function KineticTypography({
+  text, localFrame, primary, primaryDark, navy, importancia = "media",
+}: {
+  text: string; localFrame: number; primary: string; primaryDark: string; navy: string;
+  importancia?: "alta" | "media" | "baja";
+}) {
   const { fps } = useVideoConfig();
   const words = text.split(/\s+/).filter(Boolean).slice(0, 8); // máx 8 palabras visibles
+
+  // El orquestador marca cuánto pesa el momento y la tipografía lo refleja: la
+  // idea central entra grande, el conector pasa discreto. Antes todo iba al
+  // mismo tamaño y el video quedaba plano.
+  const fontSize = importancia === "alta" ? 128 : importancia === "baja" ? 72 : 96;
 
   return (
     <div
@@ -615,7 +625,7 @@ function KineticTypography({ text, localFrame, primary, primaryDark, navy }: { t
             key={`${i}-${w}`}
             style={{
               display: "inline-block",
-              fontSize: 96,
+              fontSize,
               fontWeight: 900,
               letterSpacing: -1,
               color: i % 3 === 0 ? primary : BRAND.colors.white,
@@ -767,7 +777,7 @@ function TopPanelDynamic({
 
   // ─── kind: kinetic ─────────────────────────────────────────────────────────
   if (active.kind === "kinetic") {
-    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} />
+    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />
   }
 
   // ─── kind: asset (subido por el usuario) ───────────────────────────────────
@@ -815,7 +825,7 @@ function TopPanelDynamic({
       );
     }
     // asset declarado pero no en mapa → fallback kinetic
-    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} />
+    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />
   }
 
   // ─── kind: stock (clip de Pexels por URL remota) ───────────────────────────
@@ -916,7 +926,7 @@ function TopPanelDynamic({
   }
 
   // Default
-  return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} />;
+  return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />;
 }
 
 // ─── Bottom panel: video original SIN crop, fitted a la mitad inferior ──────

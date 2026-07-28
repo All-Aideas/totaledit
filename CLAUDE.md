@@ -78,6 +78,16 @@ PEXELS_API_KEY=      # opcional — videos de stock del panel superior
 `PEXELS_API_KEY` es opcional y **no requiere facturación** (a diferencia de las imágenes de Gemini):
 sin ella, la estrategia 🎬 del panel superior queda apagada y el resto funciona igual.
 
+## 🎯 El panel superior lo decide una IA, no un round-robin
+
+`segment-visuals` **no reparte estrategias por posición**. Una sola llamada a Gemini (`orquestar()`)
+recibe la transcripción completa, el material del usuario con nombres de archivo y el objetivo, y
+devuelve por segmento: `tratamiento`, `assetId`, `importancia` y `razon`.
+
+Si agregás una fuente nueva, sumala al prompt de `orquestar()` con **el criterio de cuándo usarla** —
+no alcanza con habilitarla en el pool. Y respetá que `importancia` llega hasta `KineticTypography`
+para variar el tamaño de la tipografía.
+
 ## 🩺 Reporte de errores
 
 Regla: **un fallo silencioso es un bug.** Cuando una estrategia del panel superior no puede cumplir,

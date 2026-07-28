@@ -246,7 +246,30 @@ Cuando el video esté listo vas a ver:
 
 ### Paso 5.5 (opcional): Corregir el panel superior del split
 
-En el layout **"split"** (default), el video se divide en dos: arriba aparece un visual generado por IA, abajo tu cara. La IA elige automáticamente entre 4 estrategias rotativas:
+En el layout **"split"** (default), el video se divide en dos: arriba aparece un visual, abajo tu cara.
+
+> **La IA decide qué va en cada momento — no reparte al azar.**
+> Lee la transcripción completa, mira los nombres de los archivos que subiste, y arma una secuencia
+> con criterio. Vos activás qué fuentes puede usar; ella elige cuál corresponde en cada segmento.
+
+**Cómo decide:**
+
+| Situación | Qué elige | Por qué |
+|---|---|---|
+| Subiste `foto-luciernagas.jpg` y hablás de luciérnagas | **Tu foto**, en ese segmento exacto | Tu material vale más que cualquier stock. Cada archivo se usa una sola vez, en su mejor momento |
+| Nombrás algo puntual (el modelo de Kuramoto, una persona, tu empresa) | **Imagen IA** | Los bancos de stock no tienen eso. La imagen generada sí lo puede ilustrar |
+| Describís acción, movimiento o un lugar | **Video de stock** | Aporta más que una foto fija |
+| Conectores: "y bueno", "lo que quiero decirte es" | **Texto animado** | Meterle una foto genérica a esos momentos es ruido. Además da respiro: un video 100% imágenes cansa |
+
+**Además decide cuánto pesa cada momento.** Los que marca **CLAVE** —la idea central, el dato fuerte,
+el cierre— van con **tipografía más grande** y se llevan el mejor material. Los "de paso" pasan discretos.
+
+**El Objetivo cambia el criterio.** No se arma igual un video viral (impacto y ritmo) que uno
+educativo (que se entienda el concepto) o uno promocional (credibilidad y cierre).
+
+**Cada segmento te dice 🧠 por qué** eligió lo que eligió. Si no estás de acuerdo, lo cambiás a mano.
+
+Las fuentes que puede usar:
 
 | Icono | Estrategia | Qué muestra |
 |---|---|---|

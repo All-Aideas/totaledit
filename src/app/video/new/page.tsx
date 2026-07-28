@@ -670,7 +670,13 @@ export default function NewVideoPage() {
       const res = await fetch("/api/video/segment-visuals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transcription, extraAssets: extraAssetsMeta, strategies }),
+        body: JSON.stringify({
+          transcription,
+          extraAssets: extraAssetsMeta,
+          strategies,
+          // Sin esto el orquestador no sabe si armar algo viral o educativo.
+          objective: (project.form ?? defaultForm).objective,
+        }),
       });
       const { ok, data } = await safeJson(res);
       if (!ok) {
@@ -1169,6 +1175,10 @@ export default function NewVideoPage() {
               <ul style={{ marginLeft: 20, marginTop: 4 }}>
                 <li>Va <strong>un solo video principal</strong> — es el que se transcribe. Si soltás varios, el primero queda como principal y el resto se suman como material extra, con un cartel que te lo avisa.</li>
                 <li>Arriba de la lista hay un <strong>resumen</strong>: cuánto va a durar tu video, cuántos segmentos tiene, cuántos con video / imagen / texto, y qué porcentaje del tiempo cubren.</li>
+                <li><strong>La IA decide qué va en cada momento</strong>, no lo reparte al azar. Lee toda la transcripción, mira los nombres de los archivos que subiste, y ubica cada uno en el segmento donde se habla de eso. Los conectores (“y bueno”, “lo que quiero decirte”) los manda a texto animado, porque meterles una foto genérica es ruido.</li>
+                <li>También decide <strong>cuánto pesa cada momento</strong>: los marcados <strong>CLAVE</strong> van con tipografía más grande y el mejor material; los de paso pasan discretos.</li>
+                <li>El <strong>Objetivo</strong> que elegís arriba cambia el criterio: un video viral prioriza impacto y ritmo, uno educativo prioriza que se entienda el concepto.</li>
+                <li>Cada segmento muestra <strong>🧠 por qué</strong> la IA eligió eso. Si no estás de acuerdo, lo cambiás a mano con los botones de abajo.</li>
                 <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>.</li>
                 <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo.</li>
                 <li>En cada segmento podés cambiar <strong>cuándo entra</strong> y <strong>cuánto dura</strong>, y el texto que se muestra.</li>
@@ -1920,8 +1930,11 @@ export default function NewVideoPage() {
                   );
                 })}
               </div>
-              <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6 }}>
-                Activá las que quieras — se alternan por segmento de la transcripción. Si todas fallan, cae a “Texto animado”.
+              <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 6, lineHeight: 1.5 }}>
+                Activá las que quieras: <strong>la IA decide cuál usar en cada momento</strong> según lo que estás
+                diciendo y el objetivo del video — no las va rotando al azar. Empareja tu material propio con
+                el segmento que le corresponde, manda a texto animado los conectores, y agranda la tipografía
+                en los momentos clave. En cada segmento vas a ver por qué eligió lo que eligió.
               </p>
               {project.transcription && (
                 <button
@@ -2092,10 +2105,27 @@ export default function NewVideoPage() {
                           <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 4 }}>
                               {String(i + 1).padStart(2, "0")} · {kindLabel}
+                              {v.importancia && (
+                                <span style={{
+                                  marginLeft: 6, padding: "1px 6px", borderRadius: 4, fontSize: 9,
+                                  background: v.importancia === "alta" ? `${BRAND.colors.primary}30` : BRAND.colors.lightGray,
+                                  color: v.importancia === "alta" ? BRAND.colors.primaryDark : BRAND.colors.gray,
+                                }}>
+                                  {v.importancia === "alta" ? "CLAVE" : v.importancia === "baja" ? "de paso" : "normal"}
+                                </span>
+                              )}
                               {v.credit && (
                                 <span style={{ fontWeight: 400, color: BRAND.colors.gray }}> · {v.credit}</span>
                               )}
                             </div>
+
+                            {/* Por qué la IA eligió esto — el usuario puede
+                                discutirle la decisión en vez de sufrirla. */}
+                            {v.razon && (
+                              <div style={{ fontSize: 10, color: BRAND.colors.gray, marginBottom: 5, lineHeight: 1.4, fontStyle: "italic" }}>
+                                🧠 {v.razon}
+                              </div>
+                            )}
 
                             {/* Tiempos editables: el usuario decide cuándo entra
                                 y cuánto dura cada segmento, no solo la IA. */}

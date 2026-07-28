@@ -62,6 +62,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **GIFs animados** — soportados como material extra y por segmento, vía `@remotion/gif` (un `<Img>` con un .gif congelaría el primer frame)
 - **Videos de stock (Pexels)** — nueva estrategia 🎬 del panel superior: busca un clip por segmento y lo recorta. Gratis, sin facturación, con atribución automática. Alternativa barata a generar video con IA
 - **Traer material desde una URL** — pegás el link directo a un video/GIF y `/api/media/fetch` lo baja server-side (el browser no puede por CORS). Valida tipo, tamaño (100 MB) y bloquea destinos de red local
+- **Orquestador de IA para el panel superior** — reemplaza el round-robin que rotaba estrategias por posición (o sea, arbitrario). Una sola llamada lee la transcripción completa, ve el material que subió el usuario con sus nombres de archivo, y decide por segmento: qué tratamiento va, **cuál** de los archivos propios corresponde, cuánto pesa el momento (define el tamaño de la tipografía) y por qué. Condicionado al objetivo: un video viral y uno educativo no se arman igual
 - **Diagnóstico por segmento** — cuando una estrategia falla, la respuesta de `segment-visuals` dice qué pedía cada segmento, con qué terminó y por qué. El front lo muestra en un panel plegable. Antes degradaba en silencio, que era justamente el síntoma de "el panel muestra siempre lo mismo"
 
 ### 🏠 Home dashboard

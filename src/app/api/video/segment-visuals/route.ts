@@ -32,11 +32,15 @@ interface Segment {
 }
 
 interface SegmentIdea {
-  tema?: string;         // concepto/persona/cosa concreta del segmento, si la hay
-  esEspecifico?: boolean; // true si el segmento habla de algo puntual y nombrable
-  query: string;         // 1-3 palabras en inglés para Unsplash / Pexels
-  imagePrompt: string;   // descripción en inglés para la imagen IA
-  caption: string;       // frase corta en español para el modo kinetic
+  tratamiento: TopStrategy;   // qué decidió la IA para este segmento
+  assetId?: string;           // cuál archivo propio, si tratamiento === "asset"
+  importancia: "alta" | "media" | "baja";
+  razon?: string;             // por qué eligió eso — se muestra en el editor
+  tema?: string;              // concepto/persona/cosa concreta del segmento, si la hay
+  esEspecifico?: boolean;     // true si el tema es puntual y nombrable
+  query: string;              // 1-3 palabras en inglés para Unsplash / Pexels
+  imagePrompt: string;        // descripción en inglés para la imagen IA
+  caption: string;            // frase corta en español para el modo kinetic
 }
 
 // ─── 1. Segmentación de la transcripción ────────────────────────────────────
@@ -102,53 +106,146 @@ function buildSegments(t: TranscriptionResult): Segment[] {
   return segments;
 }
 
-// ─── 2. Ideas por segmento (Gemini) ─────────────────────────────────────────
-// Una sola llamada para todos los segmentos: más barato y más coherente que
-// pedir una idea por segmento por separado.
-async function buildIdeas(segments: Segment[], fullText: string): Promise<SegmentIdea[]> {
+// ─── 2. Orquestación (Gemini decide TODO) ───────────────────────────────────
+//
+// Antes esto era un round-robin: se rotaba entre las estrategias activas por
+// posición del segmento. O sea, arbitrario — al segmento 0 le tocaba Unsplash
+// porque era el 0, no porque tuviera sentido.
+//
+// Ahora una sola llamada lee la transcripción completa, ve qué material subió
+// el usuario (con nombres de archivo, para poder emparejarlo con lo que se dice)
+// y decide para CADA segmento:
+//   · qué tratamiento va (material propio / video de stock / foto / imagen IA / texto)
+//   · CUÁL de los archivos propios, si corresponde
+//   · cuánto pesa ese momento, que define el tamaño de la tipografía
+// Todo condicionado al objetivo: no se arma igual un video viral que uno educativo.
+
+const OBJETIVO_GUIA: Record<string, string> = {
+  virality:
+    "VIRALIDAD. Priorizá el impacto visual y el ritmo: más video en movimiento, cortes marcados, " +
+    "y texto grande sólo en las frases que funcionan como gancho. Los momentos flojos pasan rápido.",
+  educational:
+    "EDUCATIVO. Priorizá la comprensión: cuando se explica un concepto, mostralo (diagrama, ilustración, " +
+    "material propio). El texto grande va en las definiciones y los datos que hay que retener, no en el relleno.",
+  promotional:
+    "PROMOCIONAL. Priorizá la credibilidad y el cierre: material propio y pruebas concretas cuando se " +
+    "habla del servicio, y texto grande en el beneficio y en la llamada a la acción.",
+};
+
+async function orquestar(
+  segments: Segment[],
+  fullText: string,
+  extraAssets: ExtraAssetMeta[],
+  disponibles: TopStrategy[],
+  objetivo: string,
+): Promise<SegmentIdea[]> {
   const list = segments
     .map((s, i) => `${i}. [${s.atSec}s–${(s.atSec + s.durationSec).toFixed(1)}s] "${s.text}"`)
     .join("\n");
 
-  const prompt = `Sos director de arte de contenido para redes sociales.
-Un video fue transcripto y partido en ${segments.length} segmentos. Para CADA segmento tenés que proponer
-qué se ve en el panel superior de la pantalla mientras esa frase se escucha.
+  // Los nombres de archivo son la única pista de contenido que tenemos de lo
+  // que subió el usuario, y suelen ser descriptivos ("grafico-ventas.png").
+  const listaAssets = extraAssets.length > 0
+    ? extraAssets
+        .map((a, i) => `  - id="${a.id}" · ${a.kind === "video" ? "VIDEO" : a.kind === "gif" ? "GIF" : "IMAGEN"} · archivo: "${a.filename}"` +
+          (a.durationSec ? ` · dura ${a.durationSec.toFixed(1)}s` : "") +
+          ` · orden en que lo subió: ${i + 1}`)
+        .join("\n")
+    : "  (el usuario no subió material propio)";
 
-TEMA GENERAL DEL VIDEO:
-"${fullText.slice(0, 1500)}"
+  const tratamientosPosibles = disponibles
+    .map((s) => {
+      switch (s) {
+        case "asset": return `  · "asset" — usar UNO de los archivos que subió el usuario (indicá cuál en assetId)`;
+        case "stock": return `  · "stock" — buscar un VIDEO de stock (Pexels). Bueno para acción, ambiente y movimiento`;
+        case "unsplash": return `  · "unsplash" — buscar una FOTO real (Unsplash). Bueno para escenas y objetos comunes`;
+        case "imagen": return `  · "imagen" — GENERAR una imagen con IA. Es la única que puede ilustrar algo específico o abstracto (un modelo científico, una persona nombrada, un diagrama)`;
+        case "kinetic": return `  · "kinetic" — mostrar la frase con tipografía animada, sin imagen`;
+      }
+    })
+    .join("\n");
 
-SEGMENTOS:
+  const prompt = `Sos el director de arte de un video para redes. Vos decidís qué se ve en pantalla
+en cada momento. No repartas al azar: cada decisión tiene que tener un motivo ligado a lo que se dice.
+
+OBJETIVO DEL VIDEO: ${OBJETIVO_GUIA[objetivo] ?? OBJETIVO_GUIA.virality}
+
+TRANSCRIPCIÓN COMPLETA:
+"${fullText.slice(0, 3000)}"
+
+SEGMENTOS (en orden cronológico):
 ${list}
+
+MATERIAL PROPIO QUE SUBIÓ EL USUARIO:
+${listaAssets}
+
+TRATAMIENTOS DISPONIBLES (no uses ninguno que no esté en esta lista):
+${tratamientosPosibles}
 
 Devolvé ÚNICAMENTE un JSON con esta forma exacta:
 {
   "ideas": [
     {
-      "tema": "el concepto, persona, lugar o cosa CONCRETA de la que habla ese segmento. Si nombra algo específico (una persona, un modelo científico, una empresa, un lugar), poné ESO textual. Si es genérico, poné null.",
-      "esEspecifico": true o false,
-      "query": "keyword en INGLÉS para buscar una foto de stock, 1 a 3 palabras, concreto y visual",
-      "imagePrompt": "descripción en INGLÉS de una escena o ilustración concreta para ESE segmento. Si hay un tema específico, describilo A ÉL con precisión (ej. un diagrama de osciladores acoplados sincronizándose, no 'gente en una oficina'). 15-25 palabras.",
-      "caption": "frase corta en español, 3 a 6 palabras, que resuma ESE segmento"
+      "tratamiento": "uno de los tratamientos disponibles",
+      "assetId": "sólo si tratamiento es 'asset': el id exacto del archivo elegido. Si no, null",
+      "importancia": "alta" | "media" | "baja",
+      "razon": "en español, por qué ESTE tratamiento para ESTE segmento. Una frase corta.",
+      "tema": "el concepto, persona o cosa CONCRETA de la que habla el segmento. null si es genérico",
+      "esEspecifico": true si el tema es algo puntual y nombrable (una persona, un modelo científico, una empresa),
+      "query": "keyword en INGLÉS para buscar stock, 1 a 3 palabras, concreto y visual",
+      "imagePrompt": "descripción en INGLÉS de una escena concreta. Si hay tema específico, describilo A ÉL con precisión (ej: diagrama de osciladores acoplados sincronizándose, NO 'gente en una oficina'). 15-25 palabras",
+      "caption": "frase corta en español, 3 a 6 palabras, que resuma el segmento"
     }
   ]
 }
 
-REGLAS IMPORTANTES:
-- Devolvé exactamente ${segments.length} ideas, en el mismo orden que los segmentos.
-- Cada idea tiene que ser DISTINTA de las demás: distinto sujeto y distinta escena. Nunca repitas el mismo "query" ni la misma "imagePrompt".
-- "imagePrompt" describe una escena real y específica del contenido de ese segmento, NO un fondo abstracto ni un degradado.
-- Nada de texto, letras, logos ni marcas de agua dentro de la imagen.
-- "caption" en español rioplatense, sin emojis.`;
+CÓMO DECIDIR:
+
+1. MATERIAL PROPIO PRIMERO. Si un archivo del usuario tiene que ver con lo que se dice en un segmento
+   —fijate en el nombre del archivo— usalo AHÍ y no en otro lado. Es su material, vale más que
+   cualquier stock. Cada archivo se usa UNA sola vez, en su mejor momento. Si ninguno encaja en
+   ningún lado, no lo fuerces.
+
+2. ALGO ESPECÍFICO → "imagen". Los bancos de stock no tienen fotos del modelo de Kuramoto, ni de una
+   persona puntual, ni de un concepto abstracto. Si el segmento habla de algo así, generá la imagen.
+
+3. ACCIÓN Y AMBIENTE → "stock". Si el segmento describe algo que se mueve o un lugar, un video de
+   stock aporta más que una foto fija.
+
+4. FRASES SIN REFERENTE VISUAL → "kinetic". Conectores, transiciones, "y entonces", "lo que quiero
+   decirte es". Meterle una foto genérica a estos momentos es ruido: mejor la frase en pantalla.
+   Un video que es 100% imágenes cansa; el texto da respiro.
+
+5. IMPORTANCIA. "alta" para la idea central, el dato fuerte, el gancho o el cierre — ahí la tipografía
+   va más grande y conviene el mejor material. "baja" para relleno y conectores.
+
+REGLAS:
+- Exactamente ${segments.length} ideas, en el mismo orden que los segmentos.
+- No repitas "query" ni "imagePrompt" entre segmentos.
+- No pongas todos los segmentos con el mismo tratamiento: el video tiene que respirar y variar.
+- "assetId" tiene que ser un id exacto de la lista, o null.
+- "caption" en español rioplatense, sin emojis.
+- Nada de texto, letras ni logos dentro de las imágenes generadas.`;
 
   const res = await generateJSON<{ ideas: SegmentIdea[] }>(prompt);
   const ideas = res?.ideas ?? [];
 
-  // Relleno defensivo: si Gemini devolvió de menos, completamos con el texto
-  // del segmento para no romper el round-robin.
+  const idsValidos = new Set(extraAssets.map((a) => a.id));
+
+  // Relleno defensivo: si Gemini devolvió de menos o inventó un tratamiento que
+  // no está habilitado, caemos a algo válido en vez de romper.
   return segments.map((s, i) => {
     const idea = ideas[i];
     const fallbackWords = s.text.split(/\s+/).slice(0, 5).join(" ");
+    const propuesto = idea?.tratamiento as TopStrategy | undefined;
+    const tratamiento: TopStrategy =
+      propuesto && disponibles.includes(propuesto) ? propuesto : "kinetic";
+
     return {
+      tratamiento,
+      assetId: idea?.assetId && idsValidos.has(idea.assetId) ? idea.assetId : undefined,
+      importancia: idea?.importancia === "alta" || idea?.importancia === "baja" ? idea.importancia : "media",
+      razon: idea?.razon?.trim() || undefined,
       tema: idea?.tema?.trim() || undefined,
       esEspecifico: idea?.esEspecifico === true,
       query: idea?.query?.trim() || fallbackWords,
@@ -259,6 +356,9 @@ export async function POST(req: NextRequest) {
     transcription: TranscriptionResult;
     extraAssets?: ExtraAssetMeta[];
     strategies?: TopStrategy[];
+    // El objetivo cambia el criterio del orquestador: un video viral y uno
+    // educativo no se arman igual.
+    objective?: string;
   };
 
   try {
@@ -267,7 +367,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Body inválido" }, { status: 400 });
   }
 
-  const { transcription, extraAssets = [], strategies } = body;
+  const { transcription, extraAssets = [], strategies, objective } = body;
+  const objetivo = objective ?? "virality";
   if (!transcription?.text?.trim()) {
     return NextResponse.json({ error: "Falta transcription" }, { status: 400 });
   }
@@ -307,39 +408,30 @@ export async function POST(req: NextRequest) {
 
   let ideas: SegmentIdea[];
   try {
-    ideas = await buildIdeas(segments, transcription.text);
+    ideas = await orquestar(segments, transcription.text, extraAssets, pool, objetivo);
   } catch (e) {
     return NextResponse.json(
-      { error: "Error generando ideas de visuales con Gemini", detail: String(e) },
+      {
+        error: "Error orquestando los visuales con Gemini",
+        detail: String(e),
+        hint: "Falló la llamada que decide qué va en cada segmento. Revisá GEMINI_API_KEY y la quota; el front va a usar texto animado de respaldo.",
+      },
       { status: 500 }
     );
   }
 
-  // Round-robin de estrategias sobre los segmentos.
   let aiUsed = 0;
-  let assetCursor = 0;
+  const asignados = new Set<string>();   // un archivo propio se usa una sola vez
 
   const diagnostics: SegmentDiagnostic[] = [];
 
   const topVisuals = await Promise.all(
     segments.map(async (seg, i): Promise<TopVisual> => {
       const idea = ideas[i];
-      let intentado: TopVisualKind = pool[i % pool.length] as TopVisualKind;
+      // La IA decide el tratamiento. Ya viene validado contra las estrategias
+      // habilitadas en orquestar().
+      const intentado: TopVisualKind = idea.tratamiento as TopVisualKind;
       const motivos: string[] = [];
-
-      // Ruteo por contenido, no sólo round-robin.
-      //
-      // Si el segmento habla de algo PUNTUAL y nombrable — el modelo de
-      // Kuramoto, una persona, una empresa — los bancos de stock no lo tienen:
-      // buscar "Kuramoto" en Pexels devuelve cualquier cosa o nada. La imagen
-      // generada sí puede ilustrarlo, porque parte de una descripción.
-      // Por eso esos segmentos se desvían a "imagen" cuando está disponible.
-      if (idea.esEspecifico && idea.tema && (intentado === "stock" || intentado === "unsplash")) {
-        if (pool.includes("imagen") && aiUsed < MAX_AI_IMAGES) {
-          motivos.push(`“${idea.tema}” es muy específico para un banco de stock → se ilustra con IA`);
-          intentado = "imagen";
-        }
-      }
 
       let kind: TopVisualKind = intentado;
 
@@ -354,6 +446,8 @@ export async function POST(req: NextRequest) {
         durationSec: seg.durationSec,
         kind: "kinetic",
         text: idea.caption || seg.text,
+        importancia: idea.importancia,
+        razon: idea.razon,
       };
 
       /** Registra cómo terminó el segmento y devuelve el visual. */
@@ -370,8 +464,27 @@ export async function POST(req: NextRequest) {
       };
 
       if (kind === "asset") {
-        const asset = extraAssets[assetCursor % extraAssets.length];
-        assetCursor++;
+        // La IA eligió CUÁL archivo va acá, emparejando el nombre con lo que se
+        // dice. Si eligió uno ya usado, o no eligió, tomamos el primero libre:
+        // repetir el mismo material en dos momentos se nota feo.
+        let asset = idea.assetId ? extraAssets.find((a) => a.id === idea.assetId) : undefined;
+        if (asset && asignados.has(asset.id)) {
+          motivos.push(`la IA repitió “${asset.filename}”, se usa otro archivo`);
+          asset = undefined;
+        }
+        if (!asset) {
+          asset = extraAssets.find((a) => !asignados.has(a.id));
+        }
+        if (!asset) {
+          motivos.push("ya se usaron todos los archivos propios");
+          const foto = await fetchUnsplash(idea.query);
+          if (foto.ok) {
+            return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+          }
+          motivos.push(foto.motivo);
+          return cerrar(base);
+        }
+        asignados.add(asset.id);
         return cerrar({
           ...base,
           kind: "asset",
