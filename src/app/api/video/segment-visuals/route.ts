@@ -32,9 +32,11 @@ interface Segment {
 }
 
 interface SegmentIdea {
-  query: string;        // 1-3 palabras en inglés para Unsplash
-  imagePrompt: string;  // descripción en inglés para la imagen IA
-  caption: string;      // frase corta en español para el modo kinetic
+  tema?: string;         // concepto/persona/cosa concreta del segmento, si la hay
+  esEspecifico?: boolean; // true si el segmento habla de algo puntual y nombrable
+  query: string;         // 1-3 palabras en inglés para Unsplash / Pexels
+  imagePrompt: string;   // descripción en inglés para la imagen IA
+  caption: string;       // frase corta en español para el modo kinetic
 }
 
 // ─── 1. Segmentación de la transcripción ────────────────────────────────────
@@ -122,8 +124,10 @@ Devolvé ÚNICAMENTE un JSON con esta forma exacta:
 {
   "ideas": [
     {
+      "tema": "el concepto, persona, lugar o cosa CONCRETA de la que habla ese segmento. Si nombra algo específico (una persona, un modelo científico, una empresa, un lugar), poné ESO textual. Si es genérico, poné null.",
+      "esEspecifico": true o false,
       "query": "keyword en INGLÉS para buscar una foto de stock, 1 a 3 palabras, concreto y visual",
-      "imagePrompt": "descripción en INGLÉS de una escena fotográfica concreta para ESE segmento (sujeto, acción, entorno, luz). 15-25 palabras.",
+      "imagePrompt": "descripción en INGLÉS de una escena o ilustración concreta para ESE segmento. Si hay un tema específico, describilo A ÉL con precisión (ej. un diagrama de osciladores acoplados sincronizándose, no 'gente en una oficina'). 15-25 palabras.",
       "caption": "frase corta en español, 3 a 6 palabras, que resuma ESE segmento"
     }
   ]
@@ -145,6 +149,8 @@ REGLAS IMPORTANTES:
     const idea = ideas[i];
     const fallbackWords = s.text.split(/\s+/).slice(0, 5).join(" ");
     return {
+      tema: idea?.tema?.trim() || undefined,
+      esEspecifico: idea?.esEspecifico === true,
       query: idea?.query?.trim() || fallbackWords,
       imagePrompt: idea?.imagePrompt?.trim() || `photograph illustrating: ${s.text.slice(0, 120)}`,
       caption: idea?.caption?.trim() || fallbackWords,
@@ -318,9 +324,24 @@ export async function POST(req: NextRequest) {
   const topVisuals = await Promise.all(
     segments.map(async (seg, i): Promise<TopVisual> => {
       const idea = ideas[i];
-      const intentado: TopVisualKind = pool[i % pool.length] as TopVisualKind;
-      let kind: TopVisualKind = intentado;
+      let intentado: TopVisualKind = pool[i % pool.length] as TopVisualKind;
       const motivos: string[] = [];
+
+      // Ruteo por contenido, no sólo round-robin.
+      //
+      // Si el segmento habla de algo PUNTUAL y nombrable — el modelo de
+      // Kuramoto, una persona, una empresa — los bancos de stock no lo tienen:
+      // buscar "Kuramoto" en Pexels devuelve cualquier cosa o nada. La imagen
+      // generada sí puede ilustrarlo, porque parte de una descripción.
+      // Por eso esos segmentos se desvían a "imagen" cuando está disponible.
+      if (idea.esEspecifico && idea.tema && (intentado === "stock" || intentado === "unsplash")) {
+        if (pool.includes("imagen") && aiUsed < MAX_AI_IMAGES) {
+          motivos.push(`“${idea.tema}” es muy específico para un banco de stock → se ilustra con IA`);
+          intentado = "imagen";
+        }
+      }
+
+      let kind: TopVisualKind = intentado;
 
       // Techo de imágenes IA — el resto de los slots "imagen" caen a Unsplash.
       if (kind === "imagen" && aiUsed >= MAX_AI_IMAGES) {

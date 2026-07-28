@@ -39,6 +39,50 @@ const defaultForm: VideoForm = {
   introOutroMode: "none",
 };
 
+// Un paso del pipeline. `funcion` y `endpoint` existen para que, cuando algo
+// falle, se sepa exactamente qué llamada revisar sin tener que leer el código.
+interface PasoTraza {
+  paso: string;                          // qué se intentó, en castellano
+  estado: "ok" | "aviso" | "error";
+  detalle?: string;                      // resultado o mensaje crudo
+  funcion?: string;                      // función del front que lo ejecutó
+  endpoint?: string;                     // ruta del backend involucrada
+  hint?: string;                         // qué hacer al respecto
+  ts: number;
+}
+
+/**
+ * Último recurso para que el panel superior NUNCA quede vacío.
+ *
+ * Si ninguna estrategia pudo traer contenido —sin keys, sin quota, sin
+ * resultados, o la API cayó— igual se arma una secuencia de texto animado con
+ * lo que dijo el usuario. Un video con tipografía cinética es peor que uno con
+ * fotos, pero infinitamente mejor que una pantalla en negro.
+ */
+function fallbackKinetic(transcription: TranscriptionResult, titulo?: string): TopVisual[] {
+  const total = transcription.duration || 0;
+  if (total <= 0) return [];
+
+  const palabras = (transcription.text ?? "").split(/\s+/).filter(Boolean);
+
+  // Sin texto no hay frases que mostrar: al menos el título, a lo largo de todo.
+  if (palabras.length === 0) {
+    return [{ atSec: 0, durationSec: total, kind: "kinetic", text: titulo || "Total Edit" }];
+  }
+
+  const DURACION = 5;
+  const cantidad = Math.max(1, Math.min(12, Math.round(total / DURACION)));
+  const porBloque = Math.ceil(palabras.length / cantidad) || 1;
+  const dur = total / cantidad;
+
+  return Array.from({ length: cantidad }, (_, i) => ({
+    atSec: +(i * dur).toFixed(2),
+    durationSec: +dur.toFixed(2),
+    kind: "kinetic" as const,
+    text: palabras.slice(i * porBloque, (i + 1) * porBloque).join(" ") || titulo || "",
+  }));
+}
+
 const STRATEGY_LABEL: Record<TopStrategy, string> = {
   asset: "📎 Material extra (foto que vos subiste)",
   unsplash: "🌄 Unsplash (foto real buscada en internet)",
@@ -184,6 +228,18 @@ export default function NewVideoPage() {
   // Aviso cuando el usuario suelta varios archivos: le decimos cuál quedó como
   // video principal y qué pasó con el resto, en vez de descartarlos callados.
   const [avisoUpload, setAvisoUpload] = useState<string | null>(null);
+
+  // ─── Traza del pipeline ───────────────────────────────────────────────────
+  // Regla del proyecto: nunca dejar al usuario sin saber hasta dónde llegó el
+  // proceso y qué función falló. Cada paso se registra acá y se muestra en un
+  // panel plegable, con el nombre del endpoint para poder debuggearlo.
+  const [traza, setTraza] = useState<PasoTraza[]>([]);
+
+  const resetTraza = useCallback(() => setTraza([]), []);
+
+  const logPaso = useCallback((p: Omit<PasoTraza, "ts">) => {
+    setTraza((prev) => [...prev, { ...p, ts: Date.now() }]);
+  }, []);
 
   // Música de fondo opcional. Se sube como FormData y el server la sirve junto
   // con el video; Remotion la mete en un <Audio> con auto-ducking sobre las
@@ -481,9 +537,14 @@ export default function NewVideoPage() {
   const handleFile = useCallback(async (file: File) => {
     setStage("uploading");
     setError(undefined);
+    resetTraza();
 
     const videoUrl = URL.createObjectURL(file);
     setProject((p) => ({ ...p, videoFile: file, videoUrl }));
+    logPaso({
+      paso: "Cargar el video", estado: "ok", funcion: "handleFile",
+      detalle: `${file.name} · ${(file.size / 1024 / 1024).toFixed(1)} MB`,
+    });
 
     setStage("transcribing");
 
@@ -495,12 +556,30 @@ export default function NewVideoPage() {
       const res = await fetch("/api/video/transcribe", { method: "POST", body: fd });
       const { ok: ok1, data } = await safeJson(res);
       if (!ok1) {
+        logPaso({
+          paso: "Transcribir el audio", estado: "error",
+          funcion: "handleFile", endpoint: "POST /api/video/transcribe",
+          detalle: String(data.detail ?? data.error),
+          hint: typeof data.hint === "string" ? data.hint : "Mirá la terminal donde corre npm run dev para el stack completo.",
+        });
         setError(`✅ Video subido · ❌ Transcripción falló: ${data.detail ?? data.error}`);
         setStage("error");
         return;
       }
 
-      setProject((p) => ({ ...p, transcription: data as unknown as TranscriptionResult }));
+      const trans = data as unknown as TranscriptionResult;
+      const cantPalabras = Array.isArray(trans.words) ? trans.words.length : 0;
+      logPaso({
+        paso: "Transcribir el audio",
+        estado: cantPalabras === 0 ? "aviso" : "ok",
+        funcion: "handleFile", endpoint: "POST /api/video/transcribe",
+        detalle: `${cantPalabras} palabras · ${(trans.duration ?? 0).toFixed(1)}s`,
+        hint: cantPalabras === 0
+          ? "Whisper no detectó habla. El video se puede editar igual, pero sin subtítulos ni segmentos automáticos: los visuales van a ser texto animado."
+          : undefined,
+      });
+
+      setProject((p) => ({ ...p, transcription: trans }));
       setStage("analyzing");
 
       // PASO 2 — Análisis con Gemini
@@ -513,31 +592,69 @@ export default function NewVideoPage() {
         body: JSON.stringify({ transcription: data, form: project.form ?? defaultForm, extraAssets: extraAssetsMeta }),
       });
       const { ok: ok2, data: analysis } = await safeJson(res2);
-      if (!ok2) {
-        setError(`✅ Transcripto · ❌ Análisis IA falló: ${analysis.detail ?? analysis.error}`);
-        setStage("error");
-        return;
-      }
 
-      const analysisTyped = analysis as unknown as VideoAnalysis;
+      // Si el análisis falla NO abortamos: sin él se pierden caption y efectos,
+      // pero el video se puede armar igual con los visuales del panel superior.
+      // Antes cortaba acá y el usuario se quedaba sin nada.
+      let analysisTyped: VideoAnalysis;
+      if (!ok2) {
+        logPaso({
+          paso: "Analizar con IA (título, caption, efectos)", estado: "error",
+          funcion: "handleFile", endpoint: "POST /api/video/analyze",
+          detalle: String(analysis.detail ?? analysis.error),
+          hint: "Sigo igual con lo que se pueda: vas a tener el video y los visuales, pero sin caption ni efectos automáticos. Probá 'Regenerar visuales' más tarde.",
+        });
+        analysisTyped = {
+          title: file.name.replace(/\.[^.]+$/, ""),
+          caption: "", hashtags: [], effects: [],
+        };
+      } else {
+        analysisTyped = analysis as unknown as VideoAnalysis;
+        logPaso({
+          paso: "Analizar con IA (título, caption, efectos)", estado: "ok",
+          funcion: "handleFile", endpoint: "POST /api/video/analyze",
+          detalle: `“${analysisTyped.title}” · ${analysisTyped.effects?.length ?? 0} efectos`,
+        });
+      }
       setProject((p) => ({ ...p, analysis: analysisTyped }));
 
-      // PASO 3 — Generar top visuals (Unsplash/Imagen/Kinetic alternados)
-      const transcriptionTyped = data as unknown as TranscriptionResult;
-      const visuals = await generateTopVisualsFor(transcriptionTyped, extraAssetsMeta, (project.form ?? defaultForm).topStrategies);
-      if (visuals) {
-        setProject((p) => ({
-          ...p,
-          analysis: { ...(p.analysis as VideoAnalysis | undefined ?? analysisTyped), topVisuals: visuals },
-        }));
+      // PASO 3 — Generar top visuals (Unsplash/Imagen/Stock/Kinetic alternados)
+      const visuals = await generateTopVisualsFor(trans, extraAssetsMeta, (project.form ?? defaultForm).topStrategies);
+
+      // Nunca dejar el panel en blanco: si no vinieron visuales, se arma una
+      // secuencia de texto animado con la transcripción para que el video
+      // igual tenga algo arriba.
+      const finales = visuals && visuals.length > 0 ? visuals : fallbackKinetic(trans, analysisTyped.title);
+      if (!visuals || visuals.length === 0) {
+        logPaso({
+          paso: "Aplicar visuales al proyecto", estado: "aviso",
+          funcion: "handleFile → fallbackKinetic",
+          detalle: `Sin visuales de las estrategias; generé ${finales.length} segmentos de texto animado`,
+          hint: "Abrí el panel amarillo de arriba para ver por qué falló cada estrategia.",
+        });
+      } else {
+        logPaso({
+          paso: "Aplicar visuales al proyecto", estado: "ok",
+          funcion: "handleFile", detalle: `${finales.length} segmentos aplicados`,
+        });
       }
+
+      setProject((p) => ({
+        ...p,
+        analysis: { ...(p.analysis ?? analysisTyped), topVisuals: finales },
+      }));
 
       setStage("ready");
     } catch (e) {
+      logPaso({
+        paso: "Procesar el video", estado: "error",
+        funcion: "handleFile", detalle: String(e),
+        hint: "Error inesperado antes de terminar. El detalle de arriba dice en qué paso se cortó.",
+      });
       setError(`❌ Error de red inesperado: ${String(e)}`);
       setStage("error");
     }
-  }, [project.form, extraAssets]);
+  }, [project.form, extraAssets, logPaso, resetTraza]);
 
   // ─── Generar topVisuals (alternando estrategias) ─────────────────────────
   // Llamado tras transcribe+analyze, y opcionalmente cuando el usuario re-analiza
@@ -557,6 +674,14 @@ export default function NewVideoPage() {
       });
       const { ok, data } = await safeJson(res);
       if (!ok) {
+        logPaso({
+          paso: "Buscar visuales para el panel superior", estado: "error",
+          funcion: "generateTopVisualsFor", endpoint: "POST /api/video/segment-visuals",
+          detalle: String(data.detail ?? data.error),
+          hint: typeof data.hint === "string"
+            ? data.hint
+            : "La API no devolvió visuales. Se va a usar texto animado como respaldo.",
+        });
         setTopVisualsError(`✅ Analizado · ❌ Visuales top falló: ${data.detail ?? data.error}`);
         setVisualsReport(null);
         return null;
@@ -576,8 +701,28 @@ export default function NewVideoPage() {
             }
           : null
       );
+      const r = parsed.resumen;
+      logPaso({
+        paso: "Buscar visuales para el panel superior",
+        estado: !r || r.segmentos === 0 ? "aviso" : r.degradados > 0 ? "aviso" : "ok",
+        funcion: "generateTopVisualsFor", endpoint: "POST /api/video/segment-visuals",
+        detalle: r
+          ? `${r.segmentos} segmentos · ${r.conVideo} video · ${r.conImagen} imagen · ${r.soloTexto} texto · ${r.degradados} degradados`
+          : `${(parsed.topVisuals ?? []).length} segmentos`,
+        hint: r && r.degradados > 0
+          ? "Algún segmento no pudo usar su estrategia. El panel amarillo dice cuál y por qué."
+          : (!r || r.segmentos === 0)
+          ? "La API respondió sin segmentos. Se usa texto animado de respaldo."
+          : undefined,
+      });
       return parsed.topVisuals;
     } catch (e) {
+      logPaso({
+        paso: "Buscar visuales para el panel superior", estado: "error",
+        funcion: "generateTopVisualsFor", endpoint: "POST /api/video/segment-visuals",
+        detalle: String(e),
+        hint: "No se pudo llegar al backend. ¿Sigue corriendo npm run dev?",
+      });
       setTopVisualsError(`❌ Visuales top error de red: ${String(e)}`);
       return null;
     } finally {
@@ -588,19 +733,43 @@ export default function NewVideoPage() {
   // Botón para regenerar SOLO los visuales del top (sin re-transcribir ni re-analizar).
   // Útil cuando el usuario tilda/destilda estrategias.
   const regenerateTopVisuals = useCallback(async () => {
-    if (!project.transcription) return;
+    if (!project.transcription) {
+      logPaso({
+        paso: "Regenerar visuales", estado: "error",
+        funcion: "regenerateTopVisuals",
+        detalle: "No hay transcripción cargada",
+        hint: "Subí y procesá un video primero.",
+      });
+      return;
+    }
     const meta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
       id, kind, filename, durationSec, preferredDurationSec, preferredMode,
     }));
     const visuals = await generateTopVisualsFor(project.transcription, meta, (project.form ?? defaultForm).topStrategies);
-    if (visuals) {
-      setProject((p) => ({
-        ...p,
-        analysis: p.analysis ? { ...p.analysis, topVisuals: visuals } : p.analysis,
-      }));
-    }
+
+    // Antes esto era `p.analysis ? {...} : p.analysis`: si el análisis había
+    // fallado, los visuales recién traídos se descartaban EN SILENCIO y parecía
+    // que el botón no hacía nada. Ahora, si no hay análisis, se crea uno mínimo.
+    const finales = visuals && visuals.length > 0
+      ? visuals
+      : fallbackKinetic(project.transcription, project.analysis?.title);
+
+    setProject((p) => {
+      const base: VideoAnalysis = p.analysis ?? {
+        title: "Video", caption: "", hashtags: [], effects: [],
+      };
+      return { ...p, analysis: { ...base, topVisuals: finales } };
+    });
+
+    logPaso({
+      paso: "Regenerar visuales",
+      estado: visuals && visuals.length > 0 ? "ok" : "aviso",
+      funcion: "regenerateTopVisuals", endpoint: "POST /api/video/segment-visuals",
+      detalle: `${finales.length} segmentos aplicados${visuals && visuals.length > 0 ? "" : " (texto animado de respaldo)"}`,
+      hint: visuals && visuals.length > 0 ? undefined : "Ninguna estrategia devolvió contenido. El panel amarillo dice el motivo de cada una.",
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.transcription, project.form, extraAssets]);
+  }, [project.transcription, project.form, project.analysis, extraAssets, logPaso]);
 
   // Re-analyze cuando cambian los assets extra después de la transcripción inicial
   const reanalyzeWithAssets = useCallback(async () => {
@@ -1185,6 +1354,45 @@ export default function NewVideoPage() {
               <input ref={fileRef} type="file" accept="video/*" style={{ display: "none" }}
                 onChange={(e) => { const f = e.target.files?.[0]; if (f) { setAvisoUpload(null); handleFile(f); } }} />
             </div>
+
+            {/* Traza del pipeline — hasta dónde llegó y qué falló.
+                Regla del proyecto: el usuario nunca se queda sin saber. */}
+            {traza.length > 0 && (
+              <details
+                open={traza.some((p) => p.estado === "error")}
+                style={{ marginTop: 10, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, overflow: "hidden" }}
+              >
+                <summary style={{ cursor: "pointer", padding: "8px 12px", fontSize: 12, fontWeight: 700, color: BRAND.colors.dark }}>
+                  🔎 Detalle técnico — {traza.filter((p) => p.estado === "ok").length} ok ·{" "}
+                  {traza.filter((p) => p.estado === "aviso").length} avisos ·{" "}
+                  {traza.filter((p) => p.estado === "error").length} errores
+                </summary>
+                <div style={{ padding: "4px 12px 12px" }}>
+                  {traza.map((p, i) => {
+                    const color = p.estado === "ok" ? "#2E7D32" : p.estado === "aviso" ? "#E65100" : "#c62828";
+                    const icono = p.estado === "ok" ? "✓" : p.estado === "aviso" ? "!" : "✗";
+                    return (
+                      <div key={i} style={{ padding: "6px 0", borderBottom: i < traza.length - 1 ? `1px solid ${BRAND.colors.lightGray}` : "none" }}>
+                        <div style={{ fontSize: 12, fontWeight: 700, color }}>
+                          {icono} {p.paso}
+                        </div>
+                        {p.detalle && (
+                          <div style={{ fontSize: 11, color: BRAND.colors.dark, marginTop: 2, wordBreak: "break-word" }}>{p.detalle}</div>
+                        )}
+                        {(p.funcion || p.endpoint) && (
+                          <div style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 2, fontFamily: "monospace" }}>
+                            {p.funcion}{p.funcion && p.endpoint ? " → " : ""}{p.endpoint}
+                          </div>
+                        )}
+                        {p.hint && (
+                          <div style={{ fontSize: 11, color: BRAND.colors.primaryDark, marginTop: 3 }}>↳ {p.hint}</div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
 
             {/* Qué pasó con los archivos de más */}
             {avisoUpload && (
