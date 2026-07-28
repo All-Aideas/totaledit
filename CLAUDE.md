@@ -94,6 +94,7 @@ Lo mismo para rutas nuevas: devolvé `hint` con la acción concreta, no sólo el
 | Síntoma | Causa | Fix |
 |---|---|---|
 | Port 3000 en uso pero no responde | Proceso node zombi | `taskkill //PID <PID> //F`, después `npm run dev` |
+| `ENOENT .next/server/app/page.js` — la home 404/500 y el resto anda | Bug del dev server de Next con webpack en Windows: escribe `page_client-reference-manifest.js` pero no `page.js`, aunque el manifiesto lo declare | Resuelto: `npm run dev` usa `--turbopack`. El bundler viejo quedó en `npm run dev:webpack` |
 | "GROQ_API_KEY no configurado" | `.env.local` vacío o sin reiniciar | Pegar API Key + reiniciar `npm run dev` |
 | Gemini 404 "no longer available to new users" | Google dio de baja el modelo para keys nuevas (sigue listado en `/v1beta/models`) | `npm run qa` dice cuál cayó → actualizar `MODEL_CHAIN` en `src/lib/gemini.ts` |
 | Imágenes IA 429 quota | La generación de imágenes no entra en el free tier | Habilitar facturación en el proyecto de Google Cloud. La app degrada sola a Unsplash |

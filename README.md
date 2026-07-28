@@ -126,10 +126,15 @@ npm install
 cp .env.local.example .env.local
 # Completar con tus keys
 
-# 4. Dev server
+# 4. Dev server (usa Turbopack)
 npm run dev
 # → http://localhost:3000
 ```
+
+> `npm run dev` corre con `--turbopack`. El dev server con webpack tiene un bug en Windows que
+> deja la home en 404 con `ENOENT .next/server/app/page.js`: emite el client-reference-manifest
+> pero no el `page.js`. Si necesitás el bundler viejo, quedó en `npm run dev:webpack`.
+> El `npm run build` de producción sigue usando webpack.
 
 ### Variables de entorno
 

@@ -519,23 +519,29 @@ Una vez que el video está procesado, podés **cambiar cualquier opción y expor
 
 ---
 
-## ⚠️ El caché `.next` se puede corromper
+## ⚠️ Si aparece "ENOENT ... .next\server\app\page.js"
 
-Síntoma: `/video/new` responde bien pero la home (`/`) tira 404 o 500, con el archivo compilado
-presente en disco.
+Síntoma: `/video/new` anda bien pero la home (`/`) tira 404 o 500 con ese error.
 
-**Causa más común:** el dev server se cortó de golpe (Ctrl+C a destiempo, cerrar la terminal,
-o matar el proceso) justo mientras Next escribía el caché. Pasó dos veces durante el desarrollo,
-siempre después de frenar el server abruptamente.
+**Causa:** un bug del dev server de Next con webpack en Windows. Al compilar la home escribía uno
+de los dos archivos que necesita (`page_client-reference-manifest.js`) pero **no el otro**
+(`page.js`), aunque su propio manifiesto lo daba por existente. Nada que ver con tu código.
 
-**Solución:** pará el server, borrá la carpeta `.next` y volvé a levantarlo.
+**Ya está resuelto:** `npm run dev` ahora usa **Turbopack**, que no pasa por ese camino de
+escritura. Probado con 6 pasadas seguidas sobre las cuatro páginas, todas 200.
+
+Si por algún motivo necesitás volver al bundler viejo:
+
+```
+npm run dev:webpack
+```
+
+Y si alguna vez el caché queda raro con cualquiera de los dos, es seguro borrarlo — se regenera solo:
 
 ```
 rmdir /s /q .next
 npm run dev
 ```
-
-Es seguro borrarla: se regenera sola, no contiene nada tuyo.
 
 ### Nota sobre la ubicación del proyecto
 

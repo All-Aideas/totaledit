@@ -81,8 +81,30 @@ export async function POST(req: NextRequest) {
     if (fs.existsSync(inputPath)) fs.unlinkSync(inputPath);
     if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath);
     
-    // Groq devuelve { text, words: [{ word, start, end }] } que es exactamente lo que necesitamos
-    return NextResponse.json(data);
+    // Groq devuelve { text, words: [{ word, start, end }] }, pero si el audio no
+    // tiene habla (música, silencio, ruido) puede volver sin `words` y con
+    // `segments: null`. Toda la app asume que words es un array —
+    // transcription.words.some(...), el auto-ducking, los subtítulos — así que
+    // normalizamos acá en vez de dejar que reviente más adelante.
+    const words = Array.isArray(data.words) ? data.words : [];
+    const normalizado = {
+      ...data,
+      words,
+      text: typeof data.text === "string" ? data.text : "",
+      duration: typeof data.duration === "number" ? data.duration : 0,
+      language: data.language ?? "es",
+    };
+
+    if (words.length === 0) {
+      // No es un error: el video puede ser puro b-roll. Pero conviene decirlo,
+      // porque sin palabras no hay subtítulos ni segmentos del panel superior.
+      return NextResponse.json({
+        ...normalizado,
+        warning: "No se detectó habla en el audio. El video se puede editar igual, pero no va a haber subtítulos ni segmentos automáticos.",
+      });
+    }
+
+    return NextResponse.json(normalizado);
     
   } catch (error) {
     if (inputPath && fs.existsSync(inputPath)) fs.unlinkSync(inputPath);

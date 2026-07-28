@@ -865,10 +865,20 @@ async function checkEndpoints() {
         fail("POST /api/video/transcribe", msg);
       } else {
         const data = JSON.parse(body);
-        if (typeof data.text !== "string" || !Array.isArray(data.words)) {
-          fail("POST /api/video/transcribe", `respondió 200 pero sin text/words: ${short(body, 150)}`);
+        // El video de prueba es un tono puro, sin habla: Whisper puede devolver
+        // 0 palabras y está bien. Lo que se valida es que la CADENA funcione
+        // (ffmpeg extrajo el audio y Groq respondió) y que `words` sea siempre
+        // un array, porque toda la app lo asume.
+        if (!Array.isArray(data.words) || typeof data.text !== "string") {
+          fail("POST /api/video/transcribe", `respondió 200 pero words/text no vienen normalizados: ${short(body, 150)}`);
+        } else if (typeof data.duration !== "number" || data.duration <= 0) {
+          fail("POST /api/video/transcribe", `no devolvió duración válida: ${short(body, 150)}`);
         } else {
-          pass("POST /api/video/transcribe", `ffmpeg + Whisper OK · ${data.words.length} palabras`);
+          pass(
+            "POST /api/video/transcribe",
+            `ffmpeg + Whisper OK · ${data.duration.toFixed(1)}s · ${data.words.length} palabras` +
+              (data.words.length === 0 ? " (el audio de prueba es un tono, sin habla)" : "")
+          );
         }
       }
     }
