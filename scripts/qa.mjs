@@ -584,6 +584,20 @@ async function checkTrimLogic() {
     if (s.startSec !== 5) return `sugirió ${s.startSec}s, esperaba 5s`;
   });
 
+  // Regresión: los segmentos salen de las palabras de Whisper, así que sólo
+  // cubrían el tiempo donde alguien habla. En un video de 60s con 3s de habla
+  // quedaba UN segmento y 57 segundos con el cartel del título fijo: el panel
+  // parecía muerto y regenerar no cambiaba nada.
+  check("los segmentos cubren todo el video, no sólo donde se habla", () => {
+    const page = readFileSync(path.join(ROOT, "src/app/api/video/segment-visuals/route.ts"), "utf8");
+    if (!page.includes("function cubrirHuecos")) {
+      return "falta cubrirHuecos() — los huecos sin habla van a quedar sin segmento";
+    }
+    if (!/segments\s*=\s*cubrirHuecos\(/.test(page)) {
+      return "cubrirHuecos() existe pero no se está aplicando a los segmentos";
+    }
+  });
+
   // Regresión de UI: cuando se agregó el kind "stock" se actualizó el motor de
   // render pero NO la lista de "Corregir visuales", que no miraba videoUrl. El
   // resultado era que los clips de stock aparecían como "✨ Texto" y sin

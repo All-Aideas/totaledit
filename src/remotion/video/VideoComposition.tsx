@@ -10,6 +10,7 @@ import {
   interpolate,
   spring,
   Sequence,
+  Loop,
 } from "remotion";
 import { Gif } from "@remotion/gif";
 import { loadFont } from "@remotion/google-fonts/Montserrat";
@@ -65,6 +66,40 @@ function getPaletteColors(palette?: ColorPalette, custom?: CustomPaletteColors):
  */
 function isGifUrl(url: string): boolean {
   return /\.gif($|\?)/i.test(url) || url.startsWith("data:image/gif");
+}
+
+/**
+ * Repite un clip que dura menos que el lugar que tiene que llenar.
+ *
+ * Sin esto, un slot de 8 segundos con un clip de 5 se quedaba congelado en el
+ * último frame los 3 segundos restantes. `<Loop>` necesita su propia línea de
+ * tiempo, por eso va envuelto en un `<Sequence>` que arranca donde arranca el
+ * segmento. Si no sabemos cuánto dura el clip, o ya cubre el slot, se devuelve
+ * el video tal cual y no se paga el costo del wrapper.
+ */
+function ClipConLoop({
+  src, fromFrame, slotFrames, clipDurationSec, startFromFrames, style,
+}: {
+  src: string;
+  fromFrame: number;
+  slotFrames: number;
+  clipDurationSec?: number;
+  startFromFrames: number;
+  style: React.CSSProperties;
+}) {
+  const { fps } = useVideoConfig();
+  const video = (
+    <OffthreadVideo src={src} muted volume={0} startFrom={startFromFrames} style={style} />
+  );
+
+  const utiles = clipDurationSec ? Math.round((clipDurationSec * fps) - startFromFrames) : 0;
+  if (!utiles || utiles <= 0 || utiles >= slotFrames) return video;
+
+  return (
+    <Sequence from={fromFrame} durationInFrames={slotFrames} layout="none">
+      <Loop durationInFrames={utiles}>{video}</Loop>
+    </Sequence>
+  );
 }
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -813,11 +848,12 @@ function TopPanelDynamic({
               style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
             />
           ) : (
-            <OffthreadVideo
+            <ClipConLoop
               src={asset.url}
-              muted
-              volume={0}
-              startFrom={Math.round((active.clipOffsetSec ?? 0) * fps)}
+              fromFrame={fromFrame}
+              slotFrames={durationFrames}
+              clipDurationSec={asset.durationSec}
+              startFromFrames={Math.round((active.clipOffsetSec ?? 0) * fps)}
               style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
             />
           )}
@@ -840,11 +876,12 @@ function TopPanelDynamic({
           transform: `scale(${entryScaleVal})`,
         }}
       >
-        <OffthreadVideo
+        <ClipConLoop
           src={active.videoUrl}
-          muted
-          volume={0}
-          startFrom={Math.round((active.clipOffsetSec ?? 0) * fps)}
+          fromFrame={fromFrame}
+          slotFrames={durationFrames}
+          clipDurationSec={active.clipDurationSec}
+          startFromFrames={Math.round((active.clipOffsetSec ?? 0) * fps)}
           style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
         />
         {active.credit && !showCaption && (

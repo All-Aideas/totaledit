@@ -72,6 +72,7 @@ export interface TopVisual {
   query?: string;         // keyword usado para Unsplash/Pexels, o prompt para Imagen
   credit?: string;        // atribución obligatoria en Unsplash y Pexels
   clipOffsetSec?: number; // trim start: segundos dentro del clip a partir del cual reproducir (kind="asset" video o "stock")
+  clipDurationSec?: number; // duración real del clip remoto — si es menor que durationSec, se repite en loop
   // Decisión del orquestador: cuánto pesa este momento en el video.
   // "alta" agranda la tipografía y prioriza material propio o video.
   importancia?: "alta" | "media" | "baja";

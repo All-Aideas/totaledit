@@ -25,6 +25,57 @@ const TARGET_SEC = 6;           // duración objetivo de cada segmento
 const MAX_WORDS = 16;           // corte duro por cantidad de palabras
 const MAX_AI_IMAGES = 5;        // techo de llamadas a gemini-image por request
 
+/**
+ * Los segmentos salen de las PALABRAS de Whisper, así que sólo cubren el tiempo
+ * donde alguien habla. Todo lo demás —pausas largas, música, el silencio del
+ * final— quedaba sin segmento, y ahí el panel superior caía al cartel del
+ * título. En un video de 12s donde Whisper detecta 1s de habla, quedaban 11
+ * segundos con la misma imagen fija: parecía que el panel estaba muerto.
+ *
+ * Esta función completa la línea de tiempo: rellena cada hueco y estira el
+ * final hasta el cierre del video, para que SIEMPRE haya algo pasando arriba.
+ */
+function cubrirHuecos(segments: Segment[], duration: number): Segment[] {
+  if (duration <= 0) return segments;
+
+  const MIN_HUECO = 1.5;  // por debajo de esto no vale la pena un segmento propio
+  const ordenados = [...segments].sort((a, b) => a.atSec - b.atSec);
+  const completo: Segment[] = [];
+  let cursor = 0;
+
+  const agregarHueco = (desde: number, hasta: number, textoCercano: string) => {
+    const dur = hasta - desde;
+    if (dur < MIN_HUECO) {
+      // Hueco chico: se lo regalamos al segmento anterior en vez de crear uno.
+      const ultimo = completo[completo.length - 1];
+      if (ultimo) ultimo.durationSec = +(hasta - ultimo.atSec).toFixed(2);
+      return;
+    }
+    // Los huecos largos se parten para que tampoco se queden en una sola imagen.
+    const partes = Math.max(1, Math.min(4, Math.round(dur / TARGET_SEC)));
+    const cada = dur / partes;
+    for (let i = 0; i < partes; i++) {
+      completo.push({
+        atSec: +(desde + i * cada).toFixed(2),
+        durationSec: +cada.toFixed(2),
+        text: textoCercano,
+      });
+    }
+  };
+
+  for (const s of ordenados) {
+    if (s.atSec > cursor) agregarHueco(cursor, s.atSec, s.text);
+    completo.push({ ...s });
+    cursor = Math.max(cursor, s.atSec + s.durationSec);
+  }
+
+  if (cursor < duration) {
+    agregarHueco(cursor, duration, ordenados[ordenados.length - 1]?.text ?? "");
+  }
+
+  return completo;
+}
+
 interface Segment {
   atSec: number;
   durationSec: number;
@@ -88,7 +139,7 @@ function buildSegments(t: TranscriptionResult): Segment[] {
   }
 
   // Si quedaron más de MAX_SEGMENTS, fusionamos de a pares hasta entrar.
-  let segments = raw.filter((s) => s.text.length > 0);
+  let segments = cubrirHuecos(raw.filter((s) => s.text.length > 0), duration);
   while (segments.length > MAX_SEGMENTS) {
     const merged: Segment[] = [];
     for (let i = 0; i < segments.length; i += 2) {
@@ -284,7 +335,7 @@ async function fetchUnsplash(query: string): Promise<Intento<{ imageUrl: string;
 // 20.000/mes, uso comercial) y sólo pide atribución visible.
 // El clip NO se descarga acá: se guarda la URL y Remotion la baja en el render.
 
-async function fetchPexelsVideo(query: string, durationSec: number): Promise<Intento<{ videoUrl: string; credit: string }>> {
+async function fetchPexelsVideo(query: string, durationSec: number): Promise<Intento<{ videoUrl: string; credit: string; clipDurationSec: number }>> {
   const key = process.env.PEXELS_API_KEY;
   if (!key) return { ok: false, motivo: "falta PEXELS_API_KEY en .env.local (es gratis, sin tarjeta)" };
   try {
@@ -325,7 +376,12 @@ async function fetchPexelsVideo(query: string, durationSec: number): Promise<Int
 
     return {
       ok: true,
-      valor: { videoUrl: file.link, credit: `${elegido.user?.name ?? "Pexels"} on Pexels` },
+      valor: {
+        videoUrl: file.link,
+        credit: `${elegido.user?.name ?? "Pexels"} on Pexels`,
+        // Necesaria para repetir el clip en loop si dura menos que su slot.
+        clipDurationSec: elegido.duration,
+      },
     };
   } catch (e) {
     return { ok: false, motivo: `Pexels error de red: ${String(e).slice(0, 80)}` };
@@ -496,7 +552,7 @@ export async function POST(req: NextRequest) {
       if (kind === "stock") {
         const clip = await fetchPexelsVideo(idea.query, seg.durationSec);
         if (clip.ok) {
-          return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0 });
+          return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0, clipDurationSec: clip.valor.clipDurationSec });
         }
         motivos.push(clip.motivo);
         // Degradamos a foto antes de caer a texto.
