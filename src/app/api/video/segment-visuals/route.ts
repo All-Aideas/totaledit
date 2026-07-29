@@ -252,10 +252,13 @@ Devolvé ÚNICAMENTE un JSON con esta forma exacta:
 
 CÓMO DECIDIR:
 
-1. MATERIAL PROPIO PRIMERO. Si un archivo del usuario tiene que ver con lo que se dice en un segmento
-   —fijate en el nombre del archivo— usalo AHÍ y no en otro lado. Es su material, vale más que
-   cualquier stock. Cada archivo se usa UNA sola vez, en su mejor momento. Si ninguno encaja en
-   ningún lado, no lo fuerces.
+1. MATERIAL PROPIO: SE USA TODO, SIN EXCEPCIÓN.
+   El usuario se tomó el trabajo de subir esos archivos, así que TODOS tienen que aparecer en el
+   video. No es opcional. Hay ${extraAssets.length} archivo(s) y cada uno va en UN segmento distinto.
+   Buscá para cada archivo el mejor momento —mirá el nombre del archivo y emparejalo con lo que se
+   dice ahí—. Si alguno no tiene un momento obvio, ponelo igual en el segmento donde menos desentone:
+   es mejor su material en un lugar imperfecto que descartarlo.
+   Un archivo por segmento, sin repetir.
 
 2. ALGO ESPECÍFICO → "imagen". Los bancos de stock no tienen fotos del modelo de Kuramoto, ni de una
    persona puntual, ni de un concepto abstracto. Si el segmento habla de algo así, generá la imagen.
@@ -595,12 +598,55 @@ export async function POST(req: NextRequest) {
 
   diagnostics.sort((a, b) => a.index - b.index);
 
+  // ─── Red de seguridad: ningún archivo del usuario queda afuera ─────────────
+  // El prompt le exige a la IA usar todo el material propio, pero un modelo
+  // puede olvidarse. Si quedó alguno sin colocar, lo metemos nosotros en el
+  // segmento de menor importancia que todavía no tenga material del usuario.
+  // Antes esos archivos quedaban huérfanos: el usuario los subía y no aparecían.
+  const huerfanos = extraAssets.filter((a) => !asignados.has(a.id));
+  const colocadosARaja: string[] = [];
+
+  if (huerfanos.length > 0) {
+    // Candidatos: segmentos que no usan material propio, los menos importantes
+    // primero, para no tapar un momento clave.
+    const peso = { baja: 0, media: 1, alta: 2 } as const;
+    const candidatos = topVisuals
+      .map((v, i) => ({ v, i }))
+      .filter(({ v }) => v.kind !== "asset")
+      .sort((a, b) => peso[a.v.importancia ?? "media"] - peso[b.v.importancia ?? "media"]);
+
+    for (const asset of huerfanos) {
+      const slot = candidatos.shift();
+      if (!slot) break; // no hay más lugares que pisar
+      topVisuals[slot.i] = {
+        ...topVisuals[slot.i],
+        kind: "asset",
+        assetId: asset.id,
+        imageUrl: undefined,
+        videoUrl: undefined,
+        credit: undefined,
+        razon: `Lo subiste vos y la IA no lo había ubicado, así que lo puse acá (${asset.filename}).`,
+      };
+      asignados.add(asset.id);
+      colocadosARaja.push(asset.filename);
+    }
+  }
+
+  const sinLugar = extraAssets.filter((a) => !asignados.has(a.id)).map((a) => a.filename);
+
   return NextResponse.json({
     topVisuals,
     // El front muestra esto cuando algo degradó. Sin esto, un segmento que cae
     // a texto animado es indistinguible de uno que la IA quiso que fuera texto.
     diagnostics,
     estrategiasDescartadas: descartadas,
+    // Qué pasó con el material propio — se muestra en el front.
+    materialPropio: {
+      subidos: extraAssets.length,
+      usados: asignados.size,
+      reubicados: colocadosARaja,
+      sinLugar,
+    },
     resumen: {
       segmentos: topVisuals.length,
       conImagen: topVisuals.filter((v) => v.imageUrl).length,

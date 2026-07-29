@@ -216,6 +216,7 @@ export default function NewVideoPage() {
   const [visualsReport, setVisualsReport] = useState<{
     diagnostics: SegmentDiagnostic[];
     estrategiasDescartadas: string[];
+    materialPropio?: { subidos: number; usados: number; reubicados: string[]; sinLugar: string[] };
     resumen: { segmentos: number; conImagen: number; conVideo: number; soloTexto: number; degradados: number };
   } | null>(null);
 
@@ -477,11 +478,21 @@ export default function NewVideoPage() {
     setProject((p) => {
       if (!p.analysis?.topVisuals || !p.transcription) return p;
       const total = p.transcription.duration;
+      if (!Number.isFinite(total) || total <= 0) return p;
       const visuals = p.analysis.topVisuals
         .map((v, i) => {
           if (i !== visualIdx) return v;
-          const atSec = Math.max(0, Math.min(patch.atSec ?? v.atSec, Math.max(0, total - 0.5)));
-          const durationSec = Math.max(0.5, Math.min(patch.durationSec ?? v.durationSec, total - atSec));
+          // Si el campo queda vacío, parseFloat("") devuelve NaN. `??` no lo
+          // atrapa (NaN no es null), así que se colaba hasta el value del input
+          // y React tiraba "Received NaN for the value attribute". Cualquier
+          // número inválido se ignora y se conserva el valor anterior.
+          const num = (nuevo: number | undefined, previo: number) =>
+            typeof nuevo === "number" && Number.isFinite(nuevo) ? nuevo : previo;
+
+          const atSec = Math.max(0, Math.min(num(patch.atSec, v.atSec), Math.max(0, total - 0.5)));
+          // El mínimo de 0.5 también cubre el caso de poner un inicio más allá
+          // del final: el segmento se acorta en vez de quedar en negativo.
+          const durationSec = Math.max(0.5, Math.min(num(patch.durationSec, v.durationSec), Math.max(0.5, total - atSec)));
           return { ...v, atSec: +atSec.toFixed(2), durationSec: +durationSec.toFixed(2) };
         })
         .sort((a, b) => a.atSec - b.atSec);
@@ -696,6 +707,7 @@ export default function NewVideoPage() {
         topVisuals: TopVisual[];
         diagnostics?: SegmentDiagnostic[];
         estrategiasDescartadas?: string[];
+        materialPropio?: { subidos: number; usados: number; reubicados: string[]; sinLugar: string[] };
         resumen?: { segmentos: number; conImagen: number; conVideo: number; soloTexto: number; degradados: number };
       };
       setVisualsReport(
@@ -703,10 +715,28 @@ export default function NewVideoPage() {
           ? {
               diagnostics: parsed.diagnostics ?? [],
               estrategiasDescartadas: parsed.estrategiasDescartadas ?? [],
+              materialPropio: parsed.materialPropio,
               resumen: parsed.resumen,
             }
           : null
       );
+
+      // Qué pasó con lo que subió el usuario. Antes esto era invisible: subías
+      // un video, no aparecía, y no había forma de saber por qué.
+      const mp = parsed.materialPropio;
+      if (mp && mp.subidos > 0) {
+        logPaso({
+          paso: "Ubicar tu material propio",
+          estado: mp.sinLugar.length > 0 ? "aviso" : "ok",
+          funcion: "orquestar", endpoint: "POST /api/video/segment-visuals",
+          detalle: `${mp.usados} de ${mp.subidos} archivo(s) colocados` +
+            (mp.reubicados.length > 0 ? ` · reubiqué a mano: ${mp.reubicados.join(", ")}` : "") +
+            (mp.sinLugar.length > 0 ? ` · sin lugar: ${mp.sinLugar.join(", ")}` : ""),
+          hint: mp.sinLugar.length > 0
+            ? "No hay suficientes segmentos para todos tus archivos. Agregá segmentos con ➕ o subí menos material."
+            : undefined,
+        });
+      }
       const r = parsed.resumen;
       logPaso({
         paso: "Buscar visuales para el panel superior",
