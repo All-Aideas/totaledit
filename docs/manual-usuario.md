@@ -202,6 +202,28 @@ Antes de procesar podés agregar imágenes y videos cortos para que la IA los in
 
 1. En el bloque **"📎 Material extra (opcional)"**, hacé clic o arrastrá archivos (JPG, PNG, **GIF**, MP4, MOV — hasta 50MB c/u).
    Los **GIF se reproducen animados** en el render, no como imagen fija.
+
+#### Ubicar cada archivo vos mismo (entra / sale)
+
+Cada archivo de la lista tiene dos campos: **entra** y **sale**. Son segundos del **video principal**.
+
+| Archivo | entra | sale | |
+|---|---|---|---|
+| `drone.mp4` | `0:20` | `0:30` | 10.0s |
+| `grafico.mp4` | `1:00` | `1:20` | 20.0s 🔁 en loop |
+
+- Podés escribir `0:20` o `20`, es lo mismo. Enter o salir del campo lo aplica.
+- **Lo que escribas manda sobre la IA.** Es una instrucción, no una sugerencia: el archivo va a
+  aparecer exactamente en ese tramo, y los visuales que había ahí se corren o se recortan.
+- Si dejás los campos **vacíos**, dice *"lo ubica la IA"* y ella elige el mejor momento.
+- El orden lo definen los tiempos: el que entra antes va antes. No hace falta numerarlos.
+- Si tu clip **dura menos** que el tramo que le diste, aparece **🔁 en loop** y se repite para llenarlo.
+- Si ponés una salida menor que la entrada, te avisa en rojo y no lo aplica.
+
+> **Todo el material que subís se usa.** Antes la IA podía descartar un archivo si no encontraba
+> relación con lo que decías — por ejemplo si se llamaba `IMG_4471.mp4`. Ahora entran todos: si
+> alguno no tiene un momento obvio, va donde menos desentone, y el panel de detalle técnico te dice
+> dónde lo puso.
 2. Aparecen como miniaturas con botón ✕ para quitar.
 3. Por cada asset podés ajustar:
    - **Duración** (1.0–10.0s) — cuánto se ve en pantalla. Por defecto 2.5s.

@@ -41,6 +41,12 @@ export interface ExtraAssetMeta {
   durationSec?: number;  // solo para video — duración real del archivo
   preferredDurationSec?: number;  // override del usuario para el placement (1-10s)
   preferredMode?: AssetMode;       // override del usuario: fullscreen | overlay | undefined (lo decide Gemini)
+  // Ubicación manual en la línea de tiempo del video principal. Cuando el
+  // usuario los define, MANDAN sobre lo que decida la IA: es una instrucción
+  // explícita, no una sugerencia. Si el clip dura menos que (salidaSec -
+  // entradaSec), se repite en loop para llenar el hueco.
+  entradaSec?: number;             // en qué segundo del video principal entra
+  salidaSec?: number;              // en qué segundo sale
 }
 
 export interface AssetPlacement {

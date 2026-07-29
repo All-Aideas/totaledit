@@ -201,6 +201,15 @@ async function orquestar(
         .map((a, i) => `  - id="${a.id}" · ${a.kind === "video" ? "VIDEO" : a.kind === "gif" ? "GIF" : "IMAGEN"} · archivo: "${a.filename}"` +
           (a.durationSec ? ` · dura ${a.durationSec.toFixed(1)}s` : "") +
           ` · orden en que lo subió: ${i + 1}`)
+        .map((linea, i) => {
+          const a = extraAssets[i];
+          // Los que el usuario ya ubicó a mano no hay que decidirlos: se los
+          // marcamos para que no gaste un segmento en ellos.
+          const fijo = Number.isFinite(a.entradaSec) && Number.isFinite(a.salidaSec);
+          return fijo
+            ? `${linea} · YA UBICADO A MANO por el usuario de ${a.entradaSec}s a ${a.salidaSec}s — NO lo asignes vos`
+            : linea;
+        })
         .join("\n")
     : "  (el usuario no subió material propio)";
 
@@ -597,6 +606,53 @@ export async function POST(req: NextRequest) {
   );
 
   diagnostics.sort((a, b) => a.index - b.index);
+
+  // ─── Ubicación manual: lo que el usuario escribió MANDA ───────────────────
+  // Si en la tabla de material propio puso "de 0:20 a 0:30", eso es una
+  // instrucción, no una sugerencia. Se crea (o se reescribe) el segmento en ese
+  // tramo exacto, por encima de lo que haya decidido la IA.
+  const manuales = extraAssets.filter(
+    (a) => Number.isFinite(a.entradaSec) && Number.isFinite(a.salidaSec) && (a.salidaSec as number) > (a.entradaSec as number)
+  );
+
+  for (const asset of manuales) {
+    const desde = Math.max(0, asset.entradaSec as number);
+    const hasta = Math.min(transcription.duration || (asset.salidaSec as number), asset.salidaSec as number);
+    if (hasta - desde < 0.5) continue;
+
+    // Sacamos de la línea de tiempo cualquier segmento que se pise con el tramo
+    // pedido, y recortamos los que se solapan parcialmente.
+    for (let i = topVisuals.length - 1; i >= 0; i--) {
+      const v = topVisuals[i];
+      const vFin = v.atSec + v.durationSec;
+      if (vFin <= desde || v.atSec >= hasta) continue;          // no se toca
+      if (v.atSec >= desde && vFin <= hasta) { topVisuals.splice(i, 1); continue; } // tapado entero
+      if (v.atSec < desde && vFin > hasta) {                     // el tramo cae en el medio
+        topVisuals[i] = { ...v, durationSec: +(desde - v.atSec).toFixed(2) };
+        topVisuals.push({ ...v, atSec: hasta, durationSec: +(vFin - hasta).toFixed(2) });
+        continue;
+      }
+      if (v.atSec < desde) topVisuals[i] = { ...v, durationSec: +(desde - v.atSec).toFixed(2) };
+      else topVisuals[i] = { ...v, atSec: hasta, durationSec: +(vFin - hasta).toFixed(2) };
+    }
+
+    topVisuals.push({
+      atSec: +desde.toFixed(2),
+      durationSec: +(hasta - desde).toFixed(2),
+      kind: "asset",
+      assetId: asset.id,
+      text: asset.filename,
+      importancia: "alta",
+      razon: `Lo ubicaste vos a mano: de ${desde.toFixed(1)}s a ${hasta.toFixed(1)}s.`,
+      clipOffsetSec: 0,
+      clipDurationSec: asset.durationSec,
+    });
+    asignados.add(asset.id);
+  }
+
+  if (manuales.length > 0) {
+    topVisuals.sort((a, b) => a.atSec - b.atSec);
+  }
 
   // ─── Red de seguridad: ningún archivo del usuario queda afuera ─────────────
   // El prompt le exige a la IA usar todo el material propio, pero un modelo

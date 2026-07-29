@@ -269,7 +269,7 @@ export default function NewVideoPage() {
     });
   }, []);
 
-  const updateExtraAsset = useCallback((id: string, patch: Partial<Pick<ExtraAssetLocal, "preferredDurationSec" | "preferredMode">>) => {
+  const updateExtraAsset = useCallback((id: string, patch: Partial<Pick<ExtraAssetLocal, "preferredDurationSec" | "preferredMode" | "entradaSec" | "salidaSec">>) => {
     setExtraAssets((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
   }, []);
 
@@ -594,8 +594,8 @@ export default function NewVideoPage() {
       setStage("analyzing");
 
       // PASO 2 — Análisis con Gemini
-      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
-        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec }) => ({
+        id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec,
       }));
       const res2 = await fetch("/api/video/analyze", {
         method: "POST",
@@ -778,8 +778,8 @@ export default function NewVideoPage() {
       });
       return;
     }
-    const meta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
-      id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+    const meta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec }) => ({
+      id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec,
     }));
     const visuals = await generateTopVisualsFor(project.transcription, meta, (project.form ?? defaultForm).topStrategies);
 
@@ -812,8 +812,8 @@ export default function NewVideoPage() {
     if (!project.transcription) return;
     setReanalyzing(true);
     try {
-      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
-        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec }) => ({
+        id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec,
       }));
       const res = await fetch("/api/video/analyze", {
         method: "POST",
@@ -913,8 +913,8 @@ export default function NewVideoPage() {
     try {
       const fd = new FormData();
       fd.append("file", project.videoFile);
-      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
-        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+      const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec }) => ({
+        id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec,
       }));
       fd.append("payload", JSON.stringify({
         transcription: project.transcription,
@@ -1204,6 +1204,7 @@ export default function NewVideoPage() {
               </div>
               <ul style={{ marginLeft: 20, marginTop: 4 }}>
                 <li>Va <strong>un solo video principal</strong> — es el que se transcribe. Si soltás varios, el primero queda como principal y el resto se suman como material extra, con un cartel que te lo avisa.</li>
+                <li>En <strong>Material extra</strong>, cada archivo tiene <strong>entra</strong> y <strong>sale</strong>: escribís en qué segundo del video principal aparece y en cuál se va (<code>0:20</code> o <code>20</code>, da igual). <strong>Eso manda sobre la IA.</strong> Si los dejás vacíos, ella elige el momento. Si tu clip dura menos que el tramo, se repite en loop.</li>
                 <li>Arriba de la lista hay un <strong>resumen</strong>: cuánto va a durar tu video, cuántos segmentos tiene, cuántos con video / imagen / texto, y qué porcentaje del tiempo cubren.</li>
                 <li><strong>La IA decide qué va en cada momento</strong>, no lo reparte al azar. Lee toda la transcripción, mira los nombres de los archivos que subiste, y ubica cada uno en el segmento donde se habla de eso. Los conectores (“y bueno”, “lo que quiero decirte”) los manda a texto animado, porque meterles una foto genérica es ruido.</li>
                 <li>También decide <strong>cuánto pesa cada momento</strong>: los marcados <strong>CLAVE</strong> van con tipografía más grande y el mejor material; los de paso pasan discretos.</li>
@@ -1558,9 +1559,23 @@ export default function NewVideoPage() {
               )}
             </div>
 
-            {/* Lista de assets ya agregados — ahora cada uno con duración + modo */}
+            {/* Lista de assets — cada uno con su ubicación manual en la línea de tiempo */}
             {extraAssets.length > 0 && (
               <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                <div style={{
+                  padding: "8px 10px", borderRadius: 8, fontSize: 11, lineHeight: 1.5,
+                  background: `${BRAND.colors.primary}12`, border: `1px solid ${BRAND.colors.primary}44`,
+                  color: BRAND.colors.dark,
+                }}>
+                  <strong>Ubicá cada archivo vos mismo.</strong> Escribí en qué segundo <strong>entra</strong> y
+                  en cuál <strong>sale</strong> — podés poner <code>0:20</code> o <code>20</code>, es lo mismo.
+                  Lo que escribas <strong>manda sobre la IA</strong>.
+                  {project.transcription
+                    ? <> Tu video principal dura <strong>{formatSec(project.transcription.duration)}</strong>.</>
+                    : <> Los tiempos se cuentan sobre el video principal.</>}
+                  {" "}Si dejás los campos vacíos, la IA decide dónde va.
+                  Si tu clip dura menos que el tramo, se repite en loop.
+                </div>
                 {extraAssets.map((a) => (
                   <div key={a.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: 8, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white }}>
                     {/* Thumb */}
@@ -1578,26 +1593,61 @@ export default function NewVideoPage() {
                         {a.kind === "image" ? "🖼" : "🎞"} {a.filename}
                       </div>
 
-                      <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
-                        {/* Duración */}
-                        <label style={{ fontSize: 10, color: BRAND.colors.gray, display: "flex", alignItems: "center", gap: 4 }}>
-                          <span>⏱</span>
-                          <input
-                            type="number"
-                            min={1}
-                            max={10}
-                            step={0.5}
-                            value={a.preferredDurationSec ?? ""}
-                            placeholder="auto"
-                            onChange={(e) => {
-                              const v = e.target.value === "" ? undefined : Math.max(1, Math.min(10, Number(e.target.value)));
-                              updateExtraAsset(a.id, { preferredDurationSec: v });
-                            }}
-                            style={{ width: 56, padding: "2px 6px", fontSize: 11, borderRadius: 4, border: `1px solid ${BRAND.colors.lightGray}` }}
-                          />
-                          <span>s</span>
-                        </label>
+                      {/* Entra / Sale — la ubicación manual en la línea de
+                          tiempo del video principal. Si los completás, mandan
+                          sobre lo que decida la IA. */}
+                      <div style={{ display: "flex", gap: 6, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 10, color: BRAND.colors.gray }}>entra</span>
+                        <input
+                          type="text"
+                          defaultValue={a.entradaSec !== undefined ? formatSec(a.entradaSec) : ""}
+                          key={`ent-${a.id}-${a.entradaSec ?? "x"}`}
+                          placeholder="auto"
+                          title="En qué segundo del video principal aparece este archivo. Podés escribir 0:20 o 20. Dejalo vacío para que lo decida la IA."
+                          // Enter además de salir del campo: escribir y apretar
+                          // Enter sin que pase nada se siente roto.
+                          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim() === "" ? undefined : parseTime(e.target.value);
+                            if (v === null) { e.target.value = a.entradaSec !== undefined ? formatSec(a.entradaSec) : ""; return; }
+                            updateExtraAsset(a.id, { entradaSec: v });
+                          }}
+                          style={{ width: 58, padding: "2px 6px", fontSize: 11, borderRadius: 4, border: `1px solid ${BRAND.colors.lightGray}`, fontFamily: "monospace" }}
+                        />
+                        <span style={{ fontSize: 10, color: BRAND.colors.gray }}>sale</span>
+                        <input
+                          type="text"
+                          defaultValue={a.salidaSec !== undefined ? formatSec(a.salidaSec) : ""}
+                          key={`sal-${a.id}-${a.salidaSec ?? "x"}`}
+                          placeholder="auto"
+                          title="En qué segundo sale. Si el clip dura menos que ese tramo, se repite en loop para llenarlo."
+                          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                          onBlur={(e) => {
+                            const v = e.target.value.trim() === "" ? undefined : parseTime(e.target.value);
+                            if (v === null) { e.target.value = a.salidaSec !== undefined ? formatSec(a.salidaSec) : ""; return; }
+                            updateExtraAsset(a.id, { salidaSec: v });
+                          }}
+                          style={{ width: 58, padding: "2px 6px", fontSize: 11, borderRadius: 4, border: `1px solid ${BRAND.colors.lightGray}`, fontFamily: "monospace" }}
+                        />
+                        {(() => {
+                          const e0 = a.entradaSec, s0 = a.salidaSec;
+                          if (e0 === undefined || s0 === undefined) {
+                            return <span style={{ fontSize: 10, color: BRAND.colors.gray, fontStyle: "italic" }}>lo ubica la IA</span>;
+                          }
+                          if (s0 <= e0) {
+                            return <span style={{ fontSize: 10, color: "#c62828", fontWeight: 700 }}>⚠ la salida tiene que ser mayor</span>;
+                          }
+                          const slot = s0 - e0;
+                          const repite = a.kind !== "image" && a.durationSec !== undefined && a.durationSec > 0 && a.durationSec < slot;
+                          return (
+                            <span style={{ fontSize: 10, color: BRAND.colors.primaryDark, fontWeight: 700 }}>
+                              {slot.toFixed(1)}s{repite && <span title={`Tu clip dura ${a.durationSec!.toFixed(1)}s, así que se repite para llenar los ${slot.toFixed(1)}s`}> 🔁 en loop</span>}
+                            </span>
+                          );
+                        })()}
+                      </div>
 
+                      <div style={{ display: "flex", gap: 8, marginTop: 6, alignItems: "center", flexWrap: "wrap" }}>
                         {/* Modo */}
                         <div style={{ display: "flex", gap: 2, padding: 2, background: BRAND.colors.lightGray, borderRadius: 6 }}>
                           {(["auto", "fullscreen", "overlay"] as const).map((m) => {

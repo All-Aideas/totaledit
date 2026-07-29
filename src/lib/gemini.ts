@@ -39,17 +39,27 @@ function isRetryable(msg: string): boolean {
 async function callWithFallback<T>(
   fn: (modelName: string) => Promise<T>,
   chain: string[] = MODEL_CHAIN,
+  // Cuántas veces recorrer la chain completa. La generación de imágenes tarda
+  // 8-25s y Google devuelve 503 "Deadline expired" cada tanto: es lentitud
+  // transitoria del lado de ellos, así que vale volver a intentar con el mismo
+  // modelo en vez de rendirse tras una sola pasada.
+  pasadas = 1,
 ): Promise<T> {
   let lastError: unknown;
-  for (const modelName of chain) {
-    try {
-      return await fn(modelName);
-    } catch (e) {
-      if (!isRetryable(String(e))) throw e; // error no recuperable → no reintenta
-      lastError = e;
-      // Espera breve antes de probar el siguiente modelo
-      await new Promise((r) => setTimeout(r, 800));
+  for (let pasada = 0; pasada < pasadas; pasada++) {
+    for (const modelName of chain) {
+      try {
+        return await fn(modelName);
+      } catch (e) {
+        if (!isRetryable(String(e))) throw e; // error no recuperable → no reintenta
+        lastError = e;
+        // Espera breve antes de probar el siguiente modelo
+        await new Promise((r) => setTimeout(r, 800));
+      }
     }
+    // Entre pasadas esperamos un poco más: si toda la chain falló, el problema
+    // no se va a resolver en 800ms.
+    if (pasada < pasadas - 1) await new Promise((r) => setTimeout(r, 2500));
   }
   throw lastError;
 }
@@ -125,7 +135,9 @@ export async function generateImage(
     const part = parts.find((p) => p.inlineData?.data);
     if (!part?.inlineData) return null;
     return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
-  }, IMAGE_MODEL_CHAIN);
+    // 2 pasadas: el 503 "Deadline expired" de Google es transitorio y volver a
+    // pedirle al mismo modelo suele funcionar.
+  }, IMAGE_MODEL_CHAIN, 2);
 }
 
 // Multimodal: texto + imágenes (base64)
