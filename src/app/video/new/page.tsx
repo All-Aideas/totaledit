@@ -500,6 +500,124 @@ export default function NewVideoPage() {
     });
   }, []);
 
+  // ─── Rehacer UN solo segmento ────────────────────────────────────────────
+  // Antes, para cambiar el tipo de un segmento había que regenerar todo y
+  // perder el resto de los ajustes. Esto pide sólo ese tramo al backend y
+  // reemplaza únicamente ese elemento de la lista.
+  const [rehaciendoIdx, setRehaciendoIdx] = useState<number | null>(null);
+
+  const cambiarTipoDeSegmento = useCallback(async (visualIdx: number, nuevo: TopStrategy) => {
+    const v = project.analysis?.topVisuals?.[visualIdx];
+    if (!v || !project.transcription) return;
+
+    // A texto animado no hace falta pedirle nada al backend.
+    if (nuevo === "kinetic") {
+      setProject((p) => {
+        if (!p.analysis?.topVisuals) return p;
+        const visuals = p.analysis.topVisuals.map((x, i) =>
+          i === visualIdx
+            ? { ...x, kind: "kinetic" as const, assetId: undefined, imageUrl: undefined, videoUrl: undefined, credit: undefined, razon: "Lo pasaste a texto animado vos." }
+            : x
+        );
+        return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+      });
+      return;
+    }
+
+    setRehaciendoIdx(visualIdx);
+    try {
+      const meta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
+        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+      }));
+      // Le mandamos SOLO este segmento como si fuera todo el video, forzando la
+      // estrategia elegida. Así el backend hace una única búsqueda.
+      const res = await fetch("/api/video/segment-visuals", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transcription: { text: v.text || project.transcription.text.slice(0, 200), duration: Math.max(2, v.durationSec), language: "es", words: [] },
+          extraAssets: meta,
+          strategies: [nuevo],
+          objective: (project.form ?? defaultForm).objective,
+        }),
+      });
+      const { ok, data } = await safeJson(res);
+      const nuevos = ok ? ((data as unknown as { topVisuals?: TopVisual[] }).topVisuals ?? []) : [];
+      const elegido = nuevos.find((n) => n.kind === nuevo) ?? nuevos[0];
+
+      if (!elegido) {
+        logPaso({
+          paso: `Cambiar el segmento ${visualIdx + 1} a ${nuevo}`, estado: "error",
+          funcion: "cambiarTipoDeSegmento", endpoint: "POST /api/video/segment-visuals",
+          detalle: ok ? "la API no devolvió ningún visual de ese tipo" : String(data.detail ?? data.error),
+          hint: "Probá con otro tipo, o revisá que la key de esa fuente esté cargada.",
+        });
+        return;
+      }
+
+      setProject((p) => {
+        if (!p.analysis?.topVisuals) return p;
+        const visuals = p.analysis.topVisuals.map((x, i) =>
+          i === visualIdx
+            ? {
+                // Se conservan los tiempos y el texto del segmento original:
+                // el usuario cambió QUÉ se ve, no CUÁNDO.
+                ...x,
+                kind: elegido.kind,
+                assetId: elegido.assetId,
+                imageUrl: elegido.imageUrl,
+                videoUrl: elegido.videoUrl,
+                credit: elegido.credit,
+                query: elegido.query,
+                clipOffsetSec: elegido.clipOffsetSec,
+                clipDurationSec: elegido.clipDurationSec,
+                razon: `Lo cambiaste vos a ${nuevo}.`,
+              }
+            : x
+        );
+        return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+      });
+
+      logPaso({
+        paso: `Cambiar el segmento ${visualIdx + 1} a ${nuevo}`, estado: "ok",
+        funcion: "cambiarTipoDeSegmento", endpoint: "POST /api/video/segment-visuals",
+        detalle: `quedó como ${elegido.kind}`,
+      });
+    } catch (e) {
+      logPaso({
+        paso: `Cambiar el segmento ${visualIdx + 1} a ${nuevo}`, estado: "error",
+        funcion: "cambiarTipoDeSegmento", detalle: String(e),
+      });
+    } finally {
+      setRehaciendoIdx(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.analysis, project.transcription, project.form, extraAssets, logPaso]);
+
+  /**
+   * Mueve un segmento a otra posición de la secuencia.
+   *
+   * Los segmentos viven en la línea de tiempo, así que "moverlo al final" es
+   * intercambiar su TRAMO con el del vecino: el contenido viaja, los tiempos se
+   * quedan donde estaban. Así la línea de tiempo nunca queda con huecos.
+   */
+  const moverSegmento = useCallback((visualIdx: number, direccion: -1 | 1) => {
+    setProject((p) => {
+      const vs = p.analysis?.topVisuals;
+      if (!p.analysis || !vs) return p;
+      const destino = visualIdx + direccion;
+      if (destino < 0 || destino >= vs.length) return p;
+
+      const a = vs[visualIdx];
+      const b = vs[destino];
+      const copia = [...vs];
+      // Intercambiamos el contenido, no los tiempos.
+      copia[visualIdx] = { ...b, atSec: a.atSec, durationSec: a.durationSec };
+      copia[destino] = { ...a, atSec: b.atSec, durationSec: b.durationSec };
+      return { ...p, analysis: { ...p.analysis, topVisuals: copia } };
+    });
+  }, []);
+
   /** Cambia el texto del segmento — es lo que se ve si queda en modo kinetic. */
   const setVisualText = useCallback((visualIdx: number, text: string) => {
     setProject((p) => {
@@ -1210,6 +1328,8 @@ export default function NewVideoPage() {
                 <li>También decide <strong>cuánto pesa cada momento</strong>: los marcados <strong>CLAVE</strong> van con tipografía más grande y el mejor material; los de paso pasan discretos.</li>
                 <li>El <strong>Objetivo</strong> que elegís arriba cambia el criterio: un video viral prioriza impacto y ritmo, uno educativo prioriza que se entienda el concepto.</li>
                 <li>Cada segmento muestra <strong>🧠 por qué</strong> la IA eligió eso. Si no estás de acuerdo, lo cambiás a mano con los botones de abajo.</li>
+                <li>El desplegable <strong>“cambiar a”</strong> rehace <strong>solo ese segmento</strong> — video de stock, foto real, imagen IA o texto animado. No perdés nada del resto del video.</li>
+                <li>Los botones <strong>↑ ↓</strong> mueven el contenido de un segmento a otra posición. Viaja lo que se ve, los tiempos se quedan quietos.</li>
                 <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>.</li>
                 <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo.</li>
                 <li>En cada segmento podés cambiar <strong>cuándo entra</strong> y <strong>cuánto dura</strong>, y el texto que se muestra.</li>
@@ -2207,6 +2327,59 @@ export default function NewVideoPage() {
                               </div>
                             )}
 
+                            {/* Cambiar QUÉ se ve en este segmento, sin regenerar
+                                todo el video ni perder los demás ajustes. */}
+                            <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: 10, color: BRAND.colors.gray }}>cambiar a</span>
+                              <select
+                                value=""
+                                disabled={rehaciendoIdx !== null}
+                                onChange={(e) => {
+                                  const val = e.target.value as TopStrategy | "";
+                                  e.target.value = "";
+                                  if (val) cambiarTipoDeSegmento(i, val);
+                                }}
+                                title="Cambia solo este segmento. El resto del video queda como está."
+                                style={{
+                                  padding: "3px 6px", fontSize: 11, borderRadius: 5,
+                                  border: `1px solid ${BRAND.colors.primary}`,
+                                  color: BRAND.colors.primaryDark, background: BRAND.colors.white,
+                                  cursor: rehaciendoIdx !== null ? "wait" : "pointer",
+                                }}
+                              >
+                                <option value="">{rehaciendoIdx === i ? "⏳ buscando…" : "elegir…"}</option>
+                                <option value="stock">🎬 Video de stock</option>
+                                <option value="unsplash">🌄 Foto real</option>
+                                <option value="imagen">🤖 Imagen IA</option>
+                                <option value="kinetic">✨ Texto animado</option>
+                              </select>
+
+                              {/* Mover el contenido a otro lugar de la secuencia */}
+                              <span style={{ fontSize: 10, color: BRAND.colors.gray, marginLeft: 4 }}>orden</span>
+                              <button
+                                onClick={() => moverSegmento(i, -1)}
+                                disabled={i === 0}
+                                title="Intercambia este contenido con el segmento anterior. Los tiempos no se mueven: viaja lo que se ve."
+                                style={{
+                                  padding: "2px 7px", fontSize: 11, fontWeight: 700, borderRadius: 5,
+                                  border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white,
+                                  color: i === 0 ? BRAND.colors.lightGray : BRAND.colors.dark,
+                                  cursor: i === 0 ? "not-allowed" : "pointer",
+                                }}
+                              >↑</button>
+                              <button
+                                onClick={() => moverSegmento(i, 1)}
+                                disabled={i === (project.analysis?.topVisuals?.length ?? 0) - 1}
+                                title="Intercambia este contenido con el segmento siguiente."
+                                style={{
+                                  padding: "2px 7px", fontSize: 11, fontWeight: 700, borderRadius: 5,
+                                  border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white,
+                                  color: i === (project.analysis?.topVisuals?.length ?? 0) - 1 ? BRAND.colors.lightGray : BRAND.colors.dark,
+                                  cursor: i === (project.analysis?.topVisuals?.length ?? 0) - 1 ? "not-allowed" : "pointer",
+                                }}
+                              >↓</button>
+                            </div>
+
                             {/* Tiempos editables: el usuario decide cuándo entra
                                 y cuánto dura cada segmento, no solo la IA. */}
                             <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
@@ -2637,14 +2810,14 @@ export default function NewVideoPage() {
               <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 10 }}>
                 <span style={{ fontSize: 11, fontWeight: 700, color: BRAND.colors.gray, minWidth: 70 }}>Intensidad</span>
                 <input
-                  type="range" min={1.02} max={1.25} step={0.01}
-                  value={form.kenBurnsIntensity ?? 1.08}
+                  type="range" min={1.05} max={1.6} step={0.01}
+                  value={form.kenBurnsIntensity ?? 1.18}
                   onChange={(e) => setForm({ kenBurnsIntensity: Number(e.target.value) })}
                   style={{ flex: 1, accentColor: BRAND.colors.primary }}
                   title="Cuánto zoom/paneo aplica (más alto = más movimiento)"
                 />
                 <span style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, minWidth: 44 }}>
-                  +{Math.round(((form.kenBurnsIntensity ?? 1.08) - 1) * 100)}%
+                  +{Math.round(((form.kenBurnsIntensity ?? 1.18) - 1) * 100)}%
                 </span>
               </div>
             )}

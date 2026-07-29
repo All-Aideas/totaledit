@@ -316,6 +316,24 @@ Debajo del selector de estrategias, en **"Corregir visuales (N segmentos)"** vas
 
 Mientras se reconfeccionan los visuales (al regenerar o tocar estrategias) vas a ver una **barra animada** indicando que está procesando.
 
+#### Cambiar UN segmento sin rehacer todo
+
+Cada segmento tiene un desplegable **"cambiar a"** con las cuatro opciones:
+🎬 Video de stock · 🌄 Foto real · 🤖 Imagen IA · ✨ Texto animado.
+
+Elegís una y **solo ese segmento se rehace**. El resto del video queda intacto: no perdés los
+tiempos, ni los textos, ni los ajustes que hiciste en los demás.
+
+> Sirve justo para el caso típico: la IA te puso texto animado en un momento donde vos querés una
+> imagen, o al revés. Antes había que regenerar todo y empezar de cero.
+
+#### Cambiar el orden
+
+Los botones **↑** y **↓** intercambian este segmento con el de al lado.
+
+Lo que viaja es **el contenido**, no los tiempos: si el segundo 10 tenía texto y el 20 una foto, al
+mover quedan al revés — foto en el 10, texto en el 20. La línea de tiempo nunca queda con huecos.
+
 #### Agregar un segmento propio
 
 El botón **"➕ Agregar segmento"** (arriba a la derecha de la lista) suma un segmento que la IA no propuso.

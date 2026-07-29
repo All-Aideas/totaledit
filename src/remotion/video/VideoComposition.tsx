@@ -69,13 +69,16 @@ function isGifUrl(url: string): boolean {
 }
 
 /**
- * Repite un clip que dura menos que el lugar que tiene que llenar.
+ * Reproduce un clip dentro de su tramo de la línea de tiempo.
  *
- * Sin esto, un slot de 8 segundos con un clip de 5 se quedaba congelado en el
- * último frame los 3 segundos restantes. `<Loop>` necesita su propia línea de
- * tiempo, por eso va envuelto en un `<Sequence>` que arranca donde arranca el
- * segmento. Si no sabemos cuánto dura el clip, o ya cubre el slot, se devuelve
- * el video tal cual y no se paga el costo del wrapper.
+ * El `<Sequence from={fromFrame}>` NO es opcional: sin él, `<OffthreadVideo>`
+ * lee el frame absoluto de la composición. Un clip ubicado en el segundo 30
+ * intentaba mostrar el segundo 30 DEL CLIP — que muchas veces ni existe — y
+ * quedaba congelado en su último frame. Ese era el motivo de que los videos se
+ * vieran quietos en el preview.
+ *
+ * Con la Sequence, el clip arranca en su segundo 0 cuando arranca el segmento.
+ * Y si además dura menos que el tramo, `<Loop>` lo repite en vez de congelarlo.
  */
 function ClipConLoop({
   src, fromFrame, slotFrames, clipDurationSec, startFromFrames, style,
@@ -92,12 +95,13 @@ function ClipConLoop({
     <OffthreadVideo src={src} muted volume={0} startFrom={startFromFrames} style={style} />
   );
 
-  const utiles = clipDurationSec ? Math.round((clipDurationSec * fps) - startFromFrames) : 0;
-  if (!utiles || utiles <= 0 || utiles >= slotFrames) return video;
+  // Cuántos frames del clip quedan disponibles después del recorte de entrada.
+  const utiles = clipDurationSec ? Math.round(clipDurationSec * fps - startFromFrames) : 0;
+  const necesitaLoop = utiles > 0 && utiles < slotFrames;
 
   return (
     <Sequence from={fromFrame} durationInFrames={slotFrames} layout="none">
-      <Loop durationInFrames={utiles}>{video}</Loop>
+      {necesitaLoop ? <Loop durationInFrames={utiles}>{video}</Loop> : video}
     </Sequence>
   );
 }
@@ -712,7 +716,7 @@ function kenBurnsTransform(
   localFrame: number,
   durationFrames: number,
   directionIdx: number,
-  intensity = 1.08,
+  intensity = 1.18,
 ): string {
   // Progreso 0→1 a lo largo del segmento
   const t = interpolate(localFrame, [0, Math.max(1, durationFrames - 1)], [0, 1], {
@@ -762,7 +766,7 @@ function TopPanelDynamic({
   posY = 50,
   colorFilter = "none",
   kenBurns = true,
-  kenBurnsIntensity = 1.08,
+  kenBurnsIntensity = 1.18,
 }: {
   analysis: VideoAnalysis;
   extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
