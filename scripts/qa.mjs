@@ -972,6 +972,52 @@ async function checkEndpoints() {
     warn("POST /api/media/fetch — descarga real", short(e.message ?? e));
   }
 
+  // Regresión: cada opción del desplegable "cambiar a" tiene que devolver LO
+  // QUE SE PIDIO. Hubo un bug donde pedir "video de stock" devolvía el archivo
+  // propio del usuario, porque la red de seguridad que evita material huérfano
+  // pisaba el resultado en una petición de un solo segmento.
+  {
+    const transcripcionCorta = { text: "sincronizacion de osciladores en el mar", duration: 6, language: "es", words: [] };
+    const misArchivos = [{ id: "asset-1", kind: "video", filename: "IMG_4471.mp4", durationSec: 6 }];
+    const esperados = [
+      ["stock", "stock"],
+      ["unsplash", "unsplash"],
+    ];
+
+    for (const [pedido, esperado] of esperados) {
+      try {
+        // Se mandan los archivos propios A PROPOSITO: el backend no debe usarlos
+        // cuando la estrategia pedida es otra.
+        const res = await post("/api/video/segment-visuals", {
+          transcription: transcripcionCorta,
+          extraAssets: misArchivos,
+          strategies: [pedido],
+          objective: "educational",
+        }, 120_000);
+        const body = await res.text();
+        if (!res.ok) {
+          warn(`Cambiar segmento a "${pedido}"`, `HTTP ${res.status} — ${short(body, 100)}`);
+          continue;
+        }
+        const v = (JSON.parse(body).topVisuals ?? [])[0];
+        if (!v) {
+          fail(`Cambiar segmento a "${pedido}"`, "no devolvió ningún visual");
+        } else if (v.kind === "asset") {
+          fail(
+            `Cambiar segmento a "${pedido}"`,
+            `devolvió el archivo propio del usuario (${v.assetId}) en vez de ${esperado} — la red de material huérfano está pisando el pedido`
+          );
+        } else if (v.kind !== esperado) {
+          warn(`Cambiar segmento a "${pedido}"`, `quedó como ${v.kind} (degradó, pero no usó material propio)`);
+        } else {
+          pass(`Cambiar segmento a "${pedido}"`);
+        }
+      } catch (e) {
+        fail(`Cambiar segmento a "${pedido}"`, short(e.message ?? e, 120));
+      }
+    }
+  }
+
   // Imagen IA suelta (botón ✨ de los slides)
   if (SKIP_IMAGE) {
     warn("POST /api/image/ai", "salteado por --no-image");

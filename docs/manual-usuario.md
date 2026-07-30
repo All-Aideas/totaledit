@@ -318,8 +318,15 @@ Mientras se reconfeccionan los visuales (al regenerar o tocar estrategias) vas a
 
 #### Cambiar UN segmento sin rehacer todo
 
-Cada segmento tiene un desplegable **"cambiar a"** con las cuatro opciones:
-🎬 Video de stock · 🌄 Foto real · 🤖 Imagen IA · ✨ Texto animado.
+Cada segmento tiene un desplegable **"cambiar a"**:
+
+| Opción | Qué hace |
+|---|---|
+| 🎬 **Buscar VIDEO en internet** | Sale a buscar un clip en Pexels según lo que decís en ese segmento |
+| 🌄 **Buscar FOTO en internet** | Busca una foto real en Unsplash |
+| 🤖 **Generar imagen con IA** | Crea una imagen nueva. La única que puede ilustrar algo específico |
+| ✨ **Texto animado** | La frase en pantalla, sin imagen |
+| 📎 **Usar MI archivo subido** | Uno de los que cargaste en Material extra (aparece solo si subiste alguno) |
 
 Elegís una y **solo ese segmento se rehace**. El resto del video queda intacto: no perdés los
 tiempos, ni los textos, ni los ajustes que hiciste en los demás.

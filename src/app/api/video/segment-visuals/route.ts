@@ -225,6 +225,17 @@ async function orquestar(
     })
     .join("\n");
 
+  const usaAsset = disponibles.includes("asset") && extraAssets.length > 0;
+  const reglaMaterialPropio = usaAsset
+    ? `1. MATERIAL PROPIO: SE USA TODO, SIN EXCEPCIÓN.
+   El usuario se tomó el trabajo de subir esos archivos, así que TODOS tienen que aparecer en el
+   video. No es opcional. Hay ${extraAssets.length} archivo(s) y cada uno va en UN segmento distinto.
+   Buscá para cada archivo el mejor momento —mirá el nombre del archivo y emparejalo con lo que se
+   dice ahí—. Si alguno no tiene un momento obvio, ponelo igual en el segmento donde menos desentone:
+   es mejor su material en un lugar imperfecto que descartarlo.
+   Un archivo por segmento, sin repetir.`
+    : `1. TRATAMIENTOS: Elegí únicamente entre los tratamientos disponibles habilitados. NO asignes material propio ("asset").`;
+
   const prompt = `Sos el director de arte de un video para redes. Vos decidís qué se ve en pantalla
 en cada momento. No repartas al azar: cada decisión tiene que tener un motivo ligado a lo que se dice.
 
@@ -261,13 +272,7 @@ Devolvé ÚNICAMENTE un JSON con esta forma exacta:
 
 CÓMO DECIDIR:
 
-1. MATERIAL PROPIO: SE USA TODO, SIN EXCEPCIÓN.
-   El usuario se tomó el trabajo de subir esos archivos, así que TODOS tienen que aparecer en el
-   video. No es opcional. Hay ${extraAssets.length} archivo(s) y cada uno va en UN segmento distinto.
-   Buscá para cada archivo el mejor momento —mirá el nombre del archivo y emparejalo con lo que se
-   dice ahí—. Si alguno no tiene un momento obvio, ponelo igual en el segmento donde menos desentone:
-   es mejor su material en un lugar imperfecto que descartarlo.
-   Un archivo por segmento, sin repetir.
+${reglaMaterialPropio}
 
 2. ALGO ESPECÍFICO → "imagen". Los bancos de stock no tienen fotos del modelo de Kuramoto, ni de una
    persona puntual, ni de un concepto abstracto. Si el segmento habla de algo así, generá la imagen.
@@ -659,7 +664,11 @@ export async function POST(req: NextRequest) {
   // puede olvidarse. Si quedó alguno sin colocar, lo metemos nosotros en el
   // segmento de menor importancia que todavía no tenga material del usuario.
   // Antes esos archivos quedaban huérfanos: el usuario los subía y no aparecían.
-  const huerfanos = extraAssets.filter((a) => !asignados.has(a.id));
+  // Ojo: sólo si "asset" está entre las estrategias pedidas. Cuando el usuario
+  // cambia UN segmento a "video de stock", el front no manda extraAssets — pero
+  // si los mandara, esta red le pisaría el clip de Pexels con su propio video.
+  // Pedir stock y recibir tu archivo es exactamente lo contrario de lo pedido.
+  const huerfanos = pool.includes("asset") ? extraAssets.filter((a) => !asignados.has(a.id)) : [];
   const colocadosARaja: string[] = [];
 
   if (huerfanos.length > 0) {

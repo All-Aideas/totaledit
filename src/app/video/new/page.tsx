@@ -526,11 +526,14 @@ export default function NewVideoPage() {
 
     setRehaciendoIdx(visualIdx);
     try {
-      const meta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
-        id, kind, filename, durationSec, preferredDurationSec, preferredMode,
-      }));
+      const meta: ExtraAssetMeta[] = nuevo === "asset"
+        ? extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode }) => ({
+            id, kind, filename, durationSec, preferredDurationSec, preferredMode,
+          }))
+        : [];
       // Le mandamos SOLO este segmento como si fuera todo el video, forzando la
-      // estrategia elegida. Así el backend hace una única búsqueda.
+      // estrategia elegida. Si es stock/unsplash/imagen, no mandamos extraAssets
+      // para que Gemini no fuerce usar el video/foto subido por el usuario.
       const res = await fetch("/api/video/segment-visuals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1328,7 +1331,7 @@ export default function NewVideoPage() {
                 <li>También decide <strong>cuánto pesa cada momento</strong>: los marcados <strong>CLAVE</strong> van con tipografía más grande y el mejor material; los de paso pasan discretos.</li>
                 <li>El <strong>Objetivo</strong> que elegís arriba cambia el criterio: un video viral prioriza impacto y ritmo, uno educativo prioriza que se entienda el concepto.</li>
                 <li>Cada segmento muestra <strong>🧠 por qué</strong> la IA eligió eso. Si no estás de acuerdo, lo cambiás a mano con los botones de abajo.</li>
-                <li>El desplegable <strong>“cambiar a”</strong> rehace <strong>solo ese segmento</strong> — video de stock, foto real, imagen IA o texto animado. No perdés nada del resto del video.</li>
+                <li>El desplegable <strong>“cambiar a”</strong> rehace <strong>solo ese segmento</strong>. Distingue si querés que <strong>busque en internet</strong> (🎬 video de Pexels o 🌄 foto de Unsplash), que <strong>genere</strong> una imagen con IA, que ponga <strong>texto</strong>, o que use <strong>tu propio archivo</strong>. No perdés nada del resto del video.</li>
                 <li>Los botones <strong>↑ ↓</strong> mueven el contenido de un segmento a otra posición. Viaja lo que se ve, los tiempos se quedan quietos.</li>
                 <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>.</li>
                 <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo.</li>
@@ -2348,10 +2351,11 @@ export default function NewVideoPage() {
                                 }}
                               >
                                 <option value="">{rehaciendoIdx === i ? "⏳ buscando…" : "elegir…"}</option>
-                                <option value="stock">🎬 Video de stock</option>
-                                <option value="unsplash">🌄 Foto real</option>
-                                <option value="imagen">🤖 Imagen IA</option>
+                                <option value="stock">🎬 Buscar VIDEO en internet (Pexels)</option>
+                                <option value="unsplash">🌄 Buscar FOTO en internet (Unsplash)</option>
+                                <option value="imagen">🤖 Generar imagen con IA</option>
                                 <option value="kinetic">✨ Texto animado</option>
+                                {extraAssets.length > 0 && <option value="asset">📎 Usar MI archivo subido</option>}
                               </select>
 
                               {/* Mover el contenido a otro lugar de la secuencia */}
