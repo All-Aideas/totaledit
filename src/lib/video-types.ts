@@ -83,6 +83,9 @@ export interface TopVisual {
   // "alta" agranda la tipografía y prioriza material propio o video.
   importancia?: "alta" | "media" | "baja";
   razon?: string;         // por qué la IA eligió este tratamiento — se muestra en el editor
+  // El usuario lo fijó a mano: atSec/durationSec no se tocan al agregar, borrar
+  // o reflowear otros segmentos. Ver reflowTopVisuals() en video-trim.ts.
+  locked?: boolean;
 }
 
 // ─── Diagnóstico por segmento ────────────────────────────────────────────────

@@ -251,6 +251,90 @@ export function insertTopVisual(visuals: TopVisual[], nuevo: TopVisual): TopVisu
   return [...visuals, nuevo].sort((a, b) => a.atSec - b.atSec);
 }
 
+// ─── Reflow: los segmentos bloqueados quedan quietos, el resto se reacomoda ───
+//
+// Caso de uso real: el usuario sube 2 videos, les fija a mano "de 0:15 a 0:30"
+// y "de 1:00 a 1:20", y los bloquea (🔒). Si después agrega más segmentos —o la
+// IA vuelve a proponer una secuencia—, esos dos tienen que quedar exactamente
+// donde están. Todo lo demás se estira o se achica para seguir llenando el
+// tiempo libre alrededor, sin superponerse nunca con un bloqueado.
+
+const MIN_UNLOCKED_SEC = 0.5; // piso: por debajo de esto un segmento no aporta nada
+
+export function reflowTopVisuals(visuals: TopVisual[], totalDurationSec: number): TopVisual[] {
+  if (totalDurationSec <= 0 || visuals.length === 0) return visuals;
+
+  const ordenados = [...visuals].sort((a, b) => a.atSec - b.atSec);
+
+  // Particionamos en corridas: tramos bloqueados (fijos) y corridas de
+  // segmentos libres entre ellos, que se reescalan para llenar exactamente el
+  // hueco que les queda.
+  type Corrida =
+    | { tipo: "bloqueado"; visual: TopVisual }
+    | { tipo: "libre"; visuales: TopVisual[] };
+
+  const corridas: Corrida[] = [];
+  let bufferLibre: TopVisual[] = [];
+  for (const v of ordenados) {
+    if (v.locked) {
+      if (bufferLibre.length > 0) {
+        corridas.push({ tipo: "libre", visuales: bufferLibre });
+        bufferLibre = [];
+      }
+      corridas.push({ tipo: "bloqueado", visual: v });
+    } else {
+      bufferLibre.push(v);
+    }
+  }
+  if (bufferLibre.length > 0) corridas.push({ tipo: "libre", visuales: bufferLibre });
+
+  const resultado: TopVisual[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < corridas.length; i++) {
+    const corrida = corridas[i];
+
+    if (corrida.tipo === "bloqueado") {
+      resultado.push(corrida.visual);
+      cursor = corrida.visual.atSec + corrida.visual.durationSec;
+      continue;
+    }
+
+    // Hasta dónde llega el espacio libre: el próximo bloqueado, o el final del
+    // video si no hay ninguno después.
+    const proximoBloqueo = corridas.slice(i + 1).find((c): c is Extract<Corrida, { tipo: "bloqueado" }> => c.tipo === "bloqueado");
+    const finLibre = proximoBloqueo ? proximoBloqueo.visual.atSec : totalDurationSec;
+    const espacioLibre = Math.max(0, finLibre - cursor);
+
+    // Si no entran todos ni al piso mínimo, se descartan los últimos de la
+    // corrida en vez de comprimirlos a cero o superponerlos con el siguiente
+    // bloqueado. Caso raro (implica muchísimos segmentos en muy poco hueco).
+    // Y si ni siquiera UNO entra al piso, no se coloca ninguno — mejor un hueco
+    // sin cubrir (cae al cartel del título) que invadir el próximo bloqueado.
+    const cantidadQueEntra = espacioLibre < MIN_UNLOCKED_SEC
+      ? 0
+      : Math.min(corrida.visuales.length, Math.max(1, Math.floor(espacioLibre / MIN_UNLOCKED_SEC)));
+    const usados = corrida.visuales.slice(0, cantidadQueEntra);
+    const duracionOriginal = usados.reduce((acc, v) => acc + v.durationSec, 0) || 1;
+    const factor = espacioLibre / duracionOriginal;
+
+    let avance = 0;
+    for (const v of usados) {
+      const restante = espacioLibre - avance;
+      if (restante < MIN_UNLOCKED_SEC - 0.001) break; // no queda lugar ni para el piso
+      const propuesta = Math.max(MIN_UNLOCKED_SEC, v.durationSec * factor);
+      // Nunca se pasa del hueco disponible, aunque el piso o el redondeo empujen para arriba.
+      const duracionNueva = +Math.min(propuesta, restante).toFixed(2);
+      resultado.push({ ...v, atSec: +(cursor + avance).toFixed(2), durationSec: duracionNueva });
+      avance += duracionNueva;
+    }
+
+    cursor = finLibre;
+  }
+
+  return resultado;
+}
+
 /**
  * Propone dónde ubicar un segmento nuevo: en el hueco más grande que haya entre
  * los segmentos existentes, o justo después del último si no hay huecos.

@@ -6,7 +6,7 @@ import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
 import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
-import { formatSec, getTrimWindow, insertTopVisual, normalizeVoiceOverRanges, parseTime, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
+import { formatSec, getTrimWindow, insertTopVisual, normalizeVoiceOverRanges, parseTime, reflowTopVisuals, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
 // Estructura local en el cliente: además del meta, guardamos el File y un objectURL
@@ -450,26 +450,49 @@ export default function NewVideoPage() {
   // sumar uno propio: un momento donde quiere mostrar algo puntual que la IA no
   // detectó. El slot sugerido cae en el hueco más grande de la línea de tiempo.
 
+  // ➕ Agregar inserta un segmento nuevo SIN BLOQUEAR, y reflowea todo: si hay
+  // segmentos bloqueados (🔒), quedan quietos y el resto se achica para hacerle
+  // lugar al nuevo. Sin locks, el reflow simplemente redistribuye todo el
+  // tiempo disponible entre todos los segmentos libres.
   const addTopVisual = useCallback(() => {
     setProject((p) => {
       if (!p.analysis || !p.transcription) return p;
       const actuales = p.analysis.topVisuals ?? [];
-      const slot = suggestNewSegmentSlot(actuales, p.transcription.duration);
+      const total = p.transcription.duration;
+      const slot = suggestNewSegmentSlot(actuales, total);
       const nuevo: TopVisual = {
         atSec: slot.atSec,
         durationSec: slot.durationSec,
         kind: "kinetic",
         text: "Segmento nuevo",
       };
-      return { ...p, analysis: { ...p.analysis, topVisuals: insertTopVisual(actuales, nuevo) } };
+      const insertado = insertTopVisual(actuales, nuevo);
+      const reflowed = reflowTopVisuals(insertado, total);
+      return { ...p, analysis: { ...p.analysis, topVisuals: reflowed } };
     });
   }, []);
 
   const deleteTopVisual = useCallback((visualIdx: number) => {
     setProject((p) => {
-      if (!p.analysis?.topVisuals) return p;
+      if (!p.analysis?.topVisuals || !p.transcription) return p;
       const visuals = p.analysis.topVisuals.filter((_, i) => i !== visualIdx);
-      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+      // Reflow después de borrar: si el borrado dejó un hueco, los segmentos
+      // libres vecinos se estiran para cubrirlo en vez de dejar el cartel del
+      // título asomando en medio del video.
+      const reflowed = reflowTopVisuals(visuals, p.transcription.duration);
+      return { ...p, analysis: { ...p.analysis, topVisuals: reflowed } };
+    });
+  }, []);
+
+  // 🔒 Bloquear fija el segmento en su lugar: ni agregar otro, ni borrar uno
+  // vecino, ni "Regenerar visuales" (client-side) lo van a mover. Es lo que
+  // pediste con "subo 2 videos, los dejo en lock, y el resto se reorganiza".
+  const toggleLockTopVisual = useCallback((visualIdx: number) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals || !p.transcription) return p;
+      const visuals = p.analysis.topVisuals.map((v, i) => (i === visualIdx ? { ...v, locked: !v.locked } : v));
+      const reflowed = reflowTopVisuals(visuals, p.transcription.duration);
+      return { ...p, analysis: { ...p.analysis, topVisuals: reflowed } };
     });
   }, []);
 
@@ -479,6 +502,11 @@ export default function NewVideoPage() {
       if (!p.analysis?.topVisuals || !p.transcription) return p;
       const total = p.transcription.duration;
       if (!Number.isFinite(total) || total <= 0) return p;
+      // Si el segmento que se edita está bloqueado, mover su horario a mano es
+      // justamente "reubicar el lock": el resto se reacomoda alrededor del
+      // nuevo lugar. Si no está bloqueado, el ajuste queda local — no todos los
+      // vecinos tienen por qué saltar cada vez que se afina un segmento suelto.
+      const eraLocked = p.analysis.topVisuals[visualIdx]?.locked === true;
       const visuals = p.analysis.topVisuals
         .map((v, i) => {
           if (i !== visualIdx) return v;
@@ -496,7 +524,8 @@ export default function NewVideoPage() {
           return { ...v, atSec: +atSec.toFixed(2), durationSec: +durationSec.toFixed(2) };
         })
         .sort((a, b) => a.atSec - b.atSec);
-      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+      const final = eraLocked ? reflowTopVisuals(visuals, total) : visuals;
+      return { ...p, analysis: { ...p.analysis, topVisuals: final } };
     });
   }, []);
 
@@ -1333,12 +1362,25 @@ export default function NewVideoPage() {
                 <li>Cada segmento muestra <strong>🧠 por qué</strong> la IA eligió eso. Si no estás de acuerdo, lo cambiás a mano con los botones de abajo.</li>
                 <li>El desplegable <strong>“cambiar a”</strong> rehace <strong>solo ese segmento</strong>. Distingue si querés que <strong>busque en internet</strong> (🎬 video de Pexels o 🌄 foto de Unsplash), que <strong>genere</strong> una imagen con IA, que ponga <strong>texto</strong>, o que use <strong>tu propio archivo</strong>. No perdés nada del resto del video.</li>
                 <li>Los botones <strong>↑ ↓</strong> mueven el contenido de un segmento a otra posición. Viaja lo que se ve, los tiempos se quedan quietos.</li>
-                <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>.</li>
-                <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo.</li>
+                <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>. Apunta a que <strong>algo cambie en pantalla cada 3-4 segundos</strong> — es el ritmo que mejor retiene atención en video corto — y se ajusta solo según cuánto dure tu video: uno de 20s da unos 5 segmentos, uno de 3 minutos da unos 40-45.</li>
+                <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo, y el resto se reacomoda para hacerle lugar (ver 🔒 abajo).</li>
                 <li>En cada segmento podés cambiar <strong>cuándo entra</strong> y <strong>cuánto dura</strong>, y el texto que se muestra.</li>
                 <li><strong>📎 Foto, GIF o video</strong> reemplaza lo que eligió la IA con un archivo tuyo. Los <strong>GIF se reproducen animados</strong>.</li>
-                <li><strong>🗑 Borrar segmento</strong> lo elimina; ese tramo queda con el título animado.</li>
+                <li><strong>🗑 Borrar segmento</strong> lo elimina; el hueco que deja se lo reparten los vecinos.</li>
                 <li>Los segmentos se reordenan solos por tiempo, no importa en qué orden los agregues.</li>
+              </ul>
+            </div>
+
+            {/* Bloquear segmentos (lock + reflow) */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🔒 Bloquear un segmento en su lugar
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Cada segmento tiene un botón <strong>🔓 / 🔒 fijo</strong>. Bloqueado, ese segmento <strong>no se mueve ni cambia de duración</strong> pase lo que pase con el resto.</li>
+                <li>El resto de los segmentos (los que no bloqueaste) se <strong>estiran o se achican</strong> para seguir llenando exactamente el tiempo libre alrededor de los que bloqueaste — sin superponerse nunca con ellos.</li>
+                <li><strong>Caso típico:</strong> subís 2 videos propios, les ponés <em>entra/sale</em> exactos en Material extra, y los bloqueás. Si después agregás más segmentos (a mano, o volviendo a generar), esos 2 quedan clavados donde los pusiste y todo lo demás se acomoda alrededor.</li>
+                <li>Editar <strong>Entra</strong> o <strong>Dura</strong> de un segmento bloqueado reubica el lock — el resto se reacomoda a partir de la nueva posición.</li>
               </ul>
             </div>
 
@@ -2382,6 +2424,26 @@ export default function NewVideoPage() {
                                   cursor: i === (project.analysis?.topVisuals?.length ?? 0) - 1 ? "not-allowed" : "pointer",
                                 }}
                               >↓</button>
+
+                              {/* Bloquear: fija este segmento en su lugar. Subís
+                                  2 videos, les tocás 🔒, y de ahí en más agregar
+                                  o borrar otros segmentos los deja quietos —
+                                  el resto se achica o se estira alrededor. */}
+                              <button
+                                onClick={() => toggleLockTopVisual(i)}
+                                title={v.locked
+                                  ? "Bloqueado: este segmento no se mueve ni cambia de duración aunque agregues, borres o reacomodes otros. Tocá de nuevo para desbloquear."
+                                  : "Bloquear este segmento en su lugar. El resto de los segmentos se va a achicar o estirar a su alrededor, pero este queda fijo."}
+                                style={{
+                                  marginLeft: 4, padding: "2px 8px", fontSize: 11, fontWeight: 700, borderRadius: 5,
+                                  border: `1px solid ${v.locked ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                                  background: v.locked ? BRAND.colors.primary : BRAND.colors.white,
+                                  color: v.locked ? BRAND.colors.white : BRAND.colors.dark,
+                                  cursor: "pointer",
+                                }}
+                              >
+                                {v.locked ? "🔒 fijo" : "🔓"}
+                              </button>
                             </div>
 
                             {/* Tiempos editables: el usuario decide cuándo entra

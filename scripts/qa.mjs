@@ -434,7 +434,7 @@ async function checkTrimLogic() {
     return;
   }
 
-  const { applyTrim, getTrimWindow, suggestNewSegmentSlot, parseTime, formatSec } = trim;
+  const { applyTrim, getTrimWindow, suggestNewSegmentSlot, parseTime, formatSec, reflowTopVisuals } = trim;
 
   const transcription = {
     text: "uno dos tres cuatro cinco",
@@ -626,11 +626,86 @@ async function checkTrimLogic() {
     }
   });
 
+  // Regresión: Pexels no tiene sort_by en /videos/search (confirmado en su
+  // documentación oficial) — el orden del array ES su ranking de relevancia.
+  // El código llegó a re-ordenar por duración ascendente antes de elegir,
+  // descartando esa relevancia por completo: con una query abstracta, el
+  // resultado más corto (pero menos relacionado) le ganaba al más relevante.
+  // Síntoma real reportado: un video sobre el modelo de Kuramoto trajo una
+  // pareja besándose. Este check es estático porque los resultados de Pexels
+  // varían con el tiempo — lo que hay que congelar es que el CÓDIGO no vuelva
+  // a descartar el orden de la API.
+  check("Pexels: no se descarta el orden de relevancia de la API", () => {
+    const routeSrc = readFileSync(path.join(ROOT, "src/app/api/video/segment-visuals/route.ts"), "utf8");
+    const inicio = routeSrc.indexOf("async function fetchPexelsVideo");
+    if (inicio === -1) return "no se encontró fetchPexelsVideo";
+    const cuerpo = routeSrc.slice(inicio, inicio + 2500);
+    if (/\.sort\(\(a,\s*b\)\s*=>\s*a\.duration\s*-\s*b\.duration\)/.test(cuerpo)) {
+      return "vuelve a reordenar por duración ascendente antes de elegir — eso descarta la relevancia de Pexels";
+    }
+  });
+
   check("parseo de tiempo mm:ss y segundos", () => {
     if (parseTime("1:35") !== 95) return `1:35 dio ${parseTime("1:35")}`;
     if (parseTime("95") !== 95) return `95 dio ${parseTime("95")}`;
     if (parseTime("abc") !== null) return "'abc' debería dar null";
     if (formatSec(95) !== "1:35") return `formatSec(95) dio ${formatSec(95)}`;
+  });
+
+  // reflowTopVisuals — pedido del usuario: "subo 2 videos, les hago lock, si
+  // agrego más segmentos el resto se reorganiza (se achica) alrededor de los
+  // que bloqueé". Los bloqueados no se mueven un milímetro; el resto se
+  // reescala proporcionalmente para llenar el hueco que les queda.
+  const rf = (over) => ({ kind: "kinetic", text: "x", ...over });
+
+  check("reflow: timeline ya consistente no cambia nada", () => {
+    const vis = [
+      rf({ atSec: 0, durationSec: 15 }),
+      rf({ atSec: 15, durationSec: 15, locked: true }),
+      rf({ atSec: 30, durationSec: 30 }),
+    ];
+    const r = reflowTopVisuals(vis, 60);
+    for (let i = 0; i < vis.length; i++) {
+      if (Math.abs(r[i].atSec - vis[i].atSec) > 0.01) return `segmento ${i} se movió sin necesidad`;
+      if (Math.abs(r[i].durationSec - vis[i].durationSec) > 0.01) return `segmento ${i} cambió de duración sin necesidad`;
+    }
+  });
+
+  check("reflow: agregar segmentos entre 2 locks achica el resto, no los locks", () => {
+    const vis = [
+      rf({ atSec: 15, durationSec: 15, locked: true, text: "LOCK_A" }),
+      rf({ atSec: 30, durationSec: 10, text: "U1" }),
+      rf({ atSec: 40, durationSec: 10, text: "U2" }),
+      rf({ atSec: 32, durationSec: 4, text: "NUEVO" }), // se agregó, se pisa con U1/U2
+      rf({ atSec: 50, durationSec: 20, locked: true, text: "LOCK_B" }),
+    ];
+    const r = reflowTopVisuals(vis, 70);
+    const lockA = r.find((v) => v.text === "LOCK_A");
+    const lockB = r.find((v) => v.text === "LOCK_B");
+    if (lockA.atSec !== 15 || lockA.durationSec !== 15) return "LOCK_A se movió — no debería";
+    if (lockB.atSec !== 50 || lockB.durationSec !== 20) return "LOCK_B se movió — no debería";
+    const entreLocks = r.filter((v) => v.atSec >= 30 && v.atSec < 50);
+    const suma = entreLocks.reduce((a, v) => a + v.durationSec, 0);
+    if (Math.abs(suma - 20) > 0.1) return `los libres entre locks deberían sumar 20s exactos, dio ${suma}`;
+    if (entreLocks.some((v) => v.atSec < 30 || v.atSec + v.durationSec > 50.01)) return "algún segmento libre invade el hueco de un lock";
+  });
+
+  check("reflow: nunca deja que un segmento libre pise el final del video", () => {
+    const vis = [
+      rf({ atSec: 0, durationSec: 5, locked: true, text: "LOCK" }),
+      ...Array.from({ length: 15 }, (_, i) => rf({ atSec: 5 + i * 0.01, durationSec: 0.01, text: `U${i}` })),
+    ];
+    const r = reflowTopVisuals(vis, 5.3); // 0.3s libres para 15 segmentos — no entran todos
+    const lock = r.find((v) => v.text === "LOCK");
+    if (lock.atSec !== 0 || lock.durationSec !== 5) return "el lock no debería moverse ni en el caso patológico";
+    if (r.some((v) => v.atSec + v.durationSec > 5.31)) return "algún segmento se pasó del final del video";
+  });
+
+  check("reflow: no muta el array que recibe", () => {
+    const vis = [rf({ atSec: 0, durationSec: 10, locked: true }), rf({ atSec: 10, durationSec: 10 })];
+    const copia = JSON.parse(JSON.stringify(vis));
+    reflowTopVisuals(vis, 30);
+    if (JSON.stringify(vis) !== JSON.stringify(copia)) return "mutó el array de entrada";
   });
 
   const fallidos = casos.filter((c) => c.problema);
@@ -897,6 +972,18 @@ async function checkEndpoints() {
         fail("Tiempo de segment-visuals (texto largo)", `tardó ${seg_s}s — se acerca al colgado viejo (llegó a 180s). Revisá que los timeouts de Unsplash/Pexels/Gemini sigan puestos.`);
       } else {
         pass("Tiempo de segment-visuals (texto largo)", `${seg_s}s · ${segs} segmentos`);
+      }
+
+      // Regresión de ritmo: un video de 45s tiene que dar ~11 segmentos (cada
+      // ~4s, según benchmarks de retención de video corto), no los ~7-8 que
+      // daba con el techo fijo viejo (MAX_SEGMENTS=12 para CUALQUIER duración,
+      // que en un video de 3 min daba cortes de ~20s). Tolerancia amplia
+      // porque el conteo exacto depende de dónde caen los huecos de habla.
+      const promedioSeg = 45 / (segs || 1);
+      if (segs < 6) {
+        fail("Ritmo de corte (~4s por segmento)", `sólo ${segs} segmentos en 45s (${promedioSeg.toFixed(1)}s c/u) — el techo de segmentos no está escalando con la duración`);
+      } else {
+        pass("Ritmo de corte (~4s por segmento)", `${segs} segmentos en 45s · ${promedioSeg.toFixed(1)}s promedio`);
       }
     } catch (e) {
       fail("Tiempo de segment-visuals (texto largo)", short(e.message ?? e));

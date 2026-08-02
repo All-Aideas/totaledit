@@ -20,10 +20,34 @@ export const maxDuration = 300;
 // TopPanel caía siempre al fallback `KineticTypography(analysis.title)`, o sea
 // SIEMPRE lo mismo durante todo el video.
 
-const MAX_SEGMENTS = 12;        // techo de segmentos (latencia + costo)
-const TARGET_SEC = 6;           // duración objetivo de cada segmento
-const MAX_WORDS = 16;           // corte duro por cantidad de palabras
-const MAX_AI_IMAGES = 5;        // techo de llamadas a gemini-image por request
+// Ritmo de corte: cada TARGET_SEC segundos tiene que cambiar algo en pantalla.
+// Fuente: benchmarks de retención en video corto (TikTok/Reels) — la
+// recomendación consistente es "algo cambia cada 3-5s" para sostener la
+// atención, con ediciones de alto rendimiento usando 1-3s por corte. 4s cae en
+// el medio de ese rango. Un video de 3 minutos con TARGET_SEC=6 y un techo fijo
+// de 12 segmentos daba imágenes de ~15-20s — muy por encima de cualquier
+// benchmark de retención. Ver maxSegmentsFor().
+const TARGET_SEC = 4;
+const MIN_SEGMENT_SEC = 2;      // piso: menos que esto no aporta como corte
+const MAX_WORDS = 12;           // corte duro por cantidad de palabras (bajó junto con TARGET_SEC)
+// Techo de SEGURIDAD, no el objetivo normal. maxSegmentsFor() ya apunta a
+// TARGET_SEC por segmento; esto sólo protege contra casos patológicos
+// (duration corrupta, video de una hora) para no generar miles de llamadas.
+const SAFETY_MAX_SEGMENTS = 60;
+const MAX_AI_IMAGES = 8;        // techo de llamadas a gemini-image por request
+const MAX_UNSPLASH_CALLS = 15;  // Unsplash: 50/hora en el free tier — deja margen para otros usos en la misma hora
+const MAX_PEXELS_CALLS = 15;    // Pexels tiene más cupo (200/hora), pero cada clip se descarga entero en el export
+
+/**
+ * Cuántos segmentos le convienen a un video de esta duración, apuntando a
+ * TARGET_SEC por corte. No es un valor fijo: un video de 12s y uno de 3
+ * minutos no pueden compartir el mismo techo sin que uno quede con cortes
+ * carísimos (12s) o el otro con decenas de cortes de medio segundo.
+ */
+function maxSegmentsFor(durationSec: number): number {
+  const ideal = Math.round(durationSec / TARGET_SEC);
+  return Math.max(1, Math.min(SAFETY_MAX_SEGMENTS, ideal));
+}
 
 /**
  * Los segmentos salen de las PALABRAS de Whisper, así que sólo cubren el tiempo
@@ -38,7 +62,7 @@ const MAX_AI_IMAGES = 5;        // techo de llamadas a gemini-image por request
 function cubrirHuecos(segments: Segment[], duration: number): Segment[] {
   if (duration <= 0) return segments;
 
-  const MIN_HUECO = 1.5;  // por debajo de esto no vale la pena un segmento propio
+  const MIN_HUECO = MIN_SEGMENT_SEC;  // por debajo de esto no vale la pena un segmento propio
   const ordenados = [...segments].sort((a, b) => a.atSec - b.atSec);
   const completo: Segment[] = [];
   let cursor = 0;
@@ -51,8 +75,13 @@ function cubrirHuecos(segments: Segment[], duration: number): Segment[] {
       if (ultimo) ultimo.durationSec = +(hasta - ultimo.atSec).toFixed(2);
       return;
     }
-    // Los huecos largos se parten para que tampoco se queden en una sola imagen.
-    const partes = Math.max(1, Math.min(4, Math.round(dur / TARGET_SEC)));
+    // Los huecos largos se parten al mismo ritmo que el resto del video (cada
+    // TARGET_SEC), sin un techo artificial por hueco. Antes esto capeaba en 4
+    // partes SIN IMPORTAR cuánto durara el hueco: un silencio de 170s quedaba
+    // en 4 segmentos de 42.5s cada uno — motivo real detrás de "8 segmentos en
+    // un video de 3 minutos". El total general lo normaliza maxSegmentsFor()
+    // más abajo si hiciera falta, así que acá no hace falta capear.
+    const partes = Math.max(1, Math.round(dur / TARGET_SEC));
     const cada = dur / partes;
     for (let i = 0; i < partes; i++) {
       completo.push({
@@ -104,7 +133,7 @@ function buildSegments(t: TranscriptionResult): Segment[] {
   // Sin timestamps (transcripción degradada) → partimos el texto en bloques
   // iguales para no dejar el panel vacío.
   if (words.length === 0) {
-    const chunks = Math.max(1, Math.min(MAX_SEGMENTS, Math.round(duration / TARGET_SEC) || 1));
+    const chunks = maxSegmentsFor(duration);
     const per = duration / chunks;
     const textWords = (t.text ?? "").split(/\s+/).filter(Boolean);
     const wordsPer = Math.ceil(textWords.length / chunks) || 1;
@@ -130,7 +159,7 @@ function buildSegments(t: TranscriptionResult): Segment[] {
     if (isLast || buffer.length >= MAX_WORDS || elapsed >= TARGET_SEC || (strongPunct && longEnough)) {
       raw.push({
         atSec: +start.toFixed(2),
-        durationSec: +Math.max(1.5, w.end - start).toFixed(2),
+        durationSec: +Math.max(MIN_SEGMENT_SEC, w.end - start).toFixed(2),
         text: buffer.join(" ").trim(),
       });
       buffer = [];
@@ -138,20 +167,31 @@ function buildSegments(t: TranscriptionResult): Segment[] {
     }
   }
 
-  // Si quedaron más de MAX_SEGMENTS, fusionamos de a pares hasta entrar.
+  // Si quedaron más segmentos de los que le convienen a esta duración, hay que
+  // recortar el excedente. Antes esto fusionaba TODOS los pares adyacentes de
+  // una sola pasada (una especie de reduce-by-half), lo que sobrecorregía
+  // cualquier excedente por chico que fuera: pasarse por 1 solo segmento igual
+  // duplicaba la duración de cada corte (46 segmentos de 4s pasaban a 23 de 8s,
+  // cuando alcanzaba con fusionar UNO para llegar a 45). Ahora fusiona de a un
+  // par por vez —el par de menor duración combinada, para no inflar un
+  // segmento ya largo— y vuelve a chequear el conteo después de cada fusión.
   let segments = cubrirHuecos(raw.filter((s) => s.text.length > 0), duration);
-  while (segments.length > MAX_SEGMENTS) {
-    const merged: Segment[] = [];
-    for (let i = 0; i < segments.length; i += 2) {
-      const a = segments[i];
-      const b = segments[i + 1];
-      merged.push(
-        b
-          ? { atSec: a.atSec, durationSec: +(b.atSec + b.durationSec - a.atSec).toFixed(2), text: `${a.text} ${b.text}` }
-          : a
-      );
+  const limite = maxSegmentsFor(duration);
+  while (segments.length > limite && segments.length > 1) {
+    let iMenor = 0;
+    let sumaMenor = Infinity;
+    for (let i = 0; i < segments.length - 1; i++) {
+      const suma = segments[i].durationSec + segments[i + 1].durationSec;
+      if (suma < sumaMenor) { sumaMenor = suma; iMenor = i; }
     }
-    segments = merged;
+    const a = segments[iMenor];
+    const b = segments[iMenor + 1];
+    const fusionado: Segment = {
+      atSec: a.atSec,
+      durationSec: +(b.atSec + b.durationSec - a.atSec).toFixed(2),
+      text: `${a.text} ${b.text}`.trim(),
+    };
+    segments = [...segments.slice(0, iMenor), fusionado, ...segments.slice(iMenor + 2)];
   }
 
   return segments;
@@ -262,7 +302,7 @@ Devolvé ÚNICAMENTE un JSON con esta forma exacta:
       "importancia": "alta" | "media" | "baja",
       "razon": "en español, por qué ESTE tratamiento para ESTE segmento. Una frase corta.",
       "tema": "el concepto, persona o cosa CONCRETA de la que habla el segmento. null si es genérico",
-      "esEspecifico": true si el tema es algo puntual y nombrable (una persona, un modelo científico, una empresa),
+      "esEspecifico": true si un banco de fotos/videos de stock NO va a tener contenido real que lo represente (una persona nombrada, un modelo científico, un proceso industrial o químico puntual, cualquier tecnicismo). false sólo si es algo tan común que CUALQUIER banco de stock tiene fotos de sobra (una oficina, una reunión, alguien programando, un atardecer),
       "query": "keyword en INGLÉS para buscar stock, 1 a 3 palabras, concreto y visual",
       "imagePrompt": "descripción en INGLÉS de una escena concreta. Si hay tema específico, describilo A ÉL con precisión (ej: diagrama de osciladores acoplados sincronizándose, NO 'gente en una oficina'). 15-25 palabras",
       "caption": "frase corta en español, 3 a 6 palabras, que resuma el segmento"
@@ -274,11 +314,17 @@ CÓMO DECIDIR:
 
 ${reglaMaterialPropio}
 
-2. ALGO ESPECÍFICO → "imagen". Los bancos de stock no tienen fotos del modelo de Kuramoto, ni de una
-   persona puntual, ni de un concepto abstracto. Si el segmento habla de algo así, generá la imagen.
+2. ALGO ESPECÍFICO → "imagen". Los bancos de stock no tienen fotos ni videos del modelo de Kuramoto,
+   de un proceso industrial puntual (ej. "síntesis en una planta química"), de una persona nombrada,
+   ni de ningún concepto técnico o abstracto. Buscar eso en un banco de stock devuelve CUALQUIER COSA
+   con una etiqueta parecida — una vez trajo una pareja besándose para un video sobre sincronización
+   de osciladores, porque "synchronization" les devolvió eso. Ante la duda de si existe stock
+   realmente relacionado, elegí "imagen": generarla siempre da algo relevante, buscarla no.
 
-3. ACCIÓN Y AMBIENTE → "stock". Si el segmento describe algo que se mueve o un lugar, un video de
-   stock aporta más que una foto fija.
+3. ACCIÓN Y AMBIENTE GENÉRICOS → "stock". Reservalo para lo que CUALQUIER banco de stock tiene de
+   sobra: gente caminando, una ciudad, manos escribiendo, un laboratorio genérico, olas del mar. Si
+   dudás entre "esto seguro que existe en Pexels" y "esto es muy específico de lo que estoy
+   diciendo", andá con la duda: usá "imagen".
 
 4. FRASES SIN REFERENTE VISUAL → "kinetic". Conectores, transiciones, "y entonces", "lo que quiero
    decirte es". Meterle una foto genérica a estos momentos es ruido: mejor la frase en pantalla.
@@ -376,16 +422,24 @@ async function fetchPexelsVideo(query: string, durationSec: number): Promise<Int
 
     if (videos.length === 0) return { ok: false, motivo: `Pexels no tiene clips para "${query}"` };
 
-    // Preferimos clips que cubran el segmento completo, para no cortar a negro.
-    // Y entre esos, los más CORTOS: Remotion baja el archivo entero durante el
-    // render, así que agarrar un clip de 60s para usar 6s significa descargar
-    // ~100 MB al pedo. Nos quedamos con los 4 más cortos que sirvan y elegimos
-    // al azar entre ellos, para no repetir siempre el mismo.
-    const sirven = videos.filter((v) => v.duration >= durationSec);
-    const pool = (sirven.length > 0 ? sirven : videos)
-      .slice()
-      .sort((a, b) => a.duration - b.duration)
-      .slice(0, 4);
+    // Pexels no tiene parámetro sort_by en /videos/search (confirmado en su
+    // documentación): el orden en que devuelve el array ES su ranking de
+    // relevancia para la búsqueda. Antes acá se RE-ordenaba todo por duración
+    // ascendente y se elegía al azar entre los 4 más cortos — eso descartaba
+    // la relevancia por completo. Con una query abstracta ("chemical plant",
+    // "synchronization") el resultado más corto podía ser el menos relacionado
+    // de los diez (el motivo real de que apareciera una pareja besándose para
+    // un video sobre el modelo de Kuramoto).
+    //
+    // Ahora la relevancia manda: filtramos por duración (que cubra el
+    // segmento) SIN reordenar, y elegimos entre los primeros candidatos más
+    // relevantes que cumplen. Sólo si NINGUNO cubre la duración completa caemos
+    // a duración como criterio de desempate, y ahí sí conviene el más largo (se
+    // corta, no se repite en loop de forma tan notoria).
+    const relevantesQueSirven = videos.filter((v) => v.duration >= durationSec);
+    const pool = relevantesQueSirven.length > 0
+      ? relevantesQueSirven.slice(0, 3)
+      : [...videos].sort((a, b) => b.duration - a.duration).slice(0, 3);
     const elegido = pool[Math.floor(Math.random() * pool.length)];
 
     // De las variantes del clip, la de menor resolución que siga siendo >= 720p
@@ -501,7 +555,30 @@ export async function POST(req: NextRequest) {
   }
 
   let aiUsed = 0;
+  let unsplashUsed = 0;
+  let pexelsUsed = 0;
   const asignados = new Set<string>();   // un archivo propio se usa una sola vez
+
+  // Con el ritmo de corte más rápido (TARGET_SEC=4) un video largo puede tener
+  // muchos más segmentos que antes, y varios podrían querer la misma fuente al
+  // mismo tiempo. Sin un tope por request, un solo video de 3 minutos podía
+  // consumir de un saque buena parte de la cuota HORARIA de Unsplash (50) o
+  // Pexels (200). Igual que con MAX_AI_IMAGES: los que se pasan del tope
+  // degradan a texto animado en vez de disparar la llamada igual.
+  async function intentarUnsplash(query: string): ReturnType<typeof fetchUnsplash> {
+    if (unsplashUsed >= MAX_UNSPLASH_CALLS) {
+      return { ok: false, motivo: `tope de ${MAX_UNSPLASH_CALLS} fotos de Unsplash por video (cuida la cuota horaria)` };
+    }
+    unsplashUsed++;
+    return fetchUnsplash(query);
+  }
+  async function intentarPexels(query: string, durationSec: number): ReturnType<typeof fetchPexelsVideo> {
+    if (pexelsUsed >= MAX_PEXELS_CALLS) {
+      return { ok: false, motivo: `tope de ${MAX_PEXELS_CALLS} clips de Pexels por video` };
+    }
+    pexelsUsed++;
+    return fetchPexelsVideo(query, durationSec);
+  }
 
   const diagnostics: SegmentDiagnostic[] = [];
 
@@ -583,7 +660,7 @@ export async function POST(req: NextRequest) {
       }
       if (!asset) {
         motivos.push("ya se usaron todos los archivos propios");
-        const foto = await fetchUnsplash(idea.query);
+        const foto = await intentarUnsplash(idea.query);
         if (foto.ok) {
           return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
         }
@@ -600,13 +677,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (kind === "stock") {
-      const clip = await fetchPexelsVideo(idea.query, seg.durationSec);
+      const clip = await intentarPexels(idea.query, seg.durationSec);
       if (clip.ok) {
         return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0, clipDurationSec: clip.valor.clipDurationSec });
       }
       motivos.push(clip.motivo);
       // Degradamos a foto antes de caer a texto.
-      const foto = await fetchUnsplash(idea.query);
+      const foto = await intentarUnsplash(idea.query);
       if (foto.ok) {
         return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
       }
@@ -615,7 +692,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (kind === "unsplash") {
-      const foto = await fetchUnsplash(idea.query);
+      const foto = await intentarUnsplash(idea.query);
       if (foto.ok) {
         return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
       }
@@ -631,7 +708,7 @@ export async function POST(req: NextRequest) {
       }
       motivos.push(imagen.motivo);
       // Si falló la IA, intentamos Unsplash antes de caer a texto.
-      const foto = await fetchUnsplash(idea.query);
+      const foto = await intentarUnsplash(idea.query);
       if (foto.ok) {
         return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
       }

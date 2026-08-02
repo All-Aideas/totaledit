@@ -279,9 +279,13 @@ En el layout **"split"** (default), el video se divide en dos: arriba aparece un
 | Situación | Qué elige | Por qué |
 |---|---|---|
 | Subiste `foto-luciernagas.jpg` y hablás de luciérnagas | **Tu foto**, en ese segmento exacto | Tu material vale más que cualquier stock. Cada archivo se usa una sola vez, en su mejor momento |
-| Nombrás algo puntual (el modelo de Kuramoto, una persona, tu empresa) | **Imagen IA** | Los bancos de stock no tienen eso. La imagen generada sí lo puede ilustrar |
-| Describís acción, movimiento o un lugar | **Video de stock** | Aporta más que una foto fija |
+| Nombrás algo puntual o técnico (el modelo de Kuramoto, un proceso de una planta química, una persona, tu empresa) | **Imagen IA** | Los bancos de stock no tienen eso — buscar algo así puede traer cualquier cosa con una etiqueta parecida. Generarla siempre da algo relacionado |
+| Describís acción, movimiento o un lugar **genérico** (gente caminando, una ciudad, un laboratorio común) | **Video de stock** | Eso sí abunda en los bancos de stock reales |
 | Conectores: "y bueno", "lo que quiero decirte es" | **Texto animado** | Meterle una foto genérica a esos momentos es ruido. Además da respiro: un video 100% imágenes cansa |
+
+**Ritmo de corte:** apunta a que algo cambie en pantalla **cada 3-4 segundos** — es el rango que mejor
+sostiene la atención en video corto. Un video de 20s da unos 5 segmentos; uno de 3 minutos, unos 40-45.
+Se recalcula solo según cuánto dure tu video, no es un número fijo.
 
 **Además decide cuánto pesa cada momento.** Los que marca **CLAVE** —la idea central, el dato fuerte,
 el cierre— van con **tipografía más grande** y se llevan el mejor material. Los "de paso" pasan discretos.
@@ -297,6 +301,7 @@ Las fuentes que puede usar:
 |---|---|---|
 | 📎 | **Asset** | Una de las imágenes/videos extras que subiste |
 | 🌄 | **Unsplash** | Foto de stock relacionada al texto del segmento |
+| 🎬 | **Stock (Pexels)** | Video de stock relacionado al texto del segmento — requiere `PEXELS_API_KEY` |
 | 🤖 | **Imagen IA** | Imagen generada con IA (Gemini) a partir del texto del segmento |
 | ✨ | **Kinetic** | Tipografía animada con el texto del segmento |
 
@@ -349,6 +354,30 @@ El botón **"➕ Agregar segmento"** (arriba a la derecha de la lista) suma un s
 - Nace en modo texto animado; después le cargás foto, GIF o video con **"📎 Foto, GIF o video"**.
 - Ajustale **cuándo entra** y **cuánto dura** con los dos campos numéricos.
 - La lista **se reordena sola por tiempo**: no importa en qué orden agregues los segmentos.
+- Si tenés segmentos **🔒 bloqueados** (ver abajo), quedan quietos y el resto se achica para hacerle lugar al nuevo.
+
+#### 🔒 Bloquear un segmento en su lugar
+
+Cada segmento tiene un botón **🔓 / 🔒 fijo**. Sirve para fijar un segmento de una vez y para siempre,
+sin importar qué más hagas después en la lista.
+
+- **Bloqueado**, ese segmento **no cambia** de horario ni de duración pase lo que pase — ni al agregar
+  otro segmento, ni al borrar uno vecino, ni al volver a generar los visuales.
+- **El resto se reacomoda solo alrededor**: los segmentos libres se estiran o se achican
+  proporcionalmente para seguir llenando exactamente el tiempo que les queda, sin superponerse nunca
+  con uno bloqueado.
+- **Caso de uso típico:** subís 2 videos propios en *Material extra*, les ponés **entra/sale** exactos
+  (paso 3.5, tabla de ubicación manual), y los bloqueás con 🔒. A partir de ahí podés agregar tantos
+  segmentos nuevos como quieras — esos dos quedan clavados donde los pusiste, y todo lo demás se
+  achica alrededor para convivir con ellos.
+- Editar **Entra** o **Dura** de un segmento bloqueado **reubica el lock**: el resto se reacomoda a
+  partir de la nueva posición, no de la vieja.
+
+> Ejemplo real (video de 20s, 5 segmentos): bloqueás el 1° (0→5.6s) y el 3° (9.2→12.8s), agregás un
+> segmento nuevo. Resultado: los dos bloqueados quedan **exactamente** donde estaban; el segmento
+> entre ellos (5.6→9.2s) no se mueve porque ya llenaba justo ese hueco; y los 3 segmentos que quedan
+> después del último lock (los 2 viejos + el nuevo) se reparten proporcionalmente el tiempo que sobra
+> hasta el final del video.
 
 ---
 

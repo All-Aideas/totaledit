@@ -88,6 +88,51 @@ Si agregás una fuente nueva, sumala al prompt de `orquestar()` con **el criteri
 no alcanza con habilitarla en el pool. Y respetá que `importancia` llega hasta `KineticTypography`
 para variar el tamaño de la tipografía.
 
+**Regla de contenido específico vs. genérico:** un tema puntual o técnico (un modelo científico, un
+proceso industrial, una persona nombrada) NUNCA va a `stock`/`unsplash` — un banco de fotos no tiene
+eso y devuelve cualquier cosa con una etiqueta parecida (pasó de verdad: un video sobre el modelo de
+Kuramoto trajo una pareja besándose). Ante la duda, `orquestar()` tiene que preferir `imagen`: generar
+siempre da algo relacionado, buscar no.
+
+## 🎬 Ritmo de corte: escala con la duración, no es un número fijo
+
+`TARGET_SEC` (4s) define cada cuánto tiene que cambiar algo en pantalla — benchmark de retención de
+video corto: "algo cambia cada 3-5s", con edición de alto rendimiento en 1-3s por corte. `maxSegmentsFor(duration)`
+calcula el techo de segmentos apuntando a ese ritmo (`SAFETY_MAX_SEGMENTS=60` es sólo una protección
+contra casos patológicos, no el objetivo normal).
+
+**Si tocás `buildSegments`, `cubrirHuecos` o el recorte por `maxSegmentsFor`, correr el chequeo
+"Ritmo de corte" de `npm run qa`** — verifica que un video de 45s dé ~11 segmentos, no un puñado. Dos
+bugs reales que rompieron esto en el pasado:
+- `cubrirHuecos` capeaba cada hueco de silencio en 4 partes **sin importar cuánto durara** → un
+  silencio de 170s quedaba en 4 segmentos de 42s cada uno.
+- El recorte de excedente fusionaba **todos los pares adyacentes de una pasada** (reduce-by-half) en
+  vez de fusionar de a un par por vez → pasarse del techo por 1 solo segmento duplicaba la duración de
+  cada corte.
+
+## 🌐 Pexels no tiene `sort_by` — el orden del array ES la relevancia
+
+Confirmado en la documentación oficial: `/videos/search` no acepta ordenar por relevancia porque ya
+es el default. **Nunca re-ordenes el array de resultados de Pexels por duración ni por ningún otro
+campo** — filtrá (por duración, por tipo de archivo) pero conservá el orden que trae la respuesta.
+Fue exactamente el bug de la pareja besándose: se reordenaba por duración ascendente antes de elegir,
+así que el resultado más corto (pero menos relacionado) le ganaba al más relevante.
+
+## 🔒 Lock + reflow en el editor de segmentos
+
+`TopVisual.locked` fija un segmento: `reflowTopVisuals()` (en `video-trim.ts`) nunca toca su
+`atSec`/`durationSec`, y reescala proporcionalmente los segmentos libres alrededor para que sigan
+llenando exactamente el hueco que les queda, sin superponerse jamás con uno bloqueado.
+
+Se llama después de: agregar segmento, borrar segmento, bloquear/desbloquear, y editar a mano los
+tiempos de un segmento que YA está bloqueado (reubicar el lock). **No** se llama al editar un
+segmento libre (sería sorpresivo que mover uno solo mueva a los demás) ni al reordenar con ↑/↓
+(ahí el contrato es "viaja el contenido, no los tiempos").
+
+Si el hueco libre es más chico que el piso (`MIN_UNLOCKED_SEC=0.5s`), la función **descarta**
+segmentos sobrantes en vez de comprimirlos a cero o dejarlos invadir el siguiente bloqueado — un lock
+roto en un caso raro es peor que perder un segmento de relleno.
+
 ## 🩺 Reporte de errores
 
 Regla: **un fallo silencioso es un bug.** Cuando una estrategia del panel superior no puede cumplir,
@@ -112,6 +157,9 @@ Lo mismo para rutas nuevas: devolvé `hint` con la acción concreta, no sólo el
 | "Transcripción falló: Cannot find ffmpeg" | `fluent-ffmpeg` busca el binario en el PATH del sistema | Ya resuelto con `setFfmpegPath(ffmpegInstaller.path)` en `transcribe/route.ts`. No depender del PATH: el binario viene en `@ffmpeg-installer/ffmpeg` |
 | Panel superior del video muestra siempre el mismo cartel | `/api/video/segment-visuals` caído → `topVisuals` vacío → fallback a `KineticTypography(title)` | `npm run qa` tiene el check de regresión. Ver `src/app/api/video/segment-visuals/route.ts` |
 | "Se traba" generando visuales del panel superior (llegó a tardar 3 min) | Ningún fetch a Gemini/Unsplash/Pexels tenía timeout — un proveedor lento se llevaba puesta toda la request, porque `Promise.all` espera al más lento | Resuelto: timeout de 15-20s por proveedor + techo de 40s por segmento en `resolverSegmento()`. `npm run qa` mide el tiempo real y falla si se acerca a los 70s |
+| Video largo (3 min) con muy pocos segmentos, imágenes fijas ~20s | `MAX_SEGMENTS=12` era fijo para cualquier duración, y `cubrirHuecos` capeaba cada hueco de silencio en 4 partes sin importar cuánto durara | Resuelto: `maxSegmentsFor(duration)` escala el techo apuntando a `TARGET_SEC=4`. `npm run qa` tiene el check "Ritmo de corte" |
+| El recorte de segmentos duplicaba la duración de cada corte al pasarse del techo por poco | El paso de fusión mergeaba TODOS los pares adyacentes de una pasada (reduce-by-half) en vez de fusionar de a uno | Resuelto: fusiona un par por vez (el de menor duración combinada) y re-chequea después de cada fusión |
+| Video de stock sin relación con el tema (ej. trajo contenido random para un tema técnico) | `fetchPexelsVideo` reordenaba los resultados por duración ascendente, descartando el ranking de relevancia que ya trae la API de Pexels | Resuelto: se filtra por duración SIN reordenar; el orden de la API manda. Ver la regla de Pexels arriba |
 
 **Antes de cerrar sesión: `npm run qa`.** Detecta modelos deprecados, keys vencidas y regresiones
 de endpoints sin tener que subir un video a mano.
