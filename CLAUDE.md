@@ -133,6 +133,15 @@ Si el hueco libre es más chico que el piso (`MIN_UNLOCKED_SEC=0.5s`), la funci�
 segmentos sobrantes en vez de comprimirlos a cero o dejarlos invadir el siguiente bloqueado — un lock
 roto en un caso raro es peor que perder un segmento de relleno.
 
+**El lock también sobrevive a "Regenerar visuales del top"**, no sólo al reflow del editor. El front
+manda `lockedVisuals` (los `TopVisual` con `locked: true` del estado actual) en el body de
+`POST /api/video/segment-visuals`; el backend usa `liberarVentana()` — el mismo recorte que ya usaba
+la ubicación manual de material propio — para sacar de la línea de tiempo cualquier cosa que se pise
+con un bloqueado, y lo vuelve a insertar tal cual llegó, sin pasar por `orquestar()` ni por
+`resolverSegmento()`. Si agregás una vía nueva para regenerar visuales (no sólo el botón principal),
+tiene que mandar `lockedVisuals` también — si no, ese camino le pasa por encima a cualquier cosa que
+el usuario haya bloqueado. `npm run qa` tiene el check "Segmentos bloqueados sobreviven Regenerar".
+
 ## 🩺 Reporte de errores
 
 Regla: **un fallo silencioso es un bug.** Cuando una estrategia del panel superior no puede cumplir,

@@ -372,6 +372,10 @@ sin importar qué más hagas después en la lista.
   achica alrededor para convivir con ellos.
 - Editar **Entra** o **Dura** de un segmento bloqueado **reubica el lock**: el resto se reacomoda a
   partir de la nueva posición, no de la vieja.
+- **"Regenerar visuales del top" también respeta el lock.** Ese botón le vuelve a pedir todo a la IA
+  desde cero — pero un segmento bloqueado no entra en ese pedido: se devuelve intacto, con el mismo
+  video/imagen/foto que ya tenía, en el mismo lugar. Es la forma de decir "esto ya me gustó, no lo
+  vuelvas a tocar" mientras seguís retocando el resto.
 
 > Ejemplo real (video de 20s, 5 segmentos): bloqueás el 1° (0→5.6s) y el 3° (9.2→12.8s), agregás un
 > segmento nuevo. Resultado: los dos bloqueados quedan **exactamente** donde estaban; el segmento

@@ -34,9 +34,28 @@ const MAX_WORDS = 12;           // corte duro por cantidad de palabras (bajó ju
 // TARGET_SEC por segmento; esto sólo protege contra casos patológicos
 // (duration corrupta, video de una hora) para no generar miles de llamadas.
 const SAFETY_MAX_SEGMENTS = 60;
-const MAX_AI_IMAGES = 8;        // techo de llamadas a gemini-image por request
-const MAX_UNSPLASH_CALLS = 15;  // Unsplash: 50/hora en el free tier — deja margen para otros usos en la misma hora
-const MAX_PEXELS_CALLS = 15;    // Pexels tiene más cupo (200/hora), pero cada clip se descarga entero en el export
+// Techos de llamadas externas: NO son un número fijo, escalan con la cantidad
+// de segmentos. Antes eran fijos (8 / 15 / 15) porque el ritmo viejo daba
+// ~8-12 segmentos por video — con TARGET_SEC=4 un video de 3 minutos puede
+// tener 40+ segmentos, y esos mismos topes fijos dejaban MÁS DE LA MITAD del
+// video en puro texto animado apenas se agotaban. Ver presupuestosPara().
+const AI_IMAGES_RATIO = 0.3;      // ~30% de los segmentos, como mucho — es lo que más cuesta (dinero + tiempo)
+const UNSPLASH_RATIO = 0.6;       // ~60% de los segmentos — barato, pero cuida la cuota horaria (50/hora)
+const PEXELS_RATIO = 0.6;         // ídem, Pexels tiene más cupo (200/hora)
+const MAX_AI_IMAGES_CEIL = 15;
+const MAX_UNSPLASH_CEIL = 35;     // deja margen del cupo horario para otros usos en la misma hora
+const MAX_PEXELS_CEIL = 50;
+
+/** Presupuesto de llamadas externas para un video de esta cantidad de segmentos. */
+function presupuestosPara(totalSegmentos: number) {
+  const escalar = (ratio: number, techo: number, piso: number) =>
+    Math.min(techo, Math.max(piso, Math.ceil(totalSegmentos * ratio)));
+  return {
+    maxAiImages: escalar(AI_IMAGES_RATIO, MAX_AI_IMAGES_CEIL, 5),
+    maxUnsplashCalls: escalar(UNSPLASH_RATIO, MAX_UNSPLASH_CEIL, 10),
+    maxPexelsCalls: escalar(PEXELS_RATIO, MAX_PEXELS_CEIL, 10),
+  };
+}
 
 /**
  * Cuántos segmentos le convienen a un video de esta duración, apuntando a
@@ -493,6 +512,10 @@ export async function POST(req: NextRequest) {
     // El objetivo cambia el criterio del orquestador: un video viral y uno
     // educativo no se arman igual.
     objective?: string;
+    // Segmentos que el usuario bloqueó en el editor (🔒). "Regenerar" no los
+    // vuelve a pedir a la IA: se devuelven tal cual llegaron, igual que la
+    // ubicación manual de material propio. Ver la regla de locks en CLAUDE.md.
+    lockedVisuals?: TopVisual[];
   };
 
   try {
@@ -501,7 +524,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Body inválido" }, { status: 400 });
   }
 
-  const { transcription, extraAssets = [], strategies, objective } = body;
+  const { transcription, extraAssets = [], strategies, objective, lockedVisuals = [] } = body;
   const objetivo = objective ?? "virality";
   if (!transcription?.text?.trim()) {
     return NextResponse.json({ error: "Falta transcription" }, { status: 400 });
@@ -559,22 +582,22 @@ export async function POST(req: NextRequest) {
   let pexelsUsed = 0;
   const asignados = new Set<string>();   // un archivo propio se usa una sola vez
 
-  // Con el ritmo de corte más rápido (TARGET_SEC=4) un video largo puede tener
-  // muchos más segmentos que antes, y varios podrían querer la misma fuente al
-  // mismo tiempo. Sin un tope por request, un solo video de 3 minutos podía
-  // consumir de un saque buena parte de la cuota HORARIA de Unsplash (50) o
-  // Pexels (200). Igual que con MAX_AI_IMAGES: los que se pasan del tope
-  // degradan a texto animado en vez de disparar la llamada igual.
+  // Presupuesto para ESTE video puntual: escala con la cantidad de segmentos
+  // en vez de ser un número fijo (ver presupuestosPara arriba). Sin esto, un
+  // video con muchos segmentos agotaba los topes fijos a la mitad y el resto
+  // caía todo a texto animado.
+  const { maxAiImages, maxUnsplashCalls, maxPexelsCalls } = presupuestosPara(segments.length);
+
   async function intentarUnsplash(query: string): ReturnType<typeof fetchUnsplash> {
-    if (unsplashUsed >= MAX_UNSPLASH_CALLS) {
-      return { ok: false, motivo: `tope de ${MAX_UNSPLASH_CALLS} fotos de Unsplash por video (cuida la cuota horaria)` };
+    if (unsplashUsed >= maxUnsplashCalls) {
+      return { ok: false, motivo: `tope de ${maxUnsplashCalls} fotos de Unsplash por video (cuida la cuota horaria)` };
     }
     unsplashUsed++;
     return fetchUnsplash(query);
   }
   async function intentarPexels(query: string, durationSec: number): ReturnType<typeof fetchPexelsVideo> {
-    if (pexelsUsed >= MAX_PEXELS_CALLS) {
-      return { ok: false, motivo: `tope de ${MAX_PEXELS_CALLS} clips de Pexels por video` };
+    if (pexelsUsed >= maxPexelsCalls) {
+      return { ok: false, motivo: `tope de ${maxPexelsCalls} clips de Pexels por video` };
     }
     pexelsUsed++;
     return fetchPexelsVideo(query, durationSec);
@@ -589,6 +612,17 @@ export async function POST(req: NextRequest) {
   // la respuesta completa, porque Promise.all espera al más lento de todos.
   const SEGMENT_TIMEOUT_MS = 40_000;
 
+  // Todo lo que sigue —resolver cada segmento, colocar el material huérfano,
+  // armar la respuesta— vivía SIN protección: si algo tiraba una excepción acá
+  // (una promesa rechazada que se cuela más allá del Promise.race, un índice
+  // fuera de rango con muchos segmentos, lo que sea), Next.js devolvía un 500
+  // en blanco, sin detail ni hint — justo lo que la regla del proyecto prohíbe
+  // ("un fallo silencioso es un bug"). Pasó una vez en vivo con un video largo
+  // bajo carga; no se pudo reproducir en tres reintentos limpios (era
+  // transitorio, probablemente cuota agotada a mitad de una corrida con mucha
+  // concurrencia), pero sin esto el usuario se queda sin ninguna pista de qué
+  // fue. Con el try/catch, la próxima vez el mensaje va a decir qué pasó.
+  try {
   const topVisuals = await Promise.all(
     segments.map((seg, i) => {
       const trabajo = resolverSegmento(seg, i);
@@ -619,8 +653,8 @@ export async function POST(req: NextRequest) {
     let kind: TopVisualKind = intentado;
 
     // Techo de imágenes IA — el resto de los slots "imagen" caen a Unsplash.
-    if (kind === "imagen" && aiUsed >= MAX_AI_IMAGES) {
-      motivos.push(`tope de ${MAX_AI_IMAGES} imágenes IA por video`);
+    if (kind === "imagen" && aiUsed >= maxAiImages) {
+      motivos.push(`tope de ${maxAiImages} imágenes IA por video`);
       kind = pool.includes("unsplash") ? "unsplash" : "kinetic";
     }
 
@@ -729,13 +763,10 @@ export async function POST(req: NextRequest) {
     (a) => Number.isFinite(a.entradaSec) && Number.isFinite(a.salidaSec) && (a.salidaSec as number) > (a.entradaSec as number)
   );
 
-  for (const asset of manuales) {
-    const desde = Math.max(0, asset.entradaSec as number);
-    const hasta = Math.min(transcription.duration || (asset.salidaSec as number), asset.salidaSec as number);
-    if (hasta - desde < 0.5) continue;
-
-    // Sacamos de la línea de tiempo cualquier segmento que se pise con el tramo
-    // pedido, y recortamos los que se solapan parcialmente.
+  // Saca de la línea de tiempo cualquier segmento que se pise con [desde, hasta),
+  // recortando los que se solapan parcialmente. La usan tanto la ubicación
+  // manual como los segmentos bloqueados — ambos son "instrucción, no sugerencia".
+  function liberarVentana(desde: number, hasta: number) {
     for (let i = topVisuals.length - 1; i >= 0; i--) {
       const v = topVisuals[i];
       const vFin = v.atSec + v.durationSec;
@@ -749,6 +780,14 @@ export async function POST(req: NextRequest) {
       if (v.atSec < desde) topVisuals[i] = { ...v, durationSec: +(desde - v.atSec).toFixed(2) };
       else topVisuals[i] = { ...v, atSec: hasta, durationSec: +(vFin - hasta).toFixed(2) };
     }
+  }
+
+  for (const asset of manuales) {
+    const desde = Math.max(0, asset.entradaSec as number);
+    const hasta = Math.min(transcription.duration || (asset.salidaSec as number), asset.salidaSec as number);
+    if (hasta - desde < 0.5) continue;
+
+    liberarVentana(desde, hasta);
 
     topVisuals.push({
       atSec: +desde.toFixed(2),
@@ -764,7 +803,27 @@ export async function POST(req: NextRequest) {
     asignados.add(asset.id);
   }
 
-  if (manuales.length > 0) {
+  // ─── Segmentos bloqueados (🔒): lo que el usuario fijó en el editor MANDA ──
+  // "Regenerar" vuelve a pedirle todo a la IA, pero un segmento bloqueado no
+  // se toca ni de casualidad — es la señal más fuerte que el usuario puede dar
+  // ("esto me gustó, quedate quieto"). Se devuelve tal cual llegó, sin volver
+  // a resolverlo, igual que la ubicación manual de material propio.
+  const bloqueados = lockedVisuals.filter(
+    (v) => v.locked && Number.isFinite(v.atSec) && Number.isFinite(v.durationSec) && v.durationSec > 0
+  );
+
+  for (const visual of bloqueados) {
+    const desde = Math.max(0, visual.atSec);
+    const hasta = Math.min(transcription.duration || visual.atSec + visual.durationSec, visual.atSec + visual.durationSec);
+    if (hasta - desde < 0.5) continue;
+
+    liberarVentana(desde, hasta);
+
+    topVisuals.push({ ...visual, atSec: +desde.toFixed(2), durationSec: +(hasta - desde).toFixed(2) });
+    if (visual.assetId) asignados.add(visual.assetId);
+  }
+
+  if (manuales.length > 0 || bloqueados.length > 0) {
     topVisuals.sort((a, b) => a.atSec - b.atSec);
   }
 
@@ -829,4 +888,14 @@ export async function POST(req: NextRequest) {
       degradados: diagnostics.filter((d) => !d.ok).length,
     },
   });
+  } catch (e) {
+    return NextResponse.json(
+      {
+        error: "Error resolviendo los visuales del panel superior",
+        detail: String(e),
+        hint: "Se cortó a mitad de camino armando los segmentos. Reintentá — si vuelve a pasar con el mismo video, correlo con menos estrategias activas para achicar la cantidad de llamadas externas en simultáneo.",
+      },
+      { status: 500 }
+    );
+  }
 }

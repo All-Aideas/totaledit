@@ -824,6 +824,7 @@ export default function NewVideoPage() {
     transcription: TranscriptionResult,
     extraAssetsMeta: ExtraAssetMeta[],
     strategies?: TopStrategy[],
+    lockedVisuals?: TopVisual[],
   ): Promise<TopVisual[] | null> {
     setTopVisualsLoading(true);
     setTopVisualsError(null);
@@ -837,6 +838,8 @@ export default function NewVideoPage() {
           strategies,
           // Sin esto el orquestador no sabe si armar algo viral o educativo.
           objective: (project.form ?? defaultForm).objective,
+          // Segmentos que el usuario bloqueó (🔒): "Regenerar" no los toca.
+          lockedVisuals: lockedVisuals?.filter((v) => v.locked),
         }),
       });
       const { ok, data } = await safeJson(res);
@@ -931,7 +934,10 @@ export default function NewVideoPage() {
     const meta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec }) => ({
       id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec,
     }));
-    const visuals = await generateTopVisualsFor(project.transcription, meta, (project.form ?? defaultForm).topStrategies);
+    // Lo que esté bloqueado en el editor ahora mismo viaja tal cual: "Regenerar"
+    // no puede pisar un segmento que el usuario ya fijó a mano.
+    const locked = (project.analysis?.topVisuals ?? []).filter((v) => v.locked);
+    const visuals = await generateTopVisualsFor(project.transcription, meta, (project.form ?? defaultForm).topStrategies, locked);
 
     // Antes esto era `p.analysis ? {...} : p.analysis`: si el análisis había
     // fallado, los visuales recién traídos se descartaban EN SILENCIO y parecía
@@ -1381,6 +1387,7 @@ export default function NewVideoPage() {
                 <li>El resto de los segmentos (los que no bloqueaste) se <strong>estiran o se achican</strong> para seguir llenando exactamente el tiempo libre alrededor de los que bloqueaste — sin superponerse nunca con ellos.</li>
                 <li><strong>Caso típico:</strong> subís 2 videos propios, les ponés <em>entra/sale</em> exactos en Material extra, y los bloqueás. Si después agregás más segmentos (a mano, o volviendo a generar), esos 2 quedan clavados donde los pusiste y todo lo demás se acomoda alrededor.</li>
                 <li>Editar <strong>Entra</strong> o <strong>Dura</strong> de un segmento bloqueado reubica el lock — el resto se reacomoda a partir de la nueva posición.</li>
+                <li><strong>🔒 fijo también sobrevive a &ldquo;Regenerar visuales del top&rdquo;:</strong> ese botón vuelve a pedirle todo a la IA desde cero, pero los segmentos bloqueados NO se re-piden — quedan con el mismo video, imagen o foto que ya tenían, exactamente en su lugar. Es la forma de decir &ldquo;esto me gustó, no lo toques más&rdquo; antes de reintentar el resto.</li>
               </ul>
             </div>
 

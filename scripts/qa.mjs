@@ -943,6 +943,66 @@ async function checkEndpoints() {
     fail("POST /api/video/segment-visuals", short(e.message ?? e));
   }
 
+  // Regresión: un segmento bloqueado (🔒) tiene que sobrevivir "Regenerar"
+  // intacto. Antes, lockedVisuals no existía: cada regenerada le pedía todo
+  // de nuevo a la IA y le pasaba por encima a cualquier cosa que el usuario
+  // hubiera fijado a mano. Se manda un texto inventado como marca — si el
+  // orquestador lo "adivinara" de nuevo por las suyas sería casualidad, así
+  // que encontrarlo intacto en la posición exacta prueba que no se re-generó.
+  try {
+    const strategies = ["kinetic"];
+    const primera = await post("/api/video/segment-visuals", { transcription: FAKE_TRANSCRIPTION, extraAssets: [], strategies }, 60_000);
+    const primeraBody = JSON.parse(await primera.text());
+    const visuales = primeraBody.topVisuals ?? [];
+    if (!primera.ok || visuales.length < 3) {
+      fail("Segmentos bloqueados sobreviven Regenerar", `No se pudo armar el caso base: HTTP ${primera.status}, ${visuales.length} segmentos`);
+    } else {
+      const marcaA = "SEGMENTO_BLOQUEADO_QA_A";
+      const marcaB = "SEGMENTO_BLOQUEADO_QA_B";
+      const lockA = { ...visuales[0], locked: true, text: marcaA };
+      const lockB = { ...visuales[visuales.length - 1], locked: true, text: marcaB };
+
+      const segunda = await post(
+        "/api/video/segment-visuals",
+        { transcription: FAKE_TRANSCRIPTION, extraAssets: [], strategies, lockedVisuals: [lockA, lockB] },
+        60_000
+      );
+      const segundaBody = JSON.parse(await segunda.text());
+      const resultado = segundaBody.topVisuals ?? [];
+
+      if (!segunda.ok) {
+        fail("Segmentos bloqueados sobreviven Regenerar", `HTTP ${segunda.status} — ${short(JSON.stringify(segundaBody))}`);
+      } else {
+        const encontrarA = resultado.find((v) => v.text === marcaA);
+        const encontrarB = resultado.find((v) => v.text === marcaB);
+        const okA = encontrarA && Math.abs(encontrarA.atSec - lockA.atSec) < 0.01 && Math.abs(encontrarA.durationSec - lockA.durationSec) < 0.01;
+        const okB = encontrarB && Math.abs(encontrarB.atSec - lockB.atSec) < 0.01 && Math.abs(encontrarB.durationSec - lockB.durationSec) < 0.01;
+
+        if (okA && okB) {
+          pass("Segmentos bloqueados sobreviven Regenerar", `ambos marcadores intactos en su posición original de ${resultado.length} segmentos`);
+        } else {
+          fail(
+            "Segmentos bloqueados sobreviven Regenerar",
+            `A: ${okA ? "ok" : "perdido o movido"} · B: ${okB ? "ok" : "perdido o movido"}`
+          );
+        }
+
+        // Que además no haya quedado un hueco o un solapamiento donde se
+        // recortó la línea de tiempo alrededor de los bloqueados.
+        const ordenados = [...resultado].sort((a, b) => a.atSec - b.atSec);
+        let huecoOSolape = false;
+        for (let i = 1; i < ordenados.length; i++) {
+          const finAnterior = ordenados[i - 1].atSec + ordenados[i - 1].durationSec;
+          if (Math.abs(finAnterior - ordenados[i].atSec) > 0.5) huecoOSolape = true;
+        }
+        if (huecoOSolape) fail("Sin huecos alrededor de lo bloqueado", "quedó un hueco o solapamiento en la línea de tiempo tras el carve-out");
+        else pass("Sin huecos alrededor de lo bloqueado");
+      }
+    }
+  } catch (e) {
+    fail("Segmentos bloqueados sobreviven Regenerar", short(e.message ?? e));
+  }
+
   // Regresión: segment-visuals llegó a tardar 3 MINUTOS con las 4 estrategias
   // activas — Unsplash, Pexels y Gemini no tenían ningún timeout, así que un
   // solo proveedor lento se llevaba puesta toda la respuesta (Promise.all
