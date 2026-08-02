@@ -335,7 +335,10 @@ async function fetchUnsplash(query: string): Promise<Intento<{ imageUrl: string;
   if (!key) return { ok: false, motivo: "falta UNSPLASH_ACCESS_KEY en .env.local" };
   try {
     const url = `https://api.unsplash.com/photos/random?query=${encodeURIComponent(query)}&orientation=squarish&content_filter=high`;
-    const res = await fetch(url, { headers: { Authorization: `Client-ID ${key}` } });
+    // Sin timeout, un servidor lento acá bloqueaba TODO el video: los
+    // segmentos corren en paralelo, pero la respuesta final espera al más
+    // lento de todos.
+    const res = await fetch(url, { headers: { Authorization: `Client-ID ${key}` }, signal: AbortSignal.timeout(15_000) });
     if (res.status === 401) return { ok: false, motivo: "Unsplash 401 — ¿pegaste la Secret key en vez de la Access key?" };
     if (res.status === 403) return { ok: false, motivo: "Unsplash 403 — se acabó la quota (50/hora en modo Demo)" };
     if (!res.ok) return { ok: false, motivo: `Unsplash HTTP ${res.status}` };
@@ -343,7 +346,9 @@ async function fetchUnsplash(query: string): Promise<Intento<{ imageUrl: string;
     if (!data?.urls?.regular) return { ok: false, motivo: `Unsplash no encontró fotos para "${query}"` };
     return { ok: true, valor: { imageUrl: data.urls.regular, credit: `${data.user?.name ?? "Unsplash"} on Unsplash` } };
   } catch (e) {
-    return { ok: false, motivo: `Unsplash error de red: ${String(e).slice(0, 80)}` };
+    const detalle = String(e);
+    const esTimeout = detalle.includes("Timeout") || detalle.includes("aborted");
+    return { ok: false, motivo: esTimeout ? "Unsplash tardó demasiado (>15s), se saltó" : `Unsplash error de red: ${detalle.slice(0, 80)}` };
   }
 }
 
@@ -357,7 +362,7 @@ async function fetchPexelsVideo(query: string, durationSec: number): Promise<Int
   if (!key) return { ok: false, motivo: "falta PEXELS_API_KEY en .env.local (es gratis, sin tarjeta)" };
   try {
     const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=10`;
-    const res = await fetch(url, { headers: { Authorization: key } });
+    const res = await fetch(url, { headers: { Authorization: key }, signal: AbortSignal.timeout(15_000) });
     if (res.status === 401) return { ok: false, motivo: "Pexels 401 — API key inválida" };
     if (res.status === 429) return { ok: false, motivo: "Pexels 429 — se acabó la quota (200/hora)" };
     if (!res.ok) return { ok: false, motivo: `Pexels HTTP ${res.status}` };
@@ -401,7 +406,9 @@ async function fetchPexelsVideo(query: string, durationSec: number): Promise<Int
       },
     };
   } catch (e) {
-    return { ok: false, motivo: `Pexels error de red: ${String(e).slice(0, 80)}` };
+    const detalle = String(e);
+    const esTimeout = detalle.includes("Timeout") || detalle.includes("aborted");
+    return { ok: false, motivo: esTimeout ? "Pexels tardó demasiado (>15s), se saltó" : `Pexels error de red: ${detalle.slice(0, 80)}` };
   }
 }
 
@@ -498,117 +505,142 @@ export async function POST(req: NextRequest) {
 
   const diagnostics: SegmentDiagnostic[] = [];
 
+  // Techo absoluto por segmento. Cada fetcher individual (Unsplash, Pexels,
+  // Gemini) ya tiene su propio timeout, pero esto es la última red: si por lo
+  // que sea uno se escapa igual, no se lleva puesto el video entero. Sin esto
+  // fue justamente cómo se colgó: un solo segmento tardando minutos bloqueaba
+  // la respuesta completa, porque Promise.all espera al más lento de todos.
+  const SEGMENT_TIMEOUT_MS = 40_000;
+
   const topVisuals = await Promise.all(
-    segments.map(async (seg, i): Promise<TopVisual> => {
-      const idea = ideas[i];
-      // La IA decide el tratamiento. Ya viene validado contra las estrategias
-      // habilitadas en orquestar().
-      const intentado: TopVisualKind = idea.tratamiento as TopVisualKind;
-      const motivos: string[] = [];
-
-      let kind: TopVisualKind = intentado;
-
-      // Techo de imágenes IA — el resto de los slots "imagen" caen a Unsplash.
-      if (kind === "imagen" && aiUsed >= MAX_AI_IMAGES) {
-        motivos.push(`tope de ${MAX_AI_IMAGES} imágenes IA por video`);
-        kind = pool.includes("unsplash") ? "unsplash" : "kinetic";
-      }
-
-      const base: TopVisual = {
-        atSec: seg.atSec,
-        durationSec: seg.durationSec,
-        kind: "kinetic",
-        text: idea.caption || seg.text,
-        importancia: idea.importancia,
-        razon: idea.razon,
-      };
-
-      /** Registra cómo terminó el segmento y devuelve el visual. */
-      const cerrar = (visual: TopVisual): TopVisual => {
-        diagnostics.push({
-          index: i,
-          atSec: seg.atSec,
-          intentado,
-          resultado: visual.kind,
-          ok: visual.kind === intentado,
-          motivo: motivos.length > 0 ? motivos.join(" · ") : undefined,
-        });
-        return visual;
-      };
-
-      if (kind === "asset") {
-        // La IA eligió CUÁL archivo va acá, emparejando el nombre con lo que se
-        // dice. Si eligió uno ya usado, o no eligió, tomamos el primero libre:
-        // repetir el mismo material en dos momentos se nota feo.
-        let asset = idea.assetId ? extraAssets.find((a) => a.id === idea.assetId) : undefined;
-        if (asset && asignados.has(asset.id)) {
-          motivos.push(`la IA repitió “${asset.filename}”, se usa otro archivo`);
-          asset = undefined;
-        }
-        if (!asset) {
-          asset = extraAssets.find((a) => !asignados.has(a.id));
-        }
-        if (!asset) {
-          motivos.push("ya se usaron todos los archivos propios");
-          const foto = await fetchUnsplash(idea.query);
-          if (foto.ok) {
-            return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
-          }
-          motivos.push(foto.motivo);
-          return cerrar(base);
-        }
-        asignados.add(asset.id);
-        return cerrar({
-          ...base,
-          kind: "asset",
-          assetId: asset.id,
-          durationSec: asset.preferredDurationSec ?? seg.durationSec,
-        });
-      }
-
-      if (kind === "stock") {
-        const clip = await fetchPexelsVideo(idea.query, seg.durationSec);
-        if (clip.ok) {
-          return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0, clipDurationSec: clip.valor.clipDurationSec });
-        }
-        motivos.push(clip.motivo);
-        // Degradamos a foto antes de caer a texto.
-        const foto = await fetchUnsplash(idea.query);
-        if (foto.ok) {
-          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
-        }
-        motivos.push(foto.motivo);
-        return cerrar(base);
-      }
-
-      if (kind === "unsplash") {
-        const foto = await fetchUnsplash(idea.query);
-        if (foto.ok) {
-          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
-        }
-        motivos.push(foto.motivo);
-        return cerrar(base);
-      }
-
-      if (kind === "imagen") {
-        const slot = aiUsed++;
-        const imagen = await generateAiImage(idea.imagePrompt, slot);
-        if (imagen.ok) {
-          return cerrar({ ...base, kind: "imagen", imageUrl: imagen.valor, query: idea.imagePrompt });
-        }
-        motivos.push(imagen.motivo);
-        // Si falló la IA, intentamos Unsplash antes de caer a texto.
-        const foto = await fetchUnsplash(idea.query);
-        if (foto.ok) {
-          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
-        }
-        motivos.push(foto.motivo);
-        return cerrar(base);
-      }
-
-      return cerrar(base);
+    segments.map((seg, i) => {
+      const trabajo = resolverSegmento(seg, i);
+      const timeout = new Promise<TopVisual>((resolve) => {
+        setTimeout(() => {
+          const idea = ideas[i];
+          resolve({
+            atSec: seg.atSec,
+            durationSec: seg.durationSec,
+            kind: "kinetic",
+            text: idea?.caption || seg.text,
+            importancia: idea?.importancia,
+            razon: `Este segmento tardó más de ${SEGMENT_TIMEOUT_MS / 1000}s (probablemente una API externa lenta) y quedó en texto animado para no trabar el resto del video.`,
+          });
+        }, SEGMENT_TIMEOUT_MS);
+      });
+      return Promise.race([trabajo, timeout]);
     })
   );
+
+  async function resolverSegmento(seg: Segment, i: number): Promise<TopVisual> {
+    const idea = ideas[i];
+    // La IA decide el tratamiento. Ya viene validado contra las estrategias
+    // habilitadas en orquestar().
+    const intentado: TopVisualKind = idea.tratamiento as TopVisualKind;
+    const motivos: string[] = [];
+
+    let kind: TopVisualKind = intentado;
+
+    // Techo de imágenes IA — el resto de los slots "imagen" caen a Unsplash.
+    if (kind === "imagen" && aiUsed >= MAX_AI_IMAGES) {
+      motivos.push(`tope de ${MAX_AI_IMAGES} imágenes IA por video`);
+      kind = pool.includes("unsplash") ? "unsplash" : "kinetic";
+    }
+
+    const base: TopVisual = {
+      atSec: seg.atSec,
+      durationSec: seg.durationSec,
+      kind: "kinetic",
+      text: idea.caption || seg.text,
+      importancia: idea.importancia,
+      razon: idea.razon,
+    };
+
+    /** Registra cómo terminó el segmento y devuelve el visual. */
+    const cerrar = (visual: TopVisual): TopVisual => {
+      diagnostics.push({
+        index: i,
+        atSec: seg.atSec,
+        intentado,
+        resultado: visual.kind,
+        ok: visual.kind === intentado,
+        motivo: motivos.length > 0 ? motivos.join(" · ") : undefined,
+      });
+      return visual;
+    };
+
+    if (kind === "asset") {
+      // La IA eligió CUÁL archivo va acá, emparejando el nombre con lo que se
+      // dice. Si eligió uno ya usado, o no eligió, tomamos el primero libre:
+      // repetir el mismo material en dos momentos se nota feo.
+      let asset = idea.assetId ? extraAssets.find((a) => a.id === idea.assetId) : undefined;
+      if (asset && asignados.has(asset.id)) {
+        motivos.push(`la IA repitió “${asset.filename}”, se usa otro archivo`);
+        asset = undefined;
+      }
+      if (!asset) {
+        asset = extraAssets.find((a) => !asignados.has(a.id));
+      }
+      if (!asset) {
+        motivos.push("ya se usaron todos los archivos propios");
+        const foto = await fetchUnsplash(idea.query);
+        if (foto.ok) {
+          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+        }
+        motivos.push(foto.motivo);
+        return cerrar(base);
+      }
+      asignados.add(asset.id);
+      return cerrar({
+        ...base,
+        kind: "asset",
+        assetId: asset.id,
+        durationSec: asset.preferredDurationSec ?? seg.durationSec,
+      });
+    }
+
+    if (kind === "stock") {
+      const clip = await fetchPexelsVideo(idea.query, seg.durationSec);
+      if (clip.ok) {
+        return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0, clipDurationSec: clip.valor.clipDurationSec });
+      }
+      motivos.push(clip.motivo);
+      // Degradamos a foto antes de caer a texto.
+      const foto = await fetchUnsplash(idea.query);
+      if (foto.ok) {
+        return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+      }
+      motivos.push(foto.motivo);
+      return cerrar(base);
+    }
+
+    if (kind === "unsplash") {
+      const foto = await fetchUnsplash(idea.query);
+      if (foto.ok) {
+        return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+      }
+      motivos.push(foto.motivo);
+      return cerrar(base);
+    }
+
+    if (kind === "imagen") {
+      const slot = aiUsed++;
+      const imagen = await generateAiImage(idea.imagePrompt, slot);
+      if (imagen.ok) {
+        return cerrar({ ...base, kind: "imagen", imageUrl: imagen.valor, query: idea.imagePrompt });
+      }
+      motivos.push(imagen.motivo);
+      // Si falló la IA, intentamos Unsplash antes de caer a texto.
+      const foto = await fetchUnsplash(idea.query);
+      if (foto.ok) {
+        return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+      }
+      motivos.push(foto.motivo);
+      return cerrar(base);
+    }
+
+    return cerrar(base);
+  }
 
   diagnostics.sort((a, b) => a.index - b.index);
 

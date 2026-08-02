@@ -868,6 +868,43 @@ async function checkEndpoints() {
     fail("POST /api/video/segment-visuals", short(e.message ?? e));
   }
 
+  // Regresión: segment-visuals llegó a tardar 3 MINUTOS con las 4 estrategias
+  // activas — Unsplash, Pexels y Gemini no tenían ningún timeout, así que un
+  // solo proveedor lento se llevaba puesta toda la respuesta (Promise.all
+  // espera al más lento). Ahora cada fetch externo tiene su propio techo
+  // (15-20s) más una red de 40s por segmento. Este check mide el tiempo real
+  // con un texto largo — el caso que lo disparaba — y falla si se acerca al
+  // comportamiento viejo, para detectar si alguien vuelve a sacar un timeout.
+  if (!SKIP_IMAGE) {
+    try {
+      const textoLargo = {
+        text: "Hoy hablo del modelo de Kuramoto y la sincronización de osciladores acoplados en sistemas físicos reales, aplicado a la biología y la ingeniería moderna.",
+        duration: 45,
+        language: "es",
+        words: [],
+      };
+      const t0 = Date.now();
+      const res = await post(
+        "/api/video/segment-visuals",
+        { transcription: textoLargo, extraAssets: [], strategies: ["stock", "unsplash", "imagen", "kinetic"], objective: "educational" },
+        100_000
+      );
+      const segs = ((await res.text().then((t) => JSON.parse(t))).topVisuals ?? []).length;
+      const seg_s = ((Date.now() - t0) / 1000).toFixed(1);
+      if (!res.ok) {
+        fail("Tiempo de segment-visuals (texto largo)", `HTTP ${res.status} en ${seg_s}s`);
+      } else if (Date.now() - t0 > 70_000) {
+        fail("Tiempo de segment-visuals (texto largo)", `tardó ${seg_s}s — se acerca al colgado viejo (llegó a 180s). Revisá que los timeouts de Unsplash/Pexels/Gemini sigan puestos.`);
+      } else {
+        pass("Tiempo de segment-visuals (texto largo)", `${seg_s}s · ${segs} segmentos`);
+      }
+    } catch (e) {
+      fail("Tiempo de segment-visuals (texto largo)", short(e.message ?? e));
+    }
+  } else {
+    warn("Tiempo de segment-visuals (texto largo)", "salteado por --no-image");
+  }
+
   // Transcripción real: genera un video de prueba con ffmpeg y lo sube.
   // Es el único check que ejercita la cadena completa ffmpeg → Groq → Whisper,
   // que es justo donde apareció el "Cannot find ffmpeg".

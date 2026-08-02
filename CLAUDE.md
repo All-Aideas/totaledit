@@ -111,6 +111,7 @@ Lo mismo para rutas nuevas: devolvé `hint` con la acción concreta, no sólo el
 | Unsplash 401 | Pegaste la Secret key en vez de la Access key | Copiar la **Access key** de unsplash.com/oauth/applications |
 | "Transcripción falló: Cannot find ffmpeg" | `fluent-ffmpeg` busca el binario en el PATH del sistema | Ya resuelto con `setFfmpegPath(ffmpegInstaller.path)` en `transcribe/route.ts`. No depender del PATH: el binario viene en `@ffmpeg-installer/ffmpeg` |
 | Panel superior del video muestra siempre el mismo cartel | `/api/video/segment-visuals` caído → `topVisuals` vacío → fallback a `KineticTypography(title)` | `npm run qa` tiene el check de regresión. Ver `src/app/api/video/segment-visuals/route.ts` |
+| "Se traba" generando visuales del panel superior (llegó a tardar 3 min) | Ningún fetch a Gemini/Unsplash/Pexels tenía timeout — un proveedor lento se llevaba puesta toda la request, porque `Promise.all` espera al más lento | Resuelto: timeout de 15-20s por proveedor + techo de 40s por segmento en `resolverSegmento()`. `npm run qa` mide el tiempo real y falla si se acerca a los 70s |
 
 **Antes de cerrar sesión: `npm run qa`.** Detecta modelos deprecados, keys vencidas y regresiones
 de endpoints sin tener que subir un video a mano.

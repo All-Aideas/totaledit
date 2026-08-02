@@ -22,7 +22,7 @@ const IMAGE_MODEL_CHAIN = [
   "gemini-2.5-flash-image",
 ];
 
-/** Un modelo caído (deprecado, saturado o sin quota) → probamos el siguiente. */
+/** Un modelo caído (deprecado, saturado, sin quota o que no contestó) → probamos el siguiente. */
 function isRetryable(msg: string): boolean {
   return (
     msg.includes("503") ||
@@ -32,7 +32,13 @@ function isRetryable(msg: string): boolean {
     msg.includes("quota") ||
     // Modelo dado de baja para keys nuevas: 404 + este texto.
     msg.includes("no longer available") ||
-    msg.includes("is not found")
+    msg.includes("is not found") ||
+    // AbortSignal.timeout() → TimeoutError / "aborted". Un modelo que no
+    // contesta en el plazo cuenta igual que uno caído: probamos el siguiente
+    // en vez de dejar la request entera colgada.
+    msg.includes("TimeoutError") ||
+    msg.includes("aborted") ||
+    msg.includes("ETIMEDOUT")
   );
 }
 
@@ -64,9 +70,15 @@ async function callWithFallback<T>(
   throw lastError;
 }
 
+// Sin esto, una llamada colgada del lado de Google bloquea la request para
+// siempre: el SDK de Node no tiene timeout por defecto. 45s alcanza para el
+// prompt más largo (el orquestador de video, que describe todos los segmentos
+// de una) y sigue siendo mucho más corto que dejarlo sin techo.
+const TEXT_TIMEOUT_MS = 45_000;
+
 export async function generateJSON<T>(prompt: string): Promise<T> {
   return callWithFallback(async (modelName) => {
-    const m = genAI.getGenerativeModel({ model: modelName });
+    const m = genAI.getGenerativeModel({ model: modelName }, { timeout: TEXT_TIMEOUT_MS });
     const result = await m.generateContent({
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { responseMimeType: "application/json" },
@@ -77,7 +89,7 @@ export async function generateJSON<T>(prompt: string): Promise<T> {
 
 export async function generateText(prompt: string): Promise<string> {
   return callWithFallback(async (modelName) => {
-    const m = genAI.getGenerativeModel({ model: modelName });
+    const m = genAI.getGenerativeModel({ model: modelName }, { timeout: TEXT_TIMEOUT_MS });
     const result = await m.generateContent(prompt);
     return result.response.text();
   });
@@ -120,6 +132,11 @@ export async function generateImage(
           contents: [{ parts: [{ text: finalPrompt }] }],
           generationConfig: { responseModalities: ["IMAGE", "TEXT"], temperature: 1.0 },
         }),
+        // Sin esto, un intento colgado se comía el timeout completo del request
+        // padre en vez de dejar que callWithFallback probara el siguiente
+        // modelo. Con 2 modelos × 2 pasadas, un solo intento sin techo podía
+        // convertir "generar una imagen" en varios minutos.
+        signal: AbortSignal.timeout(20_000),
       }
     );
 
