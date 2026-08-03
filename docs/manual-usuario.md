@@ -346,6 +346,11 @@ Los botones **↑** y **↓** intercambian este segmento con el de al lado.
 Lo que viaja es **el contenido**, no los tiempos: si el segundo 10 tenía texto y el 20 una foto, al
 mover quedan al revés — foto en el 10, texto en el 20. La línea de tiempo nunca queda con huecos.
 
+Para moverlo lejos —del segmento 43 al 5, por ejemplo— no hace falta clickear ↑ treinta y ocho veces:
+al lado de ↑↓ hay un **cuadrito con el número de posición**. Escribís el número de destino y Enter, y
+el contenido salta directo ahí (todos los segmentos intermedios se corren un lugar para hacerle sitio,
+igual que si lo hubieras movido de a uno).
+
 #### Agregar un segmento propio
 
 El botón **"➕ Agregar segmento"** (arriba a la derecha de la lista) suma un segmento que la IA no propuso.
@@ -408,6 +413,7 @@ Límite: 100 MB por archivo.
 
 Es una **estrategia más** del panel superior, al lado de Unsplash e Imagen IA: **🎬 Videos de stock**.
 Por cada segmento busca un video corto relacionado con lo que estás diciendo y lo recorta al largo del segmento.
+**Viene tildada por defecto** — no hay que activarla a mano, sólo cargar la key para que funcione.
 
 **Cómo se habilita** (es distinto a las imágenes de Gemini — acá **no hace falta tarjeta ni facturación**):
 
@@ -418,12 +424,13 @@ Por cada segmento busca un video corto relacionado con lo que estás diciendo y 
    PEXELS_API_KEY=tu_key_aca
    ```
 4. Reiniciá `npm run dev`.
-5. En el form, tildá **🎬 Videos de stock**.
 
 Son 200 búsquedas por hora y 20.000 por mes, gratis, con uso comercial permitido.
 La atribución al autor aparece sola arriba a la derecha del clip (la licencia de Pexels la exige).
 
-> Si la key falta, el botón 🎬 queda apagado y el aviso amarillo te dice exactamente eso.
+> Si la key falta, esta estrategia simplemente no trae nada y el resto sigue funcionando igual —
+> el panel amarillo de diagnóstico dice cuál segmento la pidió y por qué no se pudo. Si preferís no
+> usar videos de stock, destildá **🎬 Videos de stock** en el form.
 
 ---
 

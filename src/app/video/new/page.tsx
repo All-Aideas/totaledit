@@ -32,7 +32,7 @@ const defaultForm: VideoForm = {
   layout: "split",
   subtitleStyle: "word-by-word",
   effects: ["zoom", "bw", "highlight"],
-  topStrategies: ["asset", "unsplash", "imagen", "kinetic"],
+  topStrategies: ["asset", "stock", "unsplash", "imagen", "kinetic"],
   showWatermark: true,
   palette: "allAideas",
   showLowerThird: false,
@@ -646,6 +646,29 @@ export default function NewVideoPage() {
       // Intercambiamos el contenido, no los tiempos.
       copia[visualIdx] = { ...b, atSec: a.atSec, durationSec: a.durationSec };
       copia[destino] = { ...a, atSec: b.atSec, durationSec: b.durationSec };
+      return { ...p, analysis: { ...p.analysis, topVisuals: copia } };
+    });
+  }, []);
+
+  /**
+   * Salta el contenido de un segmento directo a otra posición de la
+   * secuencia (no necesariamente la de al lado) — sin esto, mover algo del
+   * segmento 43 al 5 significaba clickear ↑ treinta y ocho veces. Mismo
+   * criterio que moverSegmento: viaja el contenido, los horarios de cada
+   * casillero de la línea de tiempo se quedan donde estaban.
+   */
+  const moverSegmentoA = useCallback((desde: number, hastaCrudo: number) => {
+    setProject((p) => {
+      const vs = p.analysis?.topVisuals;
+      if (!p.analysis || !vs) return p;
+      const hasta = Math.max(0, Math.min(vs.length - 1, hastaCrudo));
+      if (hasta === desde) return p;
+
+      const horarios = vs.map((v) => ({ atSec: v.atSec, durationSec: v.durationSec }));
+      const contenidos = [...vs];
+      const [movido] = contenidos.splice(desde, 1);
+      contenidos.splice(hasta, 0, movido);
+      const copia = contenidos.map((v, i) => ({ ...v, atSec: horarios[i].atSec, durationSec: horarios[i].durationSec }));
       return { ...p, analysis: { ...p.analysis, topVisuals: copia } };
     });
   }, []);
@@ -1368,6 +1391,7 @@ export default function NewVideoPage() {
                 <li>Cada segmento muestra <strong>🧠 por qué</strong> la IA eligió eso. Si no estás de acuerdo, lo cambiás a mano con los botones de abajo.</li>
                 <li>El desplegable <strong>“cambiar a”</strong> rehace <strong>solo ese segmento</strong>. Distingue si querés que <strong>busque en internet</strong> (🎬 video de Pexels o 🌄 foto de Unsplash), que <strong>genere</strong> una imagen con IA, que ponga <strong>texto</strong>, o que use <strong>tu propio archivo</strong>. No perdés nada del resto del video.</li>
                 <li>Los botones <strong>↑ ↓</strong> mueven el contenido de un segmento a otra posición. Viaja lo que se ve, los tiempos se quedan quietos.</li>
+                <li>Para moverlo lejos (del segmento 43 al 5, por ejemplo) no hace falta clickear ↑ decenas de veces: <strong>escribí el número de posición</strong> en el cuadrito de al lado y Enter — salta directo ahí.</li>
                 <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>. Apunta a que <strong>algo cambie en pantalla cada 3-4 segundos</strong> — es el ritmo que mejor retiene atención en video corto — y se ajusta solo según cuánto dure tu video: uno de 20s da unos 5 segmentos, uno de 3 minutos da unos 40-45.</li>
                 <li><strong>➕ Agregar segmento</strong> suma uno propio. Cae solo en el hueco más grande de la línea de tiempo, y el resto se reacomoda para hacerle lugar (ver 🔒 abajo).</li>
                 <li>En cada segmento podés cambiar <strong>cuándo entra</strong> y <strong>cuánto dura</strong>, y el texto que se muestra.</li>
@@ -2431,6 +2455,32 @@ export default function NewVideoPage() {
                                   cursor: i === (project.analysis?.topVisuals?.length ?? 0) - 1 ? "not-allowed" : "pointer",
                                 }}
                               >↓</button>
+
+                              {/* Saltar directo a la posición N sin clickear ↑/↓
+                                  uno por uno — el caso real fue mover del 43 al 5. */}
+                              <input
+                                type="number"
+                                min={1}
+                                max={project.analysis?.topVisuals?.length ?? 1}
+                                defaultValue={i + 1}
+                                title="Escribí el número de posición y Enter: manda el contenido ahí directo, sin clickear ↑↓ uno por uno."
+                                onKeyDown={(e) => {
+                                  if (e.key !== "Enter") return;
+                                  const n = parseInt(e.currentTarget.value, 10);
+                                  if (Number.isFinite(n)) moverSegmentoA(i, n - 1);
+                                  e.currentTarget.value = String(i + 1);
+                                  e.currentTarget.blur();
+                                }}
+                                onBlur={(e) => {
+                                  const n = parseInt(e.currentTarget.value, 10);
+                                  if (Number.isFinite(n) && n !== i + 1) moverSegmentoA(i, n - 1);
+                                  e.currentTarget.value = String(i + 1);
+                                }}
+                                style={{
+                                  width: 36, padding: "2px 3px", fontSize: 11, borderRadius: 5, textAlign: "center",
+                                  border: `1px solid ${BRAND.colors.lightGray}`, color: BRAND.colors.dark, background: BRAND.colors.white,
+                                }}
+                              />
 
                               {/* Bloquear: fija este segmento en su lugar. Subís
                                   2 videos, les tocás 🔒, y de ahí en más agregar
