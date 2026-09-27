@@ -45,7 +45,7 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 - Tailwind + estilos inline con `BRAND` constants (`src/lib/brand.ts`)
 - Remotion `@remotion/player` (preview) + `@remotion/bundler` + `@remotion/renderer` (export MP4 server-side) + `@remotion/gif` (GIFs animados)
 - Recorte in/out en `src/lib/video-trim.ts` — funciones puras compartidas por preview y export. **Si tocás timestamps, correr `npm run qa`**: tiene 15 casos sobre esto
-- Gemini `3.6-flash` → `flash-latest` → `3.1-flash-lite` fallback chain (`src/lib/gemini.ts`)
+- Gemini `3.8-flash` → `3.6-flash` → `flash-latest` → `3.5-flash-lite` fallback chain (`src/lib/gemini.ts`)
 - Imágenes IA: `generateImage()` en `src/lib/gemini.ts` (chain `3.1-flash-image` → `2.5-flash-image`) — **requiere facturación**
 - Whisper en Groq API para transcripción de video ultra rápida (extrae audio localmente con ffmpeg)
 - JSON local en `data/` (`history.json`, `brandkits.json`)
@@ -72,11 +72,15 @@ GEMINI_API_KEY=
 UNSPLASH_ACCESS_KEY=
 GROQ_API_KEY=
 PEXELS_API_KEY=      # opcional — videos de stock del panel superior
+PIXABAY_API_KEY=     # opcional — respaldo de Pexels para videos de stock
+REMOTION_CONCURRENCY= # opcional — sólo para experimentar; vacío = default de Remotion
 ```
 
 `GROQ_API_KEY` es necesaria para la transcripción de video con Whisper.
-`PEXELS_API_KEY` es opcional y **no requiere facturación** (a diferencia de las imágenes de Gemini):
-sin ella, la estrategia 🎬 del panel superior queda apagada y el resto funciona igual.
+`PEXELS_API_KEY` y `PIXABAY_API_KEY` son opcionales y **no requieren facturación** (a diferencia de
+las imágenes de Gemini). `intentarStock()` prueba Pexels primero (mejor catálogo vertical) y cae a
+Pixabay si Pexels no trae clip; sin ninguna de las dos, la estrategia 🎬 queda apagada y el resto
+funciona igual. Pixabay exige cachear cada búsqueda 24h (`pixabayCache`) — no lo saques.
 
 ## 🎯 El panel superior lo decide una IA, no un round-robin
 

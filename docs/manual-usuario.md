@@ -428,6 +428,20 @@ Por cada segmento busca un video corto relacionado con lo que estás diciendo y 
 Son 200 búsquedas por hora y 20.000 por mes, gratis, con uso comercial permitido.
 La atribución al autor aparece sola arriba a la derecha del clip (la licencia de Pexels la exige).
 
+**Respaldo con Pixabay (recomendado):** si Pexels no encuentra un clip para un segmento, o se queda
+sin cuota, la app prueba en **Pixabay** antes de caer a una foto o a texto animado. También es gratis
+y sin tarjeta:
+
+1. Creá una cuenta en [pixabay.com](https://pixabay.com/) y entrá a [pixabay.com/api/docs](https://pixabay.com/api/docs/) — tu key aparece ahí mismo (buscá "Your API key").
+2. Pegala en `.env.local`:
+   ```
+   PIXABAY_API_KEY=tu_key_aca
+   ```
+3. Reiniciá `npm run dev`.
+
+Pixabay permite 100 búsquedas por minuto y no exige atribución. Si tenés sólo una de las dos keys,
+la estrategia 🎬 igual funciona con esa.
+
 > Si la key falta, esta estrategia simplemente no trae nada y el resto sigue funcionando igual —
 > el panel amarillo de diagnóstico dice cuál segmento la pidió y por qué no se pudo. Si preferís no
 > usar videos de stock, destildá **🎬 Videos de stock** en el form.

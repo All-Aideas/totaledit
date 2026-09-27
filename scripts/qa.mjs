@@ -121,7 +121,7 @@ function loadEnv() {
 // "no longer available to new users". Por eso no alcanza con listar: hay que
 // invocarlos. Toda la familia gemini-2.x cayó así.
 const GEMINI_MODELS = {
-  text: ["gemini-3.6-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"],
+  text: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"],
   image: ["gemini-3.1-flash-image", "gemini-2.5-flash-image"],
 };
 
@@ -333,6 +333,41 @@ async function checkPexels(key) {
     }
   } catch (e) {
     fail("Pexels: key válida", short(e.message ?? e));
+  }
+}
+
+// ─── Pixabay (segunda fuente de video de stock) ─────────────────────────────
+// Opcional, igual que Pexels: entra de respaldo cuando Pexels no trae nada.
+
+async function checkPixabay(key) {
+  if (!key) {
+    warn(
+      "PIXABAY_API_KEY presente",
+      "Falta en .env.local — sin ella, cuando Pexels no encuentra un clip el segmento cae a foto o texto. Gratis: https://pixabay.com/api/docs/"
+    );
+    return;
+  }
+  pass("PIXABAY_API_KEY presente", mask(key));
+  try {
+    const res = await fetchWithTimeout(`https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=technology&safesearch=true&per_page=3`);
+    if (res.status === 400 || res.status === 401) {
+      fail("Pixabay: key válida", `${res.status} — la API key es inválida. Copiala de pixabay.com/api/docs (logueado).`);
+      return;
+    }
+    if (res.status === 429) {
+      warn("Pixabay: key válida", "429 — demasiados pedidos este minuto. La key sirve.");
+      return;
+    }
+    if (!res.ok) {
+      fail("Pixabay: key válida", `HTTP ${res.status} — ${short(await res.text())}`);
+      return;
+    }
+    const hits = (await res.json()).hits ?? [];
+    const conUrl = hits.filter((h) => Object.values(h.videos ?? {}).some((v) => v?.url));
+    if (conUrl.length === 0) fail("Pixabay: key válida", "Respondió 200 pero sin clips descargables.");
+    else pass("Pixabay: key válida", `${hits.length} clips con variante descargable`);
+  } catch (e) {
+    fail("Pixabay: key válida", short(e.message ?? e));
   }
 }
 
@@ -642,6 +677,20 @@ async function checkTrimLogic() {
     const cuerpo = routeSrc.slice(inicio, inicio + 2500);
     if (/\.sort\(\(a,\s*b\)\s*=>\s*a\.duration\s*-\s*b\.duration\)/.test(cuerpo)) {
       return "vuelve a reordenar por duración ascendente antes de elegir — eso descarta la relevancia de Pexels";
+    }
+  });
+
+  // Misma regla para Pixabay, y que "stock" pruebe Pixabay cuando Pexels falla.
+  check("Pixabay: respaldo de Pexels y sin reordenar la relevancia", () => {
+    const routeSrc = readFileSync(path.join(ROOT, "src/app/api/video/segment-visuals/route.ts"), "utf8");
+    const inicio = routeSrc.indexOf("async function fetchPixabayVideo");
+    if (inicio === -1) return "no se encontró fetchPixabayVideo";
+    const cuerpo = routeSrc.slice(inicio, inicio + 3000);
+    if (/\.sort\(\(a,\s*b\)\s*=>\s*a\.duration\s*-\s*b\.duration\)/.test(cuerpo)) {
+      return "reordena por duración ascendente — descarta el orden de la API";
+    }
+    if (!/intentarStock\(/.test(routeSrc) || !/intentarPixabay\(/.test(routeSrc)) {
+      return "la estrategia stock ya no cae a Pixabay cuando Pexels falla";
     }
   });
 
@@ -1241,6 +1290,9 @@ async function main() {
 
   group("Pexels (videos de stock)");
   await checkPexels(env.PEXELS_API_KEY);
+
+  group("Pixabay (respaldo de videos de stock)");
+  await checkPixabay(env.PIXABAY_API_KEY);
 
   group("Groq / Whisper");
   await checkGroq(env.GROQ_API_KEY);

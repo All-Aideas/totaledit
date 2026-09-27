@@ -8,10 +8,14 @@ const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 // siguen apareciendo en la lista pero responden 404 "no longer available to new
 // users". Toda la familia gemini-2.x cayó así. Por eso la cadena arranca en
 // gemini-3.x e incluye el alias `-latest`, que Google reapunta solo.
+// Sept 2026: Google pasó a recomendar 3.8-flash y 3.5-flash-lite. Se verificó
+// invocándolos (no sólo listándolos) antes de ponerlos acá; 3.6 queda de
+// respaldo porque ya estaba probado en producción local.
 const MODEL_CHAIN = [
+  "gemini-3.8-flash",
   "gemini-3.6-flash",
   "gemini-flash-latest",
-  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
 ];
 
 // Chain de modelos de imagen. Ojo: la generación de imágenes NO entra en el free

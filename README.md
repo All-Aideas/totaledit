@@ -103,7 +103,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 |---|---|
 | Framework | Next.js 15 + TypeScript + App Router |
 | Estilos | Tailwind CSS |
-| IA texto | Google Gemini 3.6-flash → flash-latest → 3.1-flash-lite (fallback automático) |
+| IA texto | Google Gemini 3.8-flash → 3.6-flash → flash-latest → 3.5-flash-lite (fallback automático) |
 | IA imágenes | Google Gemini (`gemini-3.1-flash-image` → `gemini-2.5-flash-image`) — **requiere facturación** |
 | Fotos stock | Unsplash API |
 | Renderizado slides | Remotion `@remotion/player` + Puppeteer (export) |
@@ -326,7 +326,7 @@ Export → ZIP PNGs o PDF (Puppeteer 1080×1080)
 
 ```typescript
 // gemini.ts — intenta en orden ante 503 / 429 / 404-deprecado
-const MODEL_CHAIN       = ["gemini-3.6-flash", "gemini-flash-latest", "gemini-3.1-flash-lite"];
+const MODEL_CHAIN       = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.5-flash-lite"];
 const IMAGE_MODEL_CHAIN = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"];
 ```
 

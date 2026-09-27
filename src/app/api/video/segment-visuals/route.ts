@@ -276,7 +276,7 @@ async function orquestar(
     .map((s) => {
       switch (s) {
         case "asset": return `  · "asset" — usar UNO de los archivos que subió el usuario (indicá cuál en assetId)`;
-        case "stock": return `  · "stock" — buscar un VIDEO de stock (Pexels). Bueno para acción, ambiente y movimiento`;
+        case "stock": return `  · "stock" — buscar un VIDEO de stock (Pexels / Pixabay). Bueno para acción, ambiente y movimiento`;
         case "unsplash": return `  · "unsplash" — buscar una FOTO real (Unsplash). Bueno para escenas y objetos comunes`;
         case "imagen": return `  · "imagen" — GENERAR una imagen con IA. Es la única que puede ilustrar algo específico o abstracto (un modelo científico, una persona nombrada, un diagrama)`;
         case "kinetic": return `  · "kinetic" — mostrar la frase con tipografía animada, sin imagen`;
@@ -485,6 +485,64 @@ async function fetchPexelsVideo(query: string, durationSec: number): Promise<Int
   }
 }
 
+// ─── Pixabay: segunda fuente de video de stock ──────────────────────────────
+// Entra cuando Pexels no trae nada, se queda sin cuota o no hay key de Pexels.
+// Gratis, uso comercial sin atribución obligatoria, 100 pedidos por minuto.
+// Sus términos piden cachear cada búsqueda 24h — de ahí el Map de abajo (vive
+// mientras corre `npm run dev`, alcanza para no repetir la misma query).
+type PixabayHit = {
+  duration: number;
+  user?: string;
+  videos?: Record<string, { url: string; width: number; height: number; size: number }>;
+};
+const PIXABAY_CACHE_MS = 24 * 60 * 60 * 1000;
+const pixabayCache = new Map<string, { at: number; hits: PixabayHit[] }>();
+
+async function fetchPixabayVideo(query: string, durationSec: number): Promise<Intento<{ videoUrl: string; credit: string; clipDurationSec: number }>> {
+  const key = process.env.PIXABAY_API_KEY;
+  if (!key) return { ok: false, motivo: "falta PIXABAY_API_KEY en .env.local (es gratis, sin tarjeta)" };
+  try {
+    const q = query.slice(0, 100);
+    let hits = pixabayCache.get(q);
+    if (!hits || Date.now() - hits.at > PIXABAY_CACHE_MS) {
+      // safesearch: sin esto un tema neutro puede traer contenido fuera de lugar.
+      const url = `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&safesearch=true&per_page=10`;
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+      if (res.status === 400 || res.status === 401) return { ok: false, motivo: "Pixabay rechazó la key — revisá PIXABAY_API_KEY" };
+      if (res.status === 429) return { ok: false, motivo: "Pixabay 429 — demasiados pedidos (100 por minuto)" };
+      if (!res.ok) return { ok: false, motivo: `Pixabay HTTP ${res.status}` };
+      const data = await res.json();
+      hits = { at: Date.now(), hits: data.hits ?? [] };
+      pixabayCache.set(q, hits);
+    }
+
+    const videos = hits.hits;
+    if (videos.length === 0) return { ok: false, motivo: `Pixabay no tiene clips para "${q}"` };
+
+    // Misma regla que Pexels: el orden de la API manda, sólo se filtra.
+    const queSirven = videos.filter((v) => v.duration >= durationSec);
+    const pool = queSirven.length > 0
+      ? queSirven.slice(0, 3)
+      : [...videos].sort((a, b) => b.duration - a.duration).slice(0, 3);
+    const elegido = pool[Math.floor(Math.random() * pool.length)];
+
+    // La variante más liviana que siga teniendo >= 720px en su lado corto.
+    const variantes = Object.values(elegido.videos ?? {}).filter((f) => f?.url);
+    if (variantes.length === 0) return { ok: false, motivo: "el clip de Pixabay no trae ninguna variante descargable" };
+    const ordenadas = [...variantes].sort((a, b) => a.width * a.height - b.width * b.height);
+    const file = ordenadas.find((f) => Math.min(f.width, f.height) >= 720) ?? ordenadas[ordenadas.length - 1];
+
+    return {
+      ok: true,
+      valor: { videoUrl: file.url, credit: `${elegido.user ?? "Pixabay"} on Pixabay`, clipDurationSec: elegido.duration },
+    };
+  } catch (e) {
+    const detalle = String(e);
+    const esTimeout = detalle.includes("Timeout") || detalle.includes("aborted");
+    return { ok: false, motivo: esTimeout ? "Pixabay tardó demasiado (>15s), se saltó" : `Pixabay error de red: ${detalle.slice(0, 80)}` };
+  }
+}
+
 // `index` rota el estilo fotográfico para que dos segmentos seguidos no salgan
 // visualmente idénticos.
 async function generateAiImage(imagePrompt: string, index: number): Promise<Intento<string>> {
@@ -555,8 +613,8 @@ export async function POST(req: NextRequest) {
       descartadas.push("🤖 Imagen IA: falta GEMINI_API_KEY en .env.local");
       return false;
     }
-    if (s === "stock" && !process.env.PEXELS_API_KEY) {
-      descartadas.push("🎬 Videos de stock: falta PEXELS_API_KEY en .env.local (es gratis, sacala en pexels.com/api)");
+    if (s === "stock" && !process.env.PEXELS_API_KEY && !process.env.PIXABAY_API_KEY) {
+      descartadas.push("🎬 Videos de stock: falta PEXELS_API_KEY o PIXABAY_API_KEY en .env.local (las dos son gratis)");
       return false;
     }
     return true;
@@ -601,6 +659,30 @@ export async function POST(req: NextRequest) {
     }
     pexelsUsed++;
     return fetchPexelsVideo(query, durationSec);
+  }
+  // Pixabay tiene su propio presupuesto: su límite es por minuto, no por hora,
+  // así que no compite con la cuota de Pexels.
+  let pixabayUsed = 0;
+  async function intentarPixabay(query: string, durationSec: number): ReturnType<typeof fetchPixabayVideo> {
+    if (pixabayUsed >= maxPexelsCalls) {
+      return { ok: false, motivo: `tope de ${maxPexelsCalls} clips de Pixabay por video` };
+    }
+    pixabayUsed++;
+    return fetchPixabayVideo(query, durationSec);
+  }
+  /** Video de stock: Pexels primero (mejor catálogo vertical), Pixabay de respaldo. */
+  async function intentarStock(query: string, durationSec: number, motivos: string[]): ReturnType<typeof fetchPexelsVideo> {
+    if (process.env.PEXELS_API_KEY) {
+      const pexels = await intentarPexels(query, durationSec);
+      if (pexels.ok) return pexels;
+      motivos.push(pexels.motivo);
+    }
+    if (process.env.PIXABAY_API_KEY) {
+      const pixabay = await intentarPixabay(query, durationSec);
+      if (pixabay.ok) return pixabay;
+      motivos.push(pixabay.motivo);
+    }
+    return { ok: false, motivo: "ninguna fuente de video de stock trajo un clip" };
   }
 
   const diagnostics: SegmentDiagnostic[] = [];
@@ -711,11 +793,11 @@ export async function POST(req: NextRequest) {
     }
 
     if (kind === "stock") {
-      const clip = await intentarPexels(idea.query, seg.durationSec);
+      // intentarStock ya anota en `motivos` por qué falló cada fuente.
+      const clip = await intentarStock(idea.query, seg.durationSec, motivos);
       if (clip.ok) {
         return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0, clipDurationSec: clip.valor.clipDurationSec });
       }
-      motivos.push(clip.motivo);
       // Degradamos a foto antes de caer a texto.
       const foto = await intentarUnsplash(idea.query);
       if (foto.ok) {

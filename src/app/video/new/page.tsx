@@ -87,7 +87,7 @@ const STRATEGY_LABEL: Record<TopStrategy, string> = {
   asset: "📎 Material extra (foto que vos subiste)",
   unsplash: "🌄 Unsplash (foto real buscada en internet)",
   imagen: "🤖 Gemini Imagen (imagen generada por IA)",
-  stock: "🎬 Videos de stock (Pexels, gratis)",
+  stock: "🎬 Videos de stock (Pexels + Pixabay, gratis)",
   kinetic: "✨ Texto animado (frase con tipografía cinética)",
 };
 
@@ -97,7 +97,7 @@ const STRATEGY_HELP: Record<TopStrategy, string> = {
   asset: "Usa las fotos o videos cortos que subiste manualmente en 'Material extra'. La IA elige cuál poner en cada momento del video.",
   unsplash: "La IA busca en Unsplash (banco de fotos gratis) una imagen real relacionada con lo que estás diciendo en ese segmento.",
   imagen: "La IA (Gemini Imagen) genera una imagen original a partir del texto del segmento. Útil cuando no hay foto stock buena.",
-  stock: "Busca en Pexels un VIDEO corto relacionado con lo que estás diciendo y lo recorta al largo del segmento. Es gratis y no consume créditos de IA. Necesita PEXELS_API_KEY en .env.local.",
+  stock: "Busca en Pexels un VIDEO corto relacionado con lo que estás diciendo y lo recorta al largo del segmento. Si Pexels no encuentra nada, prueba en Pixabay antes de caer a foto. Es gratis y no consume créditos de IA. Necesita PEXELS_API_KEY y/o PIXABAY_API_KEY en .env.local.",
   kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras estrategias fallan, esta es el fallback seguro.",
 };
 
@@ -1389,7 +1389,7 @@ export default function NewVideoPage() {
                 <li>También decide <strong>cuánto pesa cada momento</strong>: los marcados <strong>CLAVE</strong> van con tipografía más grande y el mejor material; los de paso pasan discretos.</li>
                 <li>El <strong>Objetivo</strong> que elegís arriba cambia el criterio: un video viral prioriza impacto y ritmo, uno educativo prioriza que se entienda el concepto.</li>
                 <li>Cada segmento muestra <strong>🧠 por qué</strong> la IA eligió eso. Si no estás de acuerdo, lo cambiás a mano con los botones de abajo.</li>
-                <li>El desplegable <strong>“cambiar a”</strong> rehace <strong>solo ese segmento</strong>. Distingue si querés que <strong>busque en internet</strong> (🎬 video de Pexels o 🌄 foto de Unsplash), que <strong>genere</strong> una imagen con IA, que ponga <strong>texto</strong>, o que use <strong>tu propio archivo</strong>. No perdés nada del resto del video.</li>
+                <li>El desplegable <strong>“cambiar a”</strong> rehace <strong>solo ese segmento</strong>. Distingue si querés que <strong>busque en internet</strong> (🎬 video de Pexels — o de Pixabay si Pexels no encuentra — o 🌄 foto de Unsplash), que <strong>genere</strong> una imagen con IA, que ponga <strong>texto</strong>, o que use <strong>tu propio archivo</strong>. No perdés nada del resto del video.</li>
                 <li>Los botones <strong>↑ ↓</strong> mueven el contenido de un segmento a otra posición. Viaja lo que se ve, los tiempos se quedan quietos.</li>
                 <li>Para moverlo lejos (del segmento 43 al 5, por ejemplo) no hace falta clickear ↑ decenas de veces: <strong>escribí el número de posición</strong> en el cuadrito de al lado y Enter — salta directo ahí.</li>
                 <li>La IA parte tu audio en segmentos y le pone una imagen a cada uno. Los ves en <strong>Corregir visuales</strong>. Apunta a que <strong>algo cambie en pantalla cada 3-4 segundos</strong> — es el ritmo que mejor retiene atención en video corto — y se ajusta solo según cuánto dure tu video: uno de 20s da unos 5 segmentos, uno de 3 minutos da unos 40-45.</li>
