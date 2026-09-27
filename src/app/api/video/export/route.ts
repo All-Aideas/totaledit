@@ -75,7 +75,28 @@ export const maxDuration = 300; // 5 min
 const CHROMIUM_OPTIONS = {
   disableWebSecurity: true,
   ignoreCertificateErrors: true,
+  // Se probó gl:"angle" (compositing por GPU vía ANGLE, para usar la
+  // integrada en vez de software rendering) y midió MÁS LENTO en esta
+  // máquina: 35.8s vs 29.0s de base en un benchmark de 15s (3 corridas).
+  // La integrada comparte 2GB de VRAM con el resto del sistema y contiende
+  // en vez de ayudar. No reactivar sin volver a medir en la máquina real —
+  // el script queda en scratchpad de la sesión que lo probó.
 } as const;
+
+// Remotion limita su default a min(8, núcleos/2) asumiendo un server
+// multi-tenant. Esta app corre siempre local (ver CLAUDE.md) y renderiza un
+// video a la vez, así que en teoría hay margen para pedirle más núcleos —
+// pero medido en esta máquina (16 hilos) no dio una mejora real: concurrency
+// 12 dio la misma media que el default de 8 (25.6–31.4s vs 27.7–29.0s, ruido
+// normal entre corridas) y concurrency 16 (todos los núcleos, sin margen
+// para el resto del sistema) midió claramente peor por sobre-suscripción
+// (40.2s). Se deja el default de Remotion. Si un video más pesado que texto
+// plano (con imágenes, video B-roll, efectos) responde distinto, se puede
+// probar sin tocar código con REMOTION_CONCURRENCY en .env.local — medilo
+// antes de asumir que ayuda, como acá.
+const RENDER_CONCURRENCY = process.env.REMOTION_CONCURRENCY
+  ? parseInt(process.env.REMOTION_CONCURRENCY, 10)
+  : null;
 
 function hintForStep(step: ExportJobStep | "parse_form_data"): string {
   switch (step) {
@@ -255,6 +276,7 @@ async function runExportJob(args: {
       outputLocation: tmpOutputPath,
       inputProps,
       chromiumOptions: CHROMIUM_OPTIONS,
+      concurrency: RENDER_CONCURRENCY,
       // Sube el timeout de delayRender (default 28s). Cubre fetch del input.mp4
       // por el proxy interno de Remotion en videos pesados o cuando ffmpeg
       // tarda más en decodificar.
