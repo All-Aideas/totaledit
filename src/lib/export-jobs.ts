@@ -14,6 +14,7 @@ export type ExportJobStep =
   | "remotion_bundle"
   | "remotion_select_composition"
   | "remotion_render"
+  | "remotion_render_retry"
   | "tmp_read_output";
 
 export type ExportJobState =
@@ -91,6 +92,7 @@ export function messageForStep(step: ExportJobStep): string {
     case "remotion_bundle": return "Bundleando composición Remotion...";
     case "remotion_select_composition": return "Seleccionando composición...";
     case "remotion_render": return "Renderizando frames con Chromium...";
+    case "remotion_render_retry": return "Reintentando el render con menos procesos en paralelo...";
     case "tmp_read_output": return "Leyendo MP4 final...";
     default: return "Procesando...";
   }

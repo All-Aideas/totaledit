@@ -757,6 +757,123 @@ async function checkTrimLogic() {
     if (JSON.stringify(vis) !== JSON.stringify(copia)) return "mutó el array de entrada";
   });
 
+  // ─── Quitar silencios y muletillas ──────────────────────────────────────────
+  const { calcularCortes, cortesEnVentana, aplicarCortes, getDuracionFinal, mapearTiempo, tramosConservados } = trim;
+  // 20s: habla 1-3, pausa de 4s, "eh" pegado en 7.2-7.5, habla 7.6-10, silencio hasta el final.
+  const conPausas = {
+    text: "hola que tal eh bueno sigo", duration: 20, language: "es",
+    words: [
+      { word: "hola", start: 1, end: 2 }, { word: "que", start: 2.1, end: 2.5 }, { word: "tal", start: 2.6, end: 3 },
+      { word: "Eh,", start: 7.2, end: 7.5 },
+      { word: "bueno", start: 7.6, end: 8 }, { word: "sigo", start: 8.2, end: 10 },
+    ],
+  };
+
+  check("cortes: apagado no corta nada", () => {
+    if (calcularCortes(conPausas, {}).length !== 0) return "cortó sin que el usuario lo pidiera";
+  });
+
+  check("cortes: detecta silencio inicial, pausa, muletilla y silencio final", () => {
+    const c = calcularCortes(conPausas, { quitarSilencios: true, silencioMinSec: 0.6 });
+    const pausa = c.find((x) => x.startSec > 2.9 && x.endSec < 7.7);
+    if (!c.some((x) => x.startSec === 0)) return "no cortó el silencio del principio";
+    if (!c.some((x) => x.endSec === 20)) return "no cortó el silencio del final";
+    if (!pausa) return "no cortó la pausa de 4s entre frases";
+    if (pausa.motivo !== "muletilla") return `la pausa contiene un "eh" y quedó marcada como ${pausa.motivo}`;
+    if (c.some((x) => x.startSec < 3 + 0.14 && x.endSec > 3)) return "le comió el aire a la última palabra antes de la pausa";
+  });
+
+  check("cortes: nunca parte una palabra hablada", () => {
+    const c = calcularCortes(conPausas, { quitarSilencios: true, silencioMinSec: 0.35 });
+    const habladas = conPausas.words.filter((w) => !/^eh/i.test(w.word));
+    const pisada = habladas.find((w) => c.some((x) => x.startSec < w.end && x.endSec > w.start));
+    if (pisada) return `el corte pisa "${pisada.word}"`;
+  });
+
+  check("cortes: la duración final = recorte − cortes, y los tramos no dejan huecos", () => {
+    const form = { quitarSilencios: true, silencioMinSec: 0.6 };
+    const { durationSec, ahorroSec, cortes } = getDuracionFinal(conPausas, form);
+    if (Math.abs(durationSec + ahorroSec - 20) > 0.01) return `${durationSec} + ${ahorroSec} ≠ 20`;
+    const tramos = tramosConservados(cortes, 20);
+    for (let i = 1; i < tramos.length; i++) {
+      const finAnterior = tramos[i - 1].salidaSec + (tramos[i - 1].hastaSec - tramos[i - 1].desdeSec);
+      if (Math.abs(finAnterior - tramos[i].salidaSec) > 0.01) return `hueco entre el tramo ${i - 1} y el ${i}`;
+    }
+  });
+
+  check("cortes: subtítulos y visuales se corren y la muletilla desaparece", () => {
+    const form = { quitarSilencios: true, silencioMinSec: 0.6 };
+    const cortes = cortesEnVentana(calcularCortes(conPausas, form), { startSec: 0, endSec: 20 });
+    const an = {
+      title: "", caption: "", hashtags: [], effects: [{ type: "zoom", startSec: 7.6, endSec: 9 }],
+      topVisuals: [
+        { atSec: 0, durationSec: 4, kind: "kinetic", text: "A" },
+        { atSec: 4, durationSec: 3, kind: "kinetic", text: "SILENCIO" }, // casi todo pausa → se funde
+        { atSec: 7, durationSec: 13, kind: "kinetic", text: "B" },
+      ],
+    };
+    const r = aplicarCortes(conPausas, an, {}, cortes);
+    if (r.transcription.words.some((w) => /^eh/i.test(w.word))) return "la muletilla sigue en los subtítulos";
+    const bueno = r.transcription.words.find((w) => w.word === "bueno");
+    if (!bueno || bueno.start > 4) return `"bueno" no se adelantó (quedó en ${bueno?.start})`;
+    if (r.analysis.topVisuals.some((v) => v.durationSec < 0.6)) return "quedó un visual cortito que parpadea";
+    const fin = r.analysis.topVisuals.reduce((a, v) => Math.max(a, v.atSec + v.durationSec), 0);
+    if (Math.abs(fin - r.duracionSec) > 0.01) return `los visuales terminan en ${fin}s y el video dura ${r.duracionSec}s`;
+    const zoom = r.analysis.effects[0];
+    if (!zoom || Math.abs(zoom.startSec - mapearTiempo(7.6, r.tramos)) > 0.01) return "el efecto no se corrió con el corte";
+  });
+
+  // Caso real: Whisper estiró "palabra" (4.8→6.1) por encima de una pausa que
+  // en el audio va de 5.09 a 6.03. Sin los silencios del audio no se corta.
+  const estirada = {
+    text: "una palabra larga", duration: 10, language: "es",
+    words: [{ word: "una", start: 4, end: 4.7 }, { word: "palabra", start: 4.8, end: 6.1 }, { word: "larga", start: 6.1, end: 7 }],
+    silencios: [{ startSec: 0, endSec: 3.9 }, { startSec: 5.09, endSec: 6.03 }, { startSec: 7.2, endSec: 10 }],
+  };
+  check("cortes: usa los silencios del audio cuando Whisper estira una palabra", () => {
+    const c = calcularCortes(estirada, { quitarSilencios: true, silencioMinSec: 0.6 });
+    if (!c.some((x) => x.startSec > 5 && x.endSec < 6.1)) return "no cortó la pausa que Whisper tapó con la palabra estirada";
+    const r = aplicarCortes(estirada, { title: "", caption: "", hashtags: [], effects: [] }, {}, cortesEnVentana(c, { startSec: 0, endSec: 10 }));
+    if (!r.transcription.words.some((w) => w.word === "palabra")) return "borró del subtítulo una palabra real que sólo estaba estirada";
+  });
+
+  check("cortes: una transcripción vieja sin silencios sigue funcionando", () => {
+    const vieja = { ...estirada, silencios: undefined };
+    const c = calcularCortes(vieja, { quitarSilencios: true, silencioMinSec: 0.6 });
+    if (!c.some((x) => x.startSec === 0)) return "sin silencios medidos dejó de cortar por huecos entre palabras";
+  });
+
+  check("cortes: se combinan con el recorte in/out", () => {
+    const form = { trimStartSec: 5, trimEndSec: 20, quitarSilencios: true, silencioMinSec: 0.6 };
+    const { durationSec, cortes } = getDuracionFinal(conPausas, form);
+    if (cortes.some((c) => c.startSec < 0 || c.endSec > 15)) return "un corte quedó fuera de la ventana recortada";
+    if (durationSec >= 15) return `con pausas adentro del recorte debería durar menos de 15s y dura ${durationSec}`;
+  });
+
+  // ─── Parsers de silencios del audio (src/lib/silencios.ts) ─────────────────
+  let sil;
+  try {
+    sil = await import("../src/lib/silencios.ts");
+  } catch (e) {
+    casos.push({ nombre: "importar silencios.ts", problema: short(e.message ?? e, 120) });
+  }
+  if (sil) {
+    check("silencios: lee el umbral adaptativo de loudnorm", () => {
+      const out = '[Parsed_loudnorm_0 @ x]\n{\n\t"input_i" : "-23.41",\n\t"input_thresh" : "-33.87",\n\t"output_i" : "-24.00"\n}';
+      if (sil.parsearUmbralLoudnorm(out) !== -33.87) return `dio ${sil.parsearUmbralLoudnorm(out)}`;
+      if (sil.parsearUmbralLoudnorm('"input_thresh" : "-inf"') !== null) return "un audio mudo (-inf) debería dar null, para usar el respaldo";
+    });
+    check("silencios: parsea pares start/end y cierra el silencio del final", () => {
+      const out = "[silencedetect @ 0] silence_start: 0\n[silencedetect @ 0] silence_end: 1.2 | silence_duration: 1.2\n[silencedetect @ 0] silence_start: 14.35\n[silencedetect @ 0] silence_end: 15.38 | silence_duration: 1.03\n[silencedetect @ 0] silence_start: 58.1";
+      const s = sil.parsearSilencedetect(out, 60);
+      if (s.length !== 3) return `esperaba 3 silencios y dio ${s.length}`;
+      if (s[2].endSec !== 60) return `el silencio final debería cerrarse en 60 y quedó en ${s[2].endSec}`;
+    });
+    check("silencios: lee la duración del encabezado de ffmpeg", () => {
+      if (sil.parsearDuracionFfmpeg("  Duration: 00:02:54.98, start: 0.0") !== 174.98) return "no parseó 00:02:54.98";
+    });
+  }
+
   const fallidos = casos.filter((c) => c.problema);
   if (fallidos.length === 0) {
     pass("Lógica de trim y segmentos", `${casos.length} casos OK`);
@@ -800,6 +917,8 @@ async function checkRemotionBundle() {
       { nombre: "sin trim", form: baseForm, esperadoSeg: 60 },
       { nombre: "trim 20→50", form: { ...baseForm, trimStartSec: 20, trimEndSec: 50 }, esperadoSeg: 30 },
       { nombre: "audio en off + trim 10→40", form: { ...baseForm, voiceOver: true, trimStartSec: 10, trimEndSec: 40 }, esperadoSeg: 30 },
+      // 3 palabras de 1s + 0,15s de aire a cada lado = 3 tramos de 1,3s.
+      { nombre: "quitar silencios", form: { ...baseForm, quitarSilencios: true, silencioMinSec: 0.6 }, esperadoSeg: 3.9 },
     ];
 
     for (const { nombre, form, esperadoSeg } of escenarios) {
@@ -1154,6 +1273,15 @@ async function checkEndpoints() {
             `ffmpeg + Whisper OK · ${data.duration.toFixed(1)}s · ${data.words.length} palabras` +
               (data.words.length === 0 ? " (el audio de prueba es un tono, sin habla)" : "")
           );
+          // Los silencios del audio los usa "Quitar silencios". Si no vienen,
+          // tiene que venir el motivo (silenciosError) — nunca en silencio.
+          if (Array.isArray(data.silencios)) {
+            pass("Transcribe: silencios del audio medidos", `${data.silencios.length} silencios · umbral ${data.silenciosUmbralDb} dB`);
+          } else if (typeof data.silenciosError === "string") {
+            fail("Transcribe: silencios del audio medidos", data.silenciosError);
+          } else {
+            fail("Transcribe: silencios del audio medidos", "no vino ni `silencios` ni `silenciosError` — un fallo silencioso");
+          }
         }
       }
     }

@@ -82,6 +82,36 @@ las imágenes de Gemini). `intentarStock()` prueba Pexels primero (mejor catálo
 Pixabay si Pexels no trae clip; sin ninguna de las dos, la estrategia 🎬 queda apagada y el resto
 funciona igual. Pixabay exige cachear cada búsqueda 24h (`pixabayCache`) — no lo saques.
 
+## ✂️ Quitar silencios y muletillas (jump cuts)
+
+`calcularCortes()` (en `video-trim.ts`) deriva los cortes de la transcripción + el form — no se
+guardan. Usa tres fuentes: huecos entre palabras de Whisper, muletillas transcriptas (`MULETILLAS`,
+sólo sonidos puros: nunca "este", "bueno", "o sea") y **silencios medidos en el audio**
+(`transcription.silencios`, de `src/lib/silencios.ts`: loudnorm → umbral adaptativo → silencedetect).
+Lo del audio no es opcional: Whisper estira palabras por encima de las pausas y, sin eso, una pausa
+real de 0,94s quedaba sin cortar.
+
+Se aplica **después** de `applyTrim` (`cortesEnVentana` → `aplicarCortes`). En la composición, el
+video y el audio del speaker se arman con `<PorTramos>`: un `<Sequence>` por tramo conservado, con
+frames encadenados (el fin de uno es el inicio del siguiente) para que el redondeo nunca deje un frame
+negro. Sin cortes, `PorTramos` renderiza un solo elemento, igual que antes.
+
+**Reglas que rompen cosas si se olvidan:**
+- `getDuracionFinal()` tiene que recibir la transcripción con `silencios`, en `Root.tsx` y en el
+  preview. Si le pasás menos datos que a la composición, la duración no coincide con los cortes.
+- Si agregás otra cosa con tiempos a `VideoAnalysis`/`VideoForm`, remapeala en `aplicarCortes` con
+  `mapearTiempo`, igual que en `applyTrim`.
+- Los cortes hacen saltar `<OffthreadVideo>` a otros puntos del original y presionan su caché: el
+  export reintenta solo con concurrencia 4 si aparece "No frame found at position" (paso
+  `remotion_render_retry`). Pasó de forma intermitente con un video de celular de 17 Mbps.
+
+## 🏷️ Flags de error: cada falla dice dónde pasó
+
+Cada ruta anota su etapa antes de arrancarla (`paso` / `step`) y la devuelve en el error junto con
+`funcion`. Los `throw` de helpers llevan el nombre de la función entre corchetes
+(`[detectarSilencios] ...`). El front concatena `funcion → paso` en la traza. Si agregás una ruta
+o un helper que puede fallar, seguí el mismo patrón: sin flag, un error es "algo falló en algún lado".
+
 ## 🎯 El panel superior lo decide una IA, no un round-robin
 
 `segment-visuals` **no reparte estrategias por posición**. Una sola llamada a Gemini (`orquestar()`)

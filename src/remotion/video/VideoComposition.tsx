@@ -15,7 +15,7 @@ import {
 import { Gif } from "@remotion/gif";
 import { loadFont } from "@remotion/google-fonts/Montserrat";
 import { BRAND } from "../../lib/brand";
-import { applyTrim, isVoiceOverAt } from "../../lib/video-trim";
+import { aplicarCortes, applyTrim, calcularCortes, cortesEnVentana, isVoiceOverAt, type Tramo } from "../../lib/video-trim";
 
 // Carga Montserrat para preview + render server-side (Lambda/CLI export)
 loadFont();
@@ -66,6 +66,49 @@ function getPaletteColors(palette?: ColorPalette, custom?: CustomPaletteColors):
  */
 function isGifUrl(url: string): boolean {
   return /\.gif($|\?)/i.test(url) || url.startsWith("data:image/gif");
+}
+
+/**
+ * Monta el video o el audio del speaker respetando los cortes de silencios y
+ * muletillas: un <Sequence> por tramo conservado, cada uno arrancando en su
+ * punto del original (jump cut). Sin cortes renderiza un solo elemento, igual
+ * que antes de que existiera esta función.
+ *
+ * Los frames de cada tramo se calculan encadenados (el fin de uno es el inicio
+ * del siguiente) para que el redondeo nunca deje un frame negro entre tramos.
+ */
+function PorTramos({
+  tramos,
+  videoStartFrom,
+  children,
+}: {
+  tramos?: Tramo[];
+  videoStartFrom: number;
+  children: (startFrom: number, duracionFrames?: number) => React.ReactNode;
+}) {
+  const { fps, durationInFrames } = useVideoConfig();
+  const hayCortes = !!tramos && (tramos.length > 1 || (tramos.length === 1 && tramos[0].desdeSec > 0));
+  if (!hayCortes) return <>{children(videoStartFrom)}</>;
+  return (
+    <>
+      {tramos.map((t, i) => {
+        const desde = Math.round(t.salidaSec * fps);
+        const hasta = i < tramos.length - 1 ? Math.round(tramos[i + 1].salidaSec * fps) : durationInFrames;
+        const dur = Math.max(1, hasta - desde);
+        return (
+          <Sequence key={i} from={desde} durationInFrames={dur} layout="none">
+            {children(videoStartFrom + Math.round(t.desdeSec * fps), dur)}
+          </Sequence>
+        );
+      })}
+    </>
+  );
+}
+
+/** Fundido de 2 frames en cada borde de un tramo de audio: evita el "clic" del jump cut. */
+function fundidoDeTramo(f: number, dur: number): number {
+  if (dur <= 5) return 1;
+  return interpolate(f, [0, 2, dur - 2, dur], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
 }
 
 /**
@@ -980,6 +1023,7 @@ function BottomPanelSpeaker({
   posX = 50,
   posY = 30,
   colorFilter = "none",
+  tramos,
 }: {
   videoUrl: string;
   videoStartFrom?: number;
@@ -988,6 +1032,7 @@ function BottomPanelSpeaker({
   posX?: number;
   posY?: number;
   colorFilter?: ColorFilter;
+  tramos?: Tramo[];
 }) {
   const filterStyle = combineFilters(hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(colorFilter));
 
@@ -1004,21 +1049,25 @@ function BottomPanelSpeaker({
       {/* OffthreadVideo: Remotion decodifica server-side con ffmpeg, evita el
           MEDIA_ELEMENT_ERROR Format error de Chromium con codecs no soportados. */}
       {/* muted: la voz la aporta el <Audio> del componente principal. */}
-      <OffthreadVideo
-        src={videoUrl}
-        startFrom={videoStartFrom}
-        muted
-        volume={0}
-        style={{
-          width: "100%",
-          height: "100%",
-          objectFit: "cover",
-          objectPosition: `${posX}% ${posY}%`,
-          transform: `scale(${zoomScale})`,
-          transformOrigin: `${posX}% ${posY}%`,
-          filter: filterStyle,
-        }}
-      />
+      <PorTramos tramos={tramos} videoStartFrom={videoStartFrom}>
+        {(startFrom) => (
+          <OffthreadVideo
+            src={videoUrl}
+            startFrom={startFrom}
+            muted
+            volume={0}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              objectPosition: `${posX}% ${posY}%`,
+              transform: `scale(${zoomScale})`,
+              transformOrigin: `${posX}% ${posY}%`,
+              filter: filterStyle,
+            }}
+          />
+        )}
+      </PorTramos>
     </div>
   );
 }
@@ -1035,6 +1084,7 @@ function SplitLayout({
   primaryDark,
   navy,
   fsProgress = 0,
+  tramos,
 }: {
   videoUrl: string;
   videoStartFrom?: number;
@@ -1046,6 +1096,7 @@ function SplitLayout({
   navy: string;
   // 0 = split 50/50 normal · 1 = speaker a pantalla completa (efecto splitscreen)
   fsProgress?: number;
+  tramos?: Tramo[];
 }) {
   const { hasBW, zoomScale } = useActiveEffects(analysis, form);
 
@@ -1092,7 +1143,7 @@ function SplitLayout({
           zIndex: 6,
         }}
       >
-        <BottomPanelSpeaker videoUrl={videoUrl} videoStartFrom={videoStartFrom} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} colorFilter={form.bottomFilter} />
+        <BottomPanelSpeaker videoUrl={videoUrl} videoStartFrom={videoStartFrom} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} colorFilter={form.bottomFilter} tramos={tramos} />
       </div>
 
       {/* Línea divisoria — usa el primary de la paleta activa. Se desvanece en fullscreen. */}
@@ -1169,6 +1220,7 @@ function SingleLayout({
   form,
   extraAssets,
   primary,
+  tramos,
 }: {
   videoUrl: string;
   videoStartFrom?: number;
@@ -1176,6 +1228,7 @@ function SingleLayout({
   form: VideoForm;
   extraAssets: Record<string, { url: string; kind: AssetKind }>;
   primary: string;
+  tramos?: Tramo[];
 }) {
   const { hasBW, zoomScale } = useActiveEffects(analysis, form);
   const { fps } = useVideoConfig();
@@ -1184,19 +1237,23 @@ function SingleLayout({
   return (
     <AbsoluteFill style={{ background: "#000" }}>
       {/* muted: la voz la aporta el <Audio> del componente principal. */}
-      <OffthreadVideo
-        src={videoUrl}
-        startFrom={videoStartFrom}
-        muted
-        volume={0}
-        style={{
-          width: "100%", height: "100%",
-          objectFit: "cover",
-          transform: `scale(${zoomScale})`,
-          transformOrigin: "center center",
-          filter: filterStyle,
-        }}
-      />
+      <PorTramos tramos={tramos} videoStartFrom={videoStartFrom}>
+        {(startFrom) => (
+          <OffthreadVideo
+            src={videoUrl}
+            startFrom={startFrom}
+            muted
+            volume={0}
+            style={{
+              width: "100%", height: "100%",
+              objectFit: "cover",
+              transform: `scale(${zoomScale})`,
+              transformOrigin: "center center",
+              filter: filterStyle,
+            }}
+          />
+        )}
+      </PorTramos>
 
       {(analysis.assetPlacements ?? []).map((p, idx) => {
         const asset = extraAssets[p.assetId];
@@ -1255,9 +1312,21 @@ export function VideoComposition({
   // ─── Trim (in / out) ────────────────────────────────────────────────────────
   // Corre toda la línea de tiempo al nuevo cero. Se hace acá adentro y no en el
   // caller para que preview y export usen exactamente la misma lógica.
-  const { transcription, analysis, form: formTrimmed, win } = applyTrim(rawTranscription, rawAnalysis, form);
+  const recortado = applyTrim(rawTranscription, rawAnalysis, form);
+  const win = recortado.win;
   // El video original tiene que arrancar en el segundo elegido, no en el 0.
   const videoStartFrom = Math.round(win.startSec * fps);
+
+  // ─── Quitar silencios y muletillas ─────────────────────────────────────────
+  // Segunda pasada, sobre la línea de tiempo ya recortada. Sin la opción
+  // activada no hay cortes y todo queda idéntico a lo de arriba.
+  const cortes = cortesEnVentana(calcularCortes(rawTranscription, form), win);
+  const { transcription, analysis, form: formTrimmed, tramos } = aplicarCortes(
+    recortado.transcription,
+    recortado.analysis,
+    recortado.form,
+    cortes,
+  );
 
   // ─── Audio en off ───────────────────────────────────────────────────────────
   // Se evalúa POR FRAME: el video puede alternar entre pantalla dividida y
@@ -1345,7 +1414,17 @@ export function VideoComposition({
           Los <OffthreadVideo> van muteados: si cada layout aportara su propio
           audio, al alternar entre split y audio en off la pista se cortaría en
           cada cambio. Así la voz corre continua sin importar qué se ve. */}
-      {videoUrl && <Audio src={videoUrl} startFrom={videoStartFrom} />}
+      {videoUrl && (
+        <PorTramos tramos={tramos} videoStartFrom={videoStartFrom}>
+          {(startFrom, dur) => (
+            <Audio
+              src={videoUrl}
+              startFrom={startFrom}
+              volume={dur ? (f) => fundidoDeTramo(f, dur) : 1}
+            />
+          )}
+        </PorTramos>
+      )}
 
       {musicUrl && (
         <Audio src={musicUrl} volume={musicVolume} loop />
@@ -1371,11 +1450,13 @@ export function VideoComposition({
           primaryDark={primaryDark}
           navy={navy}
           fsProgress={fsProgress}
+          tramos={tramos}
         />
       ) : (
         <SingleLayout
           videoUrl={videoUrl}
           videoStartFrom={videoStartFrom}
+          tramos={tramos}
           analysis={analysis}
           form={form}
           extraAssets={assets}

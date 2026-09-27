@@ -107,6 +107,7 @@ function hintForStep(step: ExportJobStep | "parse_form_data"): string {
     case "remotion_bundle": return "Bundle de Remotion falló. Revisá imports en src/remotion/* (sin alias @/).";
     case "remotion_select_composition": return "selectComposition falló. Revisá los inputProps de la composición.";
     case "remotion_render": return "Render falló. Mirá la consola del server para el stack de Remotion.";
+    case "remotion_render_retry": return "Falló dos veces leyendo cuadros del video original (se quedó sin memoria para la caché de cuadros). Cerrá otras apps pesadas y reintentá; si sigue, probá con menos cortes (silencios en 'Suave') o recortá el video en partes.";
     case "tmp_read_output": return "No se pudo leer el MP4 generado de tmp.";
     case "parse_form_data": return "Body inválido. Reintentá la subida del video.";
     default: return "Reintentá. Si persiste, mirá la terminal de dev.";
@@ -269,30 +270,47 @@ async function runExportJob(args: {
 
     step = "remotion_render";
     setJobState(jobId, { status: "running", step, progress: 0.12, message: "Renderizando frames..." });
-    await renderMedia({
-      composition,
-      serveUrl: bundleLocation,
-      codec: "h264",
-      outputLocation: tmpOutputPath,
-      inputProps,
-      chromiumOptions: CHROMIUM_OPTIONS,
-      concurrency: RENDER_CONCURRENCY,
-      // Sube el timeout de delayRender (default 28s). Cubre fetch del input.mp4
-      // por el proxy interno de Remotion en videos pesados o cuando ffmpeg
-      // tarda más en decodificar.
-      timeoutInMilliseconds: 5 * 60 * 1000,
-      // Remotion expone progress 0-1 en el callback. Lo mapeamos al rango 0.12–0.95
-      // para dejar margen para los pasos de bundle/select previos y de read final.
-      onProgress: ({ progress }) => {
-        const pct = 0.12 + progress * 0.83;
-        setJobState(jobId, {
-          status: "running",
-          step: "remotion_render",
-          progress: pct,
-          message: `Renderizando... ${Math.round(progress * 100)}% de frames`,
-        });
-      },
-    });
+    const renderizar = (concurrency: number | null, etiqueta: string) =>
+      renderMedia({
+        composition,
+        serveUrl: bundleLocation,
+        codec: "h264",
+        outputLocation: tmpOutputPath,
+        inputProps,
+        chromiumOptions: CHROMIUM_OPTIONS,
+        concurrency,
+        // Sube el timeout de delayRender (default 28s). Cubre fetch del input.mp4
+        // por el proxy interno de Remotion en videos pesados o cuando ffmpeg
+        // tarda más en decodificar.
+        timeoutInMilliseconds: 5 * 60 * 1000,
+        // Remotion expone progress 0-1 en el callback. Lo mapeamos al rango 0.12–0.95
+        // para dejar margen para los pasos de bundle/select previos y de read final.
+        onProgress: ({ progress }) => {
+          const pct = 0.12 + progress * 0.83;
+          setJobState(jobId, {
+            status: "running",
+            step,
+            progress: pct,
+            message: `${etiqueta}... ${Math.round(progress * 100)}% de frames`,
+          });
+        },
+      });
+
+    try {
+      await renderizar(RENDER_CONCURRENCY, "Renderizando");
+    } catch (e) {
+      // "No frame found at position": la caché de cuadros de <OffthreadVideo>
+      // se quedó corta y descartó un cuadro que todavía hacía falta. Pasó de
+      // verdad, de forma intermitente, exportando un video de celular de 17
+      // Mbps con silencios cortados (cada corte obliga a saltar a otro punto
+      // del original). Con la mitad de procesos en paralelo hay menos saltos
+      // simultáneos y la caché alcanza. Cualquier otro error sigue de largo.
+      if (!String(e).includes("No frame found at position")) throw e;
+      console.warn(`[export job ${jobId}] step=remotion_render "No frame found" → reintento con menos concurrencia`);
+      step = "remotion_render_retry";
+      setJobState(jobId, { status: "running", step, progress: 0.12, message: "Reintentando con menos procesos en paralelo..." });
+      await renderizar(4, "Reintentando (menos procesos en paralelo)");
+    }
 
     step = "tmp_read_output";
     setJobState(jobId, { status: "running", step, progress: 0.97, message: "Finalizando..." });

@@ -6,7 +6,7 @@ import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
 import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
-import { formatSec, getTrimWindow, insertTopVisual, normalizeVoiceOverRanges, parseTime, reflowTopVisuals, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
+import { formatSec, getDuracionFinal, getTrimWindow, insertTopVisual, SILENCIO_MIN_DEFAULT_SEC, normalizeVoiceOverRanges, parseTime, reflowTopVisuals, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
 // Estructura local en el cliente: además del meta, guardamos el File y un objectURL
@@ -698,8 +698,14 @@ export default function NewVideoPage() {
     { duration: project.transcription?.duration ?? 10 },
     project.form ?? defaultForm,
   );
+  // Duración final = recorte menos silencios/muletillas cortados. Misma función
+  // que usa Root.tsx en el export, así preview y MP4 duran lo mismo.
+  const duracionFinal = getDuracionFinal(
+    { duration: project.transcription?.duration ?? 10, words: project.transcription?.words ?? [], silencios: project.transcription?.silencios },
+    project.form ?? defaultForm,
+  );
   const totalFrames = project.transcription
-    ? Math.max(30, Math.ceil(trimWin.durationSec * FPS))
+    ? Math.max(30, Math.ceil(duracionFinal.durationSec * FPS))
     : 300;
 
   // ─── Upload + transcribe ──────────────────────────────────────────────────
@@ -742,7 +748,10 @@ export default function NewVideoPage() {
       if (!ok1) {
         logPaso({
           paso: "Transcribir el audio", estado: "error",
-          funcion: "handleFile", endpoint: "POST /api/video/transcribe",
+          // El backend dice en qué etapa se cortó (guardar_tmp, extraer_audio,
+          // groq_whisper...) — va al frente del detalle para verlo de un vistazo.
+          funcion: `handleFile → ${typeof data.funcion === "string" ? data.funcion : "transcribe"}${typeof data.paso === "string" ? ` [paso: ${data.paso}]` : ""}`,
+          endpoint: "POST /api/video/transcribe",
           detalle: String(data.detail ?? data.error),
           hint: typeof data.hint === "string" ? data.hint : "Mirá la terminal donde corre npm run dev para el stack completo.",
         });
@@ -762,6 +771,14 @@ export default function NewVideoPage() {
           ? "Whisper no detectó habla. El video se puede editar igual, pero sin subtítulos ni segmentos automáticos: los visuales van a ser texto animado."
           : undefined,
       });
+      if (trans.silenciosError) {
+        logPaso({
+          paso: "Medir silencios del audio", estado: "aviso",
+          funcion: "transcribe/POST → detectarSilencios", endpoint: "POST /api/video/transcribe",
+          detalle: trans.silenciosError,
+          hint: "No frena nada: \"Quitar silencios\" va a cortar sólo por los huecos entre palabras, que es menos preciso.",
+        });
+      }
 
       setProject((p) => ({ ...p, transcription: trans }));
       setStage("analyzing");
@@ -1356,6 +1373,7 @@ export default function NewVideoPage() {
                 <li>Los subtítulos, efectos y visuales del panel superior se recortan y se corren solos. No hay que reajustar nada a mano.</li>
                 <li>El preview de la derecha ya muestra el tramo recortado: lo que ves es lo que se exporta.</li>
                 <li><strong>↺ Video completo</strong> deshace el recorte.</li>
+                <li><strong>✂️ Quitar silencios y muletillas</strong> (en el mismo panel): saca las pausas largas y los &ldquo;eh&rdquo;, &ldquo;mmm&rdquo; y pega el resto de corrido. Elegís <strong>Suave</strong> (pausas de 1s o más), <strong>Normal</strong> (más de 0,6s) o <strong>Fuerte</strong> (casi todo el aire). Te dice cuántos segundos ahorra. Si el video tiene música o partes sin voz, esas partes también cuentan como silencio: si se lleva más de la mitad, aparece un aviso.</li>
               </ul>
             </div>
 
@@ -2149,7 +2167,7 @@ export default function NewVideoPage() {
                 }}>
                   <div style={{ fontSize: 11, color: BRAND.colors.gray }}>Dura</div>
                   <div style={{ fontSize: 15, fontWeight: 800, color: BRAND.colors.primaryDark, fontFamily: "monospace" }}>
-                    {formatSec(trimWin.durationSec)}
+                    {formatSec(duracionFinal.durationSec)}
                   </div>
                 </div>
 
@@ -2171,6 +2189,88 @@ export default function NewVideoPage() {
               <p style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 8 }}>
                 Original: {formatSec(project.transcription.duration)} · el preview de la derecha ya muestra el tramo recortado.
               </p>
+
+              {/* Quitar silencios y muletillas (jump cuts) */}
+              {(() => {
+                const sinPalabras = (project.transcription.words ?? []).length === 0;
+                const activo = form.quitarSilencios === true;
+                const cortes = duracionFinal.cortes;
+                const pausas = cortes.filter((c) => c.motivo === "silencio").length;
+                const muletillas = cortes.filter((c) => c.motivo === "muletilla").length;
+                const nivel = form.silencioMinSec ?? SILENCIO_MIN_DEFAULT_SEC;
+                const NIVELES = [
+                  { sec: 1.0, label: "Suave", title: "Sólo corta pausas de 1 segundo o más. Conserva el ritmo natural." },
+                  { sec: SILENCIO_MIN_DEFAULT_SEC, label: "Normal", title: "Corta pausas de más de 0,6s. El ritmo típico de Reels y TikTok." },
+                  { sec: 0.35, label: "Fuerte", title: "Corta casi todo el aire entre frases. Muy dinámico; puede sonar apurado." },
+                ];
+                return (
+                  <div style={{
+                    marginTop: 12, padding: "10px 12px", borderRadius: 8,
+                    border: `1px solid ${activo ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                    background: activo ? `${BRAND.colors.primary}10` : BRAND.colors.white,
+                  }}>
+                    <label style={{ display: "flex", gap: 8, alignItems: "center", cursor: sinPalabras ? "not-allowed" : "pointer", fontSize: 13, fontWeight: 700, color: BRAND.colors.dark }}>
+                      <input
+                        type="checkbox"
+                        checked={activo}
+                        disabled={sinPalabras}
+                        onChange={(e) => setForm({ quitarSilencios: e.target.checked })}
+                      />
+                      ✂️ Quitar silencios y muletillas
+                    </label>
+                    <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 4, lineHeight: 1.5 }}>
+                      {sinPalabras
+                        ? "No disponible: la transcripción de este video vino sin tiempos por palabra."
+                        : "Saca las pausas largas y los \"eh\", \"mmm\" y pega el resto de corrido (jump cut). Subtítulos, efectos y visuales se acomodan solos."}
+                    </div>
+
+                    {activo && !sinPalabras && (
+                      <>
+                        <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                          {NIVELES.map((n) => {
+                            const sel = Math.abs(nivel - n.sec) < 0.01;
+                            return (
+                              <button
+                                key={n.label}
+                                title={n.title}
+                                onClick={() => setForm({ silencioMinSec: n.sec })}
+                                style={{
+                                  padding: "5px 12px", borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: "pointer",
+                                  border: `2px solid ${sel ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                                  background: sel ? `${BRAND.colors.primary}20` : BRAND.colors.white,
+                                  color: sel ? BRAND.colors.primaryDark : BRAND.colors.dark,
+                                }}
+                              >
+                                {n.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div style={{ fontSize: 12, color: BRAND.colors.dark, marginTop: 8, fontWeight: 600 }}>
+                          {cortes.length === 0
+                            ? "No encontré pausas para cortar con este nivel. Probá con \"Fuerte\"."
+                            : `${pausas} pausa${pausas === 1 ? "" : "s"} y ${muletillas} muletilla${muletillas === 1 ? "" : "s"} · ahorra ${duracionFinal.ahorroSec.toFixed(1)}s · el video pasa de ${formatSec(trimWin.durationSec)} a ${formatSec(duracionFinal.durationSec)}`}
+                        </div>
+                        {/* Pasó de verdad: un video casi todo música (8 palabras en
+                            52s) quedó en 1 segundo. Hace lo que se le pidió, pero
+                            sin este aviso parece un bug. */}
+                        {duracionFinal.ahorroSec > trimWin.durationSec * 0.5 && (
+                          <div style={{
+                            marginTop: 8, padding: "6px 10px", borderRadius: 6, fontSize: 11, lineHeight: 1.5,
+                            background: "#fff3e0", border: "1px solid #ffb74d", color: "#e65100", fontWeight: 600,
+                          }}>
+                            ⚠️ Esto saca más de la mitad del video. Si tiene música, ambiente o partes sin voz,
+                            esas partes cuentan como &ldquo;silencio&rdquo; y se van. Probá con &ldquo;Suave&rdquo; o dejalo apagado.
+                          </div>
+                        )}
+                        <div style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 4, lineHeight: 1.4 }}>
+                          Los tiempos que ves en los segmentos siguen siendo los del video original — el corte se aplica al final, en el preview y en el export.
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           )}
 
@@ -2311,7 +2411,7 @@ export default function NewVideoPage() {
                         background: `${BRAND.colors.primary}12`, border: `1px solid ${BRAND.colors.primary}55`,
                       }}>
                         <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.primaryDark, marginBottom: 4 }}>
-                          🎬 Tu video va a durar {formatSec(trimWin.durationSec)}
+                          🎬 Tu video va a durar {formatSec(duracionFinal.durationSec)}
                         </div>
                         <div style={{ fontSize: 11, color: BRAND.colors.dark, lineHeight: 1.5 }}>
                           {vs.length} segmentos en el panel de arriba ·{" "}

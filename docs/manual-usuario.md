@@ -463,6 +463,35 @@ El panel **"Recorte del video"** aparece **después** de subir el video, porque 
 
 Además de acortar el video, sirve para que un export pesado no falle por timeout: recortás el tramo que te interesa y renderizás sólo eso.
 
+#### ✂️ Quitar silencios y muletillas
+
+Dentro del mismo panel de recorte hay un check **"✂️ Quitar silencios y muletillas"**. Saca las
+pausas largas entre frases y los "eh", "mmm", y pega lo que queda de corrido (*jump cut*), que es el
+ritmo típico de Reels y TikTok.
+
+1. Tildá **✂️ Quitar silencios y muletillas**.
+2. Elegí el nivel:
+   - **Suave** — sólo pausas de 1 segundo o más. Conserva el ritmo natural.
+   - **Normal** — pausas de más de 0,6s. El más usado.
+   - **Fuerte** — casi todo el aire entre frases. Muy dinámico; puede sonar apurado.
+3. Abajo te dice cuántas pausas y muletillas encontró, cuántos segundos ahorra y cuánto va a durar el video.
+
+Los subtítulos, efectos y visuales del panel superior se acomodan solos al nuevo largo. Se combina con
+el recorte: primero se aplica el *Desde/Hasta* y después se sacan los silencios de ese tramo.
+
+> Los silencios se miden **en el audio** (no sólo en la transcripción), con un umbral que se adapta
+> al volumen de tu video. Así se cortan también las pausas que Whisper "tapa" estirando una palabra.
+
+> ⚠️ **Videos con música o ambiente:** esas partes sin voz cuentan como "silencio" y se van. Si el
+> corte se lleva más de la mitad del video, aparece un aviso naranja: probá con **Suave** o dejalo
+> apagado.
+
+> Los tiempos que ves en la lista de segmentos siguen siendo los del video original: el corte se
+> aplica al final, en el preview y en el export.
+
+Whisper a veces "limpia" las muletillas y no las escribe. Cuando pasa, igual se cortan si dejan una
+pausa suficientemente larga; si son muy cortas y pegadas a la voz, pueden quedar.
+
 ---
 
 ### Paso 5.56 (opcional): Audio en off

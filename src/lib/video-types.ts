@@ -11,6 +11,13 @@ export interface TranscriptionResult {
   text: string;        // full transcript
   duration: number;    // total video duration in seconds
   language: string;
+  // Silencios medidos en el AUDIO con ffmpeg (ver src/lib/silencios.ts). Los
+  // usa calcularCortes() además de los huecos entre palabras, porque Whisper
+  // a veces estira una palabra por encima de la pausa. Opcional: las
+  // transcripciones viejas (historial) no lo traen y se cortan sólo por palabras.
+  silencios?: { startSec: number; endSec: number }[];
+  silenciosUmbralDb?: number;
+  silenciosError?: string;   // por qué no se pudieron medir (no frena nada)
 }
 
 // ─── Effects ──────────────────────────────────────────────────────────────────
@@ -203,6 +210,10 @@ export interface VideoForm {
   // Ej: trimStartSec 20 + trimEndSec 50 → un clip de 30s.
   trimStartSec?: number;                 // default 0
   trimEndSec?: number;                   // default = duración total
+  // Quitar silencios y muletillas (jump cuts). Los cortes se derivan de la
+  // transcripción con calcularCortes() en video-trim.ts — no se guardan.
+  quitarSilencios?: boolean;             // default false
+  silencioMinSec?: number;               // pausa mínima que se corta, default 0.6
   // ─── Audio en off ─────────────────────────────────────────────────────────
   // Tu voz sigue sonando, pero en pantalla se ve el visual elegido en vez de tu
   // cara. Se puede aplicar a todo el video o sólo a ciertos tramos.

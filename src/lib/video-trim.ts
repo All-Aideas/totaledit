@@ -404,3 +404,279 @@ export function parseTime(input: string): number | null {
   const n = parseFloat(t);
   return Number.isNaN(n) ? null : n;
 }
+
+// ─── Quitar silencios y muletillas (jump cuts) ──────────────────────────────
+//
+// El recorte in/out saca UN tramo continuo. Esto saca varios pedazos del medio:
+// las pausas largas entre frases y las muletillas ("eh", "mmm") que Whisper
+// haya transcripto. Lo que queda se pega de corrido (jump cut), que es el
+// ritmo estándar de video corto.
+//
+// Los cortes se DERIVAN de la transcripción + el form (no se guardan), así
+// preview y export calculan exactamente lo mismo. Se aplican DESPUÉS del
+// recorte in/out, sobre la línea de tiempo ya corrida al nuevo cero.
+//
+// Ojo con una limitación de Whisper: suele "limpiar" las muletillas y no las
+// escribe. Cuando pasa, igual quedan como un hueco entre palabras, y si el
+// hueco es más largo que la pausa mínima, se corta como silencio.
+
+export type MotivoCorte = "silencio" | "muletilla";
+export interface Corte {
+  startSec: number;
+  endSec: number;
+  motivo: MotivoCorte;
+}
+
+/** Un pedazo que se conserva: [desdeSec, hastaSec) de la entrada → arranca en salidaSec del video final. */
+export interface Tramo {
+  desdeSec: number;
+  hastaSec: number;
+  salidaSec: number;
+}
+
+// Sólo sonidos de relleno puros. "este", "bueno", "o sea" también son palabras
+// con significado: cortarlas a ciegas rompe frases, así que no están.
+const MULETILLAS = new Set([
+  "eh", "ehh", "eeh", "ehm", "em", "emm", "mm", "mmm", "hmm", "mhm",
+  "um", "umm", "uh", "uhm", "ah", "ahh",
+]);
+/** Aire que se deja pegado a la voz a cada lado del corte, para que no suene mordido. */
+export const PAUSA_AIRE_SEC = 0.15;
+/** Un corte más corto que esto no se nota y sólo agrega un salto de imagen. */
+const CORTE_MIN_SEC = 0.25;
+export const SILENCIO_MIN_DEFAULT_SEC = 0.6;
+
+export function esMuletilla(palabra: string): boolean {
+  const limpia = palabra
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z]/g, "");
+  return limpia.length > 0 && MULETILLAS.has(limpia);
+}
+
+function fusionarCortes(cortes: Corte[], total: number): Corte[] {
+  const saneados = cortes
+    .map((c) => ({ ...c, startSec: Math.max(0, c.startSec), endSec: Math.min(total, c.endSec) }))
+    .filter((c) => c.endSec - c.startSec >= CORTE_MIN_SEC)
+    .sort((a, b) => a.startSec - b.startSec);
+  const out: Corte[] = [];
+  for (const c of saneados) {
+    const ultimo = out[out.length - 1];
+    if (ultimo && c.startSec <= ultimo.endSec) {
+      ultimo.endSec = Math.max(ultimo.endSec, c.endSec);
+      if (c.motivo === "muletilla") ultimo.motivo = "muletilla";
+    } else {
+      out.push({ ...c });
+    }
+  }
+  return out.map((c) => ({ ...c, startSec: +c.startSec.toFixed(3), endSec: +c.endSec.toFixed(3) }));
+}
+
+/**
+ * Qué pedazos se sacan, en segundos del video ORIGINAL.
+ * Vacío si la opción está apagada o no hay palabras con timestamps.
+ */
+export function calcularCortes(
+  transcription: Pick<TranscriptionResult, "words" | "duration" | "silencios">,
+  form: Pick<VideoForm, "quitarSilencios" | "silencioMinSec">,
+): Corte[] {
+  if (!form.quitarSilencios) return [];
+  const total = Math.max(0, transcription.duration || 0);
+  const palabras = [...(transcription.words ?? [])].sort((a, b) => a.start - b.start);
+  if (palabras.length === 0 || total === 0) return [];
+
+  const minPausa = Math.max(0.2, form.silencioMinSec ?? SILENCIO_MIN_DEFAULT_SEC);
+  const habladas = palabras.filter((w) => !esMuletilla(w.word));
+  const muletillas = palabras.filter((w) => esMuletilla(w.word));
+  if (habladas.length === 0) return [];
+
+  const cortes: Corte[] = [];
+  const contieneMuletilla = (desde: number, hasta: number) =>
+    muletillas.some((mu) => mu.start >= desde - 0.01 && mu.end <= hasta + 0.01);
+
+  // Silencio al principio y al final del video.
+  if (habladas[0].start >= minPausa) {
+    cortes.push({ startSec: 0, endSec: habladas[0].start - PAUSA_AIRE_SEC, motivo: contieneMuletilla(0, habladas[0].start) ? "muletilla" : "silencio" });
+  }
+  const ultima = habladas[habladas.length - 1];
+  if (total - ultima.end >= minPausa) {
+    cortes.push({ startSec: ultima.end + PAUSA_AIRE_SEC, endSec: total, motivo: contieneMuletilla(ultima.end, total) ? "muletilla" : "silencio" });
+  }
+
+  // Pausas entre palabras. Si en el medio hay una muletilla, el hueco entre
+  // las palabras "de verdad" la incluye, así que se va con la pausa.
+  for (let i = 0; i < habladas.length - 1; i++) {
+    const fin = habladas[i].end;
+    const sig = habladas[i + 1].start;
+    if (sig - fin >= minPausa) {
+      cortes.push({
+        startSec: fin + PAUSA_AIRE_SEC,
+        endSec: sig - PAUSA_AIRE_SEC,
+        motivo: contieneMuletilla(fin, sig) ? "muletilla" : "silencio",
+      });
+    }
+  }
+
+  // Muletillas pegadas a la voz (sin pausa larga alrededor): se saca sólo el sonido.
+  for (const mu of muletillas) {
+    cortes.push({ startSec: mu.start, endSec: mu.end, motivo: "muletilla" });
+  }
+
+  // Silencios medidos en el audio: atrapan las pausas que Whisper tapó
+  // estirando una palabra. El audio es la verdad sobre "acá no suena nada";
+  // el umbral ya es adaptativo al volumen de este video (loudnorm).
+  for (const s of transcription.silencios ?? []) {
+    if (s.endSec - s.startSec < minPausa) continue;
+    const desde = s.startSec <= 0.01 ? 0 : s.startSec + PAUSA_AIRE_SEC;
+    const hasta = s.endSec >= total - 0.01 ? total : s.endSec - PAUSA_AIRE_SEC;
+    cortes.push({ startSec: desde, endSec: hasta, motivo: contieneMuletilla(s.startSec, s.endSec) ? "muletilla" : "silencio" });
+  }
+
+  return fusionarCortes(cortes, total);
+}
+
+/** Pasa los cortes al tiempo de la ventana de trim (recortados y corridos al nuevo cero). */
+export function cortesEnVentana(cortes: Corte[], win: { startSec: number; endSec: number }): Corte[] {
+  return fusionarCortes(
+    cortes
+      .map((c) => ({ ...c, startSec: Math.max(c.startSec, win.startSec) - win.startSec, endSec: Math.min(c.endSec, win.endSec) - win.startSec }))
+      .filter((c) => c.endSec > c.startSec),
+    win.endSec - win.startSec,
+  );
+}
+
+/** Lo que queda entre cortes, con dónde arranca cada pedazo en el video final. */
+export function tramosConservados(cortes: Corte[], duracionSec: number): Tramo[] {
+  const tramos: Tramo[] = [];
+  let cursor = 0;
+  let salida = 0;
+  for (const c of cortes) {
+    if (c.startSec > cursor) {
+      tramos.push({ desdeSec: cursor, hastaSec: c.startSec, salidaSec: +salida.toFixed(3) });
+      salida += c.startSec - cursor;
+    }
+    cursor = Math.max(cursor, c.endSec);
+  }
+  if (duracionSec > cursor) tramos.push({ desdeSec: cursor, hastaSec: duracionSec, salidaSec: +salida.toFixed(3) });
+  return tramos;
+}
+
+/** Segundo de entrada → segundo del video final. Un instante dentro de un corte colapsa al punto de pegado. */
+export function mapearTiempo(t: number, tramos: Tramo[]): number {
+  if (tramos.length === 0) return 0;
+  for (const tr of tramos) {
+    if (t < tr.desdeSec) return tr.salidaSec;               // cae en un corte (o antes del primero)
+    if (t <= tr.hastaSec) return +(tr.salidaSec + (t - tr.desdeSec)).toFixed(3);
+  }
+  const ult = tramos[tramos.length - 1];
+  return +(ult.salidaSec + (ult.hastaSec - ult.desdeSec)).toFixed(3);
+}
+
+/** Un segmento del panel de arriba que quedó más corto que esto parpadea: se funde con el anterior. */
+const VISUAL_MIN_TRAS_CORTE_SEC = 0.6;
+
+/**
+ * Aplica los cortes (ya en tiempo de la ventana) a transcripción, análisis y
+ * form. Devuelve también los tramos, que la composición usa para armar el
+ * video y el audio del speaker a pedazos.
+ */
+export function aplicarCortes<F extends Pick<VideoForm, "voiceOverRanges">>(
+  transcription: TranscriptionResult,
+  analysis: VideoAnalysis,
+  form: F,
+  cortes: Corte[],
+): { transcription: TranscriptionResult; analysis: VideoAnalysis; form: F; tramos: Tramo[]; duracionSec: number } {
+  const duracion = transcription.duration;
+  const tramos = tramosConservados(cortes, duracion);
+  if (cortes.length === 0) {
+    return { transcription, analysis, form, tramos, duracionSec: duracion };
+  }
+  const final = tramos.reduce((a, t) => a + (t.hastaSec - t.desdeSec), 0);
+  const m = (t: number) => mapearTiempo(t, tramos);
+  // Sólo desaparece del subtítulo la palabra que quedó ENTERA adentro de un
+  // corte (las muletillas). Una palabra que Whisper estiró sobre una pausa
+  // cortada por el audio se conserva, con su final pegado al corte.
+  const enteraEnCorte = (s: number, e: number) => cortes.some((c) => s >= c.startSec - 0.01 && e <= c.endSec + 0.01);
+
+  const words = transcription.words
+    .filter((w) => !enteraEnCorte(w.start, w.end))
+    .map((w) => ({ ...w, start: m(w.start), end: m(w.end) }))
+    .filter((w) => w.end > w.start);
+
+  const effects: VideoEffect[] = analysis.effects
+    .map((e): VideoEffect | null => {
+      if (e.startSec === e.endSec) {
+        const t = m(e.startSec);
+        return { ...e, startSec: t, endSec: t };
+      }
+      const s = m(e.startSec);
+      const f = m(e.endSec);
+      return f - s >= 0.05 ? { ...e, startSec: s, endSec: f } : null;
+    })
+    .filter((e): e is VideoEffect => e !== null);
+
+  let topVisuals: TopVisual[] | undefined;
+  if (analysis.topVisuals) {
+    const mapeados = [...analysis.topVisuals]
+      .sort((a, b) => a.atSec - b.atSec)
+      .map((v) => {
+        const s = m(v.atSec);
+        const f = m(v.atSec + v.durationSec);
+        return { ...v, atSec: s, durationSec: +(f - s).toFixed(3) };
+      })
+      .filter((v) => v.durationSec > 0.001);
+    // Los que quedaron cortitos (eran casi todo silencio) se funden con el anterior.
+    const fundidos: TopVisual[] = [];
+    for (const v of mapeados) {
+      const prev = fundidos[fundidos.length - 1];
+      if (v.durationSec < VISUAL_MIN_TRAS_CORTE_SEC && prev) {
+        prev.durationSec = +(v.atSec + v.durationSec - prev.atSec).toFixed(3);
+      } else {
+        fundidos.push({ ...v });
+      }
+    }
+    topVisuals = fundidos;
+  }
+
+  const assetPlacements: AssetPlacement[] | undefined = analysis.assetPlacements
+    ?.map((p) => {
+      const s = m(p.atSec);
+      const f = m(p.atSec + p.durationSec);
+      return { ...p, atSec: s, durationSec: +(f - s).toFixed(3) };
+    })
+    .filter((p) => p.durationSec >= 0.3);
+
+  const splitScreenAt = analysis.splitScreenAt?.map(m);
+
+  const voiceOverRanges = form.voiceOverRanges
+    ?.map((r) => ({ ...r, startSec: m(r.startSec), endSec: m(r.endSec) }))
+    .filter((r) => r.endSec - r.startSec >= 0.3);
+
+  return {
+    transcription: {
+      ...transcription,
+      words,
+      duration: +final.toFixed(3),
+      text: words.length > 0 ? words.map((w) => w.word).join(" ").trim() : transcription.text,
+    },
+    analysis: { ...analysis, effects, topVisuals, assetPlacements, splitScreenAt },
+    form: { ...form, voiceOverRanges },
+    tramos,
+    duracionSec: +final.toFixed(3),
+  };
+}
+
+/**
+ * Duración final del video: ventana de trim menos lo que sacan los cortes.
+ * La usan Root.tsx (export) y el Player (preview), así duran lo mismo.
+ */
+export function getDuracionFinal(
+  transcription: Pick<TranscriptionResult, "words" | "duration" | "silencios">,
+  form: Pick<VideoForm, "trimStartSec" | "trimEndSec" | "quitarSilencios" | "silencioMinSec">,
+): { durationSec: number; cortes: Corte[]; ahorroSec: number } {
+  const win = getTrimWindow(transcription, form);
+  const cortes = cortesEnVentana(calcularCortes(transcription, form), win);
+  const ahorro = cortes.reduce((a, c) => a + (c.endSec - c.startSec), 0);
+  return { durationSec: Math.max(1, +(win.durationSec - ahorro).toFixed(3)), cortes, ahorroSec: +ahorro.toFixed(3) };
+}
