@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateWithImages } from "@/lib/gemini";
+import { generateWithImages } from "@/lib/ia";
 
 export async function POST(req: NextRequest) {
   const { slides, platform } = await req.json() as {

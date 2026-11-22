@@ -45,7 +45,7 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 - Tailwind + estilos inline con `BRAND` constants (`src/lib/brand.ts`)
 - Remotion `@remotion/player` (preview) + `@remotion/bundler` + `@remotion/renderer` (export MP4 server-side) + `@remotion/gif` (GIFs animados)
 - Recorte in/out en `src/lib/video-trim.ts` — funciones puras compartidas por preview y export. **Si tocás timestamps, correr `npm run qa`**: tiene 15 casos sobre esto
-- Gemini `3.8-flash` → `3.6-flash` → `flash-latest` → `3.5-flash-lite` fallback chain (`src/lib/gemini.ts`)
+- **IA de texto: Claude** (`src/lib/ia.ts`, modelo `CLAUDE_MODEL` o `claude-opus-5-5`). Si no hay `ANTHROPIC_API_KEY` o Claude falla, cae a Gemini `3.8-flash` → `3.6-flash` → `flash-latest` → `3.5-flash-lite` (`src/lib/gemini.ts`). **Las rutas importan `generateJSON` de `@/lib/ia`, nunca de `@/lib/gemini`**
 - Imágenes IA: `generateImage()` en `src/lib/gemini.ts` (chain `3.1-flash-image` → `2.5-flash-image`) — **requiere facturación**
 - Whisper en Groq API para transcripción de video ultra rápida (extrae audio localmente con ffmpeg)
 - JSON local en `data/` (`history.json`, `brandkits.json`)
@@ -68,7 +68,9 @@ Cualquier página nueva user-facing **debe incluir** un link a `/video/new#guia-
 ## 🔌 Variables de entorno (`.env.local`)
 
 ```env
-GEMINI_API_KEY=
+ANTHROPIC_API_KEY=   # IA de texto (Claude) + búsqueda de material oficial
+CLAUDE_MODEL=        # opcional — vacío = claude-opus-5-5
+GEMINI_API_KEY=      # opcional con Claude: respaldo de texto + imágenes IA
 UNSPLASH_ACCESS_KEY=
 GROQ_API_KEY=
 PEXELS_API_KEY=      # opcional — videos de stock del panel superior
@@ -81,6 +83,18 @@ REMOTION_CONCURRENCY= # opcional — sólo para experimentar; vacío = default d
 las imágenes de Gemini). `intentarStock()` prueba Pexels primero (mejor catálogo vertical) y cae a
 Pixabay si Pexels no trae clip; sin ninguna de las dos, la estrategia 🎬 queda apagada y el resto
 funciona igual. Pixabay exige cachear cada búsqueda 24h (`pixabayCache`) — no lo saques.
+
+## 🏢 Material oficial (`src/lib/media-oficial.ts`)
+
+Estrategia "oficial": para algo NOMBRADO (producto, modelo de IA, app, lanzamiento), Claude con
+`web_search_20260209` sólo elige la página oficial (devuelve URLs, es barato); después esta máquina baja
+el HTML y saca lo que la página declara: video (og:video, `<video>`, URLs .mp4) → GIF → og:image.
+La lectura del HTML (`candidatosEnHtml`, en `red.ts`) es pura y no usa IA a propósito.
+- El HTML minificado escribe atributos SIN comillas (`property=og:image`, pasó con deepmind.google):
+  el parser de atributos tiene que aceptarlos. `npm run qa` tiene el caso.
+- Todo lo bajado pasa por `urlPublica()` (bloquea destinos internos, también después de un redirect).
+- Tope `MAX_OFICIAL=6` por video y timeout de segmento de 75s: cada búsqueda cuesta saldo de Claude.
+- YouTube no sirve (no es un archivo). Si no hay nada, cae a imagen IA, nunca a stock.
 
 ## ✂️ Quitar silencios y muletillas (jump cuts)
 

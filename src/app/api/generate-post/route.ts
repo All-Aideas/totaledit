@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateJSON } from "@/lib/gemini";
+import { generateJSON } from "@/lib/ia";
 import { buildPostPrompt } from "@/lib/prompts";
 import type { PostForm, GeneratedPost } from "@/lib/types";
 import { z } from "zod";

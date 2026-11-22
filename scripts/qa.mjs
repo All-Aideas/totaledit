@@ -125,9 +125,11 @@ const GEMINI_MODELS = {
   image: ["gemini-3.1-flash-image", "gemini-2.5-flash-image"],
 };
 
-async function checkGemini(key) {
+async function checkGemini(key, hayClaude = false) {
   if (!key) {
-    fail("GEMINI_API_KEY presente", "Falta en .env.local — sin esto no anda ni el texto ni las imágenes.");
+    // Con Claude, Gemini es sólo respaldo de texto + imágenes IA: sacarlo es válido.
+    if (hayClaude) warn("GEMINI_API_KEY presente", "No está — el texto lo hace Claude; la estrategia 🤖 Imagen IA queda apagada.");
+    else fail("GEMINI_API_KEY presente", "Falta en .env.local — y tampoco hay ANTHROPIC_API_KEY: no anda ni el texto ni las imágenes.");
     return;
   }
   pass("GEMINI_API_KEY presente", mask(key));
@@ -368,6 +370,34 @@ async function checkPixabay(key) {
     else pass("Pixabay: key válida", `${hits.length} clips con variante descargable`);
   } catch (e) {
     fail("Pixabay: key válida", short(e.message ?? e));
+  }
+}
+
+// ─── Claude (IA de texto principal + búsqueda de material oficial) ──────────
+// Opcional mientras exista GEMINI_API_KEY de respaldo; sin ninguna de las dos
+// no hay orquestador. Un mensaje mínimo cuesta fracciones de centavo.
+
+async function checkClaude(key, geminiKey, modelo = "claude-opus-5-5") {
+  if (!key) {
+    if (geminiKey) warn("ANTHROPIC_API_KEY presente", "Falta — el texto lo hace Gemini y la estrategia 🏢 Material oficial queda apagada.");
+    else fail("ANTHROPIC_API_KEY presente", "No hay ninguna IA de texto: cargá ANTHROPIC_API_KEY en .env.local (console.anthropic.com).");
+    return;
+  }
+  pass("ANTHROPIC_API_KEY presente", mask(key));
+  try {
+    const res = await fetchWithTimeout("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: modelo, max_tokens: 16, output_config: { effort: "low" }, messages: [{ role: "user", content: "Decí ok" }] }),
+    }, 60_000);
+    const body = await res.text();
+    if (res.status === 401) fail("Claude: key válida", "401 — la API key es inválida. Copiala de nuevo de console.anthropic.com.");
+    else if (res.status === 400 && /credit balance/i.test(body)) fail("Claude: key válida", "La key sirve pero no tiene saldo: cargá crédito en console.anthropic.com → Billing.");
+    else if (res.status === 429) warn("Claude: key válida", "429 — límite de uso. La key sirve.");
+    else if (!res.ok) fail("Claude: key válida", `HTTP ${res.status} — ${short(body)}`);
+    else pass("Claude: key válida", modelo);
+  } catch (e) {
+    fail("Claude: key válida", short(e.message ?? e));
   }
 }
 
@@ -883,6 +913,30 @@ async function checkTrimLogic() {
     }
     if (progresoPantalla(4.15, segs, "visual") <= 0 || progresoPantalla(4.15, segs, "visual") >= 1) return "la entrada no tiene rampa (salto brusco)";
   });
+
+  // ─── Material oficial: leer lo que declara una página (src/lib/red.ts) ──────
+  let red;
+  try {
+    red = await import("../src/lib/red.ts");
+  } catch (e) {
+    casos.push({ nombre: "importar red.ts", problema: short(e.message ?? e, 120) });
+  }
+  if (red) {
+    check("oficial: lee HTML minificado (atributos sin comillas)", () => {
+      // Caso real: deepmind.google escribe property=og:image, sin comillas.
+      const html = '<meta content="Project Astra" property=og:title><meta content="https://x.googleusercontent.com/a=w1200" property=og:image>' +
+        '<video class="v" autoplay loop muted><source src=https://storage.googleapis.com/m/astra__hero.mp4 type=video/mp4></video>';
+      const c = red.candidatosEnHtml(html, "https://deepmind.google/models/project-astra/");
+      if (c[0]?.tipo !== "video") return `el video del anuncio debería ir primero, quedó: ${JSON.stringify(c[0])}`;
+      if (!c.some((x) => x.tipo === "imagen")) return "no encontró og:image sin comillas";
+    });
+    check("oficial: resuelve rutas relativas y descarta destinos internos", () => {
+      const html = `<meta property="og:image" content="/img/hero.png"><video src="http://127.0.0.1/x.mp4"></video>`;
+      const c = red.candidatosEnHtml(html, "https://empresa.com/anuncio");
+      if (!c.some((x) => x.url === "https://empresa.com/img/hero.png")) return "no resolvió la ruta relativa contra la página";
+      if (c.some((x) => x.url.includes("127.0.0.1"))) return "dejó pasar un destino interno (SSRF)";
+    });
+  }
 
   // ─── Parsers de silencios del audio (src/lib/silencios.ts) ─────────────────
   let sil;
@@ -1444,8 +1498,11 @@ async function main() {
   }
   await checkFfmpeg();
 
+  group("Claude (IA de texto)");
+  await checkClaude(env.ANTHROPIC_API_KEY, env.GEMINI_API_KEY, env.CLAUDE_MODEL || undefined);
+
   group("Google Gemini");
-  await checkGemini(env.GEMINI_API_KEY);
+  await checkGemini(env.GEMINI_API_KEY, !!env.ANTHROPIC_API_KEY);
 
   group("Unsplash");
   await checkUnsplash(env.UNSPLASH_ACCESS_KEY);

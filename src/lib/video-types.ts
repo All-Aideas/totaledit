@@ -71,7 +71,7 @@ export interface AssetPlacement {
 
 // "stock" = clip de video de Pexels, referenciado por URL remota (no se descarga:
 // Remotion lo baja solo en el render).
-export type TopVisualKind = "asset" | "unsplash" | "imagen" | "stock" | "kinetic";
+export type TopVisualKind = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "kinetic";
 
 export interface TopVisual {
   atSec: number;          // segundo donde arranca este visual
@@ -152,7 +152,8 @@ export type VideoLayout = "split" | "single";
 
 // Estrategias para llenar el top panel del split-screen.
 // El usuario activa/desactiva cada una y el server alterna round-robin entre las activas.
-export type TopStrategy = "asset" | "unsplash" | "imagen" | "stock" | "kinetic";
+// "oficial" = material publicado por quien hizo lo que se nombra (ver media-oficial.ts).
+export type TopStrategy = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "kinetic";
 
 // Paletas pre-definidas que reemplazan a los colores del brand kit en el render.
 // "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel, o colores personalizados.

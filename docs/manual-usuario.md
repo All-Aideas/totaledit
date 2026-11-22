@@ -431,6 +431,64 @@ Límite: 100 MB por archivo.
 
 ---
 
+### Paso 5.544: La IA de texto es Claude (y Gemini queda de respaldo)
+
+Todo lo que escribe o decide la IA —qué va en cada segmento, el título, el caption, los hashtags,
+los carruseles— lo hace **Claude**. Gemini queda sólo como respaldo (si Claude no está o falla) y
+para generar imágenes con IA, porque Claude no genera imágenes.
+
+**Cómo se configura:**
+
+1. Entrá a [console.anthropic.com](https://console.anthropic.com/) con tu cuenta y cargá saldo en
+   **Billing** (la API se paga aparte de la suscripción de claude.ai).
+2. En **API Keys**, creá una key.
+3. Pegala en `.env.local` (no la pegues en el chat ni la subas a git):
+   ```
+   ANTHROPIC_API_KEY=tu_key_aca
+   ```
+4. Reiniciá `npm run dev` y corré `npm run qa`: el grupo **Claude** te dice si la key anda y si tiene saldo.
+
+**Gasto aproximado** con el modelo por defecto (Claude Opus 5.5), estimado, no medido todavía:
+- **USD 0,10-0,30 por video** para decidir los segmentos y escribir el texto (más largo el video, más).
+- **USD 0,05-0,10 por cada búsqueda de material oficial**, con un máximo de 6 por video.
+
+Con USD 20 son del orden de 30 a 100 videos, según cuánto material oficial uses. Para gastar menos,
+poné `CLAUDE_MODEL=claude-sonnet-5-5` en `.env.local` (la mitad de precio) o apagá 🏢 Material oficial
+en los videos donde no lo necesites. En console.anthropic.com → Usage ves el gasto real.
+
+> ¿Querés sacar Gemini del todo? Borrá `GEMINI_API_KEY` de `.env.local`. Todo sigue andando con
+> Claude; sólo se apaga la estrategia 🤖 Imagen IA.
+
+---
+
+### Paso 5.5445: 🏢 Material oficial — lo que publicó quien lo hizo
+
+Si en el video nombrás algo concreto —*"salió el modelo Astra de Google"*, una app, un producto
+nuevo, un evento— lo mejor que se puede mostrar es lo que publicó la propia empresa, no una foto de
+stock parecida ni una imagen inventada.
+
+Con la estrategia **🏢 Material oficial** activada:
+
+1. La IA detecta en qué segmentos nombrás algo así.
+2. Busca en la web la **página oficial** (el sitio, blog o anuncio de quien lo hizo; no notas de
+   terceros, ni Wikipedia, ni redes).
+3. De esa página toma el **video** que publica (si hay), si no un **GIF**, si no la **imagen oficial**
+   del anuncio.
+4. Arriba a la derecha aparece la fuente, por ejemplo *"Fuente: deepmind.google"*.
+
+Ejemplo real probado: la página de Project Astra de Google DeepMind trae su video de presentación
+(5 MB) y ése es el que se usa.
+
+- Si no encuentra nada descargable, **genera una imagen del tema** (nunca cae a stock genérico).
+- Para un segmento puntual: en *Corregir visuales* → **cambiar a → 🏢 Buscar material OFICIAL (web)**.
+- Necesita `ANTHROPIC_API_KEY` y usa saldo de Claude: como máximo **6 búsquedas por video**.
+- No sirve con YouTube: el video tiene que estar publicado como archivo en la página.
+
+> ⚠️ Es material de terceros. Para contar una novedad o reseñar un producto, mostrarlo con la fuente
+> es lo habitual; para una publicidad, revisá los derechos antes de publicar.
+
+---
+
 ### Paso 5.545 (opcional): Que salga a buscar videos solo (Pexels)
 
 Es una **estrategia más** del panel superior, al lado de Unsplash e Imagen IA: **🎬 Videos de stock**.

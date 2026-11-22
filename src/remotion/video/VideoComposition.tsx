@@ -918,7 +918,9 @@ function TopPanelDynamic({
 
   // ─── kind: stock (clip de Pexels por URL remota) ───────────────────────────
   // No se descarga previamente: Remotion baja el mp4 durante el render.
-  if (active.kind === "stock" && active.videoUrl) {
+  // "oficial" con video se ve igual que un clip de stock; con imagen, igual
+  // que una foto (más abajo). En los dos casos lleva el crédito de la fuente.
+  if ((active.kind === "stock" || active.kind === "oficial") && active.videoUrl) {
     return (
       <div
         style={{
@@ -950,7 +952,7 @@ function TopPanelDynamic({
   }
 
   // ─── kind: unsplash o imagen ───────────────────────────────────────────────
-  if ((active.kind === "unsplash" || active.kind === "imagen") && active.imageUrl) {
+  if ((active.kind === "unsplash" || active.kind === "imagen" || active.kind === "oficial") && active.imageUrl) {
     return (
       <div
         style={{
@@ -1001,7 +1003,7 @@ function TopPanelDynamic({
             {active.text.length > 80 ? active.text.slice(0, 78) + "…" : active.text}
           </div>
         )}
-        {active.kind === "unsplash" && active.credit && !showCaption && (
+        {(active.kind === "unsplash" || active.kind === "oficial") && active.credit && !showCaption && (
           <div style={{
             position: "absolute", top: 8, right: 12,
             fontSize: 11, color: "rgba(255,255,255,0.7)",

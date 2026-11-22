@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateJSON } from "@/lib/gemini";
+import { generateJSON } from "@/lib/ia";
 import type { TranscriptionResult, VideoAnalysis, VideoForm } from "@/lib/video-types";
 
 export async function POST(req: NextRequest) {

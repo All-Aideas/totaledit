@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateImage, generateJSON } from "@/lib/gemini";
+import { generateImage } from "@/lib/gemini";
+import { generateJSON } from "@/lib/ia";
+import { buscarMediaOficial } from "@/lib/media-oficial";
 import type {
   ExtraAssetMeta,
   SegmentDiagnostic,
@@ -54,8 +56,13 @@ function presupuestosPara(totalSegmentos: number) {
     maxAiImages: escalar(AI_IMAGES_RATIO, MAX_AI_IMAGES_CEIL, 5),
     maxUnsplashCalls: escalar(UNSPLASH_RATIO, MAX_UNSPLASH_CEIL, 10),
     maxPexelsCalls: escalar(PEXELS_RATIO, MAX_PEXELS_CEIL, 10),
+    // Cada búsqueda oficial es una llamada a Claude con búsqueda web (cuesta
+    // plata de verdad): techo bajo y fijo, no escala con el largo del video.
+    maxOficial: Math.min(MAX_OFICIAL, Math.max(2, Math.ceil(totalSegmentos * 0.15))),
   };
 }
+
+const MAX_OFICIAL = 6;
 
 /**
  * Cuántos segmentos le convienen a un video de esta duración, apuntando a
@@ -279,6 +286,7 @@ async function orquestar(
         case "stock": return `  · "stock" — buscar un VIDEO de stock (Pexels / Pixabay). Bueno para acción, ambiente y movimiento`;
         case "unsplash": return `  · "unsplash" — buscar una FOTO real (Unsplash). Bueno para escenas y objetos comunes`;
         case "imagen": return `  · "imagen" — GENERAR una imagen con IA. Es la única que puede ilustrar algo específico o abstracto (un modelo científico, una persona nombrada, un diagrama)`;
+        case "oficial": return `  · "oficial" — buscar en la web la página OFICIAL de algo que se NOMBRA (un producto, un modelo de IA, una app, una empresa, un lanzamiento, un evento) y mostrar el video, GIF o imagen que publicó quien lo hizo`;
         case "kinetic": return `  · "kinetic" — mostrar la frase con tipografía animada, sin imagen`;
       }
     })
@@ -340,7 +348,14 @@ ${reglaMaterialPropio}
    de osciladores, porque "synchronization" les devolvió eso. Ante la duda de si existe stock
    realmente relacionado, elegí "imagen": generarla siempre da algo relevante, buscarla no.
 
-3. ACCIÓN Y AMBIENTE GENÉRICOS → "stock". Reservalo para lo que CUALQUIER banco de stock tiene de
+${disponibles.includes("oficial") ? `2b. ALGO CON NOMBRE PROPIO QUE TIENE PÁGINA OFICIAL → "oficial". Si el segmento NOMBRA un producto,
+   modelo de IA, app, empresa, lanzamiento o evento concreto ("salió el modelo Astra de Google",
+   "Claude Opus 5.5", "el nuevo iPhone", "la Copa América"), lo mejor es lo que publicó quien lo
+   hizo. En "tema" poné el nombre EXACTO y de quién es (ej. "Astra, modelo de IA de Google"). No lo
+   uses para conceptos genéricos ni para personas sin un anuncio concreto. Como máximo ${MAX_OFICIAL}
+   segmentos por video: elegí los momentos donde se presenta o se nombra por primera vez.
+
+` : ""}3. ACCIÓN Y AMBIENTE GENÉRICOS → "stock". Reservalo para lo que CUALQUIER banco de stock tiene de
    sobra: gente caminando, una ciudad, manos escribiendo, un laboratorio genérico, olas del mar. Si
    dudás entre "esto seguro que existe en Pexels" y "esto es muy específico de lo que estoy
    diciendo", andá con la duda: usá "imagen".
@@ -360,7 +375,8 @@ REGLAS:
 - "caption" en español rioplatense, sin emojis.
 - Nada de texto, letras ni logos dentro de las imágenes generadas.`;
 
-  const res = await generateJSON<{ ideas: SegmentIdea[] }>(prompt);
+  // "medium": acá la IA decide de verdad qué va en cada momento del video.
+  const res = await generateJSON<{ ideas: SegmentIdea[] }>(prompt, { effort: "medium" });
   const ideas = res?.ideas ?? [];
 
   const idsValidos = new Set(extraAssets.map((a) => a.id));
@@ -597,7 +613,7 @@ export async function POST(req: NextRequest) {
   // descarta ACÁ y se reporta, en vez de fallar segmento por segmento.
   const requested: TopStrategy[] = strategies?.length
     ? strategies
-    : ["asset", "unsplash", "imagen", "stock", "kinetic"];
+    : ["asset", "unsplash", "imagen", "stock", "oficial", "kinetic"];
 
   const descartadas: string[] = [];
   const active = requested.filter((s) => {
@@ -617,6 +633,10 @@ export async function POST(req: NextRequest) {
       descartadas.push("🎬 Videos de stock: falta PEXELS_API_KEY o PIXABAY_API_KEY en .env.local (las dos son gratis)");
       return false;
     }
+    if (s === "oficial" && !process.env.ANTHROPIC_API_KEY) {
+      descartadas.push("🏢 Material oficial: falta ANTHROPIC_API_KEY en .env.local (busca en la web con Claude)");
+      return false;
+    }
     return true;
   });
   const pool: TopStrategy[] = active.length > 0 ? active : ["kinetic"];
@@ -627,9 +647,10 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     return NextResponse.json(
       {
-        error: "Error orquestando los visuales con Gemini",
+        error: "Error orquestando los visuales con la IA",
         detail: String(e),
-        hint: "Falló la llamada que decide qué va en cada segmento. Revisá GEMINI_API_KEY y la quota; el front va a usar texto animado de respaldo.",
+        funcion: "orquestar",
+        hint: "Falló la llamada que decide qué va en cada segmento. Revisá ANTHROPIC_API_KEY (o GEMINI_API_KEY) y el saldo; el front va a usar texto animado de respaldo.",
       },
       { status: 500 }
     );
@@ -644,7 +665,8 @@ export async function POST(req: NextRequest) {
   // en vez de ser un número fijo (ver presupuestosPara arriba). Sin esto, un
   // video con muchos segmentos agotaba los topes fijos a la mitad y el resto
   // caía todo a texto animado.
-  const { maxAiImages, maxUnsplashCalls, maxPexelsCalls } = presupuestosPara(segments.length);
+  const { maxAiImages, maxUnsplashCalls, maxPexelsCalls, maxOficial } = presupuestosPara(segments.length);
+  let oficialUsed = 0;
 
   async function intentarUnsplash(query: string): ReturnType<typeof fetchUnsplash> {
     if (unsplashUsed >= maxUnsplashCalls) {
@@ -693,6 +715,7 @@ export async function POST(req: NextRequest) {
   // fue justamente cómo se colgó: un solo segmento tardando minutos bloqueaba
   // la respuesta completa, porque Promise.all espera al más lento de todos.
   const SEGMENT_TIMEOUT_MS = 40_000;
+  const SEGMENT_TIMEOUT_OFICIAL_MS = 75_000;
 
   // Todo lo que sigue —resolver cada segmento, colocar el material huérfano,
   // armar la respuesta— vivía SIN protección: si algo tiraba una excepción acá
@@ -708,6 +731,9 @@ export async function POST(req: NextRequest) {
   const topVisuals = await Promise.all(
     segments.map((seg, i) => {
       const trabajo = resolverSegmento(seg, i);
+      // La búsqueda oficial encadena búsqueda web + bajar la página + verificar
+      // el archivo: necesita más aire que una foto de Unsplash.
+      const techo = ideas[i]?.tratamiento === "oficial" ? SEGMENT_TIMEOUT_OFICIAL_MS : SEGMENT_TIMEOUT_MS;
       const timeout = new Promise<TopVisual>((resolve) => {
         setTimeout(() => {
           const idea = ideas[i];
@@ -717,9 +743,9 @@ export async function POST(req: NextRequest) {
             kind: "kinetic",
             text: idea?.caption || seg.text,
             importancia: idea?.importancia,
-            razon: `Este segmento tardó más de ${SEGMENT_TIMEOUT_MS / 1000}s (probablemente una API externa lenta) y quedó en texto animado para no trabar el resto del video.`,
+            razon: `Este segmento tardó más de ${techo / 1000}s (probablemente una API externa lenta) y quedó en texto animado para no trabar el resto del video.`,
           });
-        }, SEGMENT_TIMEOUT_MS);
+        }, techo);
       });
       return Promise.race([trabajo, timeout]);
     })
@@ -804,6 +830,35 @@ export async function POST(req: NextRequest) {
         return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
       }
       motivos.push(foto.motivo);
+      return cerrar(base);
+    }
+
+    if (kind === "oficial") {
+      const tema = idea.tema || idea.query;
+      if (oficialUsed >= maxOficial) {
+        motivos.push(`tope de ${maxOficial} búsquedas oficiales por video (cada una cuesta saldo de Claude)`);
+      } else {
+        oficialUsed++;
+        const oficial = await buscarMediaOficial(tema, seg.text);
+        if (oficial.ok) {
+          const m = oficial.valor;
+          return cerrar({
+            ...base,
+            kind: "oficial",
+            ...(m.tipo === "video" ? { videoUrl: m.url, clipOffsetSec: 0 } : { imageUrl: m.url }),
+            query: tema,
+            credit: m.credito,
+          });
+        }
+        motivos.push(oficial.motivo);
+      }
+      // Sin material oficial: algo generado sobre el tema sigue siendo más fiel
+      // que una foto de stock con una etiqueta parecida.
+      if (pool.includes("imagen") && aiUsed < maxAiImages) {
+        const imagen = await generateAiImage(idea.imagePrompt, aiUsed++);
+        if (imagen.ok) return cerrar({ ...base, kind: "imagen", imageUrl: imagen.valor, query: idea.imagePrompt });
+        motivos.push(imagen.motivo);
+      }
       return cerrar(base);
     }
 

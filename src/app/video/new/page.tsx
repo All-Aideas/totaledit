@@ -32,7 +32,7 @@ const defaultForm: VideoForm = {
   layout: "split",
   subtitleStyle: "word-by-word",
   effects: ["zoom", "bw", "highlight"],
-  topStrategies: ["asset", "stock", "unsplash", "imagen", "kinetic"],
+  topStrategies: ["asset", "stock", "oficial", "unsplash", "imagen", "kinetic"],
   showWatermark: true,
   palette: "allAideas",
   showLowerThird: false,
@@ -95,6 +95,7 @@ const STRATEGY_LABEL: Record<TopStrategy, string> = {
   unsplash: "🌄 Unsplash (foto real buscada en internet)",
   imagen: "🤖 Gemini Imagen (imagen generada por IA)",
   stock: "🎬 Videos de stock (Pexels + Pixabay, gratis)",
+  oficial: "🏢 Material oficial (lo que publicó quien lo hizo)",
   kinetic: "✨ Texto animado (frase con tipografía cinética)",
 };
 
@@ -105,6 +106,7 @@ const STRATEGY_HELP: Record<TopStrategy, string> = {
   unsplash: "La IA busca en Unsplash (banco de fotos gratis) una imagen real relacionada con lo que estás diciendo en ese segmento.",
   imagen: "La IA (Gemini Imagen) genera una imagen original a partir del texto del segmento. Útil cuando no hay foto stock buena.",
   stock: "Busca en Pexels un VIDEO corto relacionado con lo que estás diciendo y lo recorta al largo del segmento. Si Pexels no encuentra nada, prueba en Pixabay antes de caer a foto. Es gratis y no consume créditos de IA. Necesita PEXELS_API_KEY y/o PIXABAY_API_KEY en .env.local.",
+  oficial: "Cuando nombrás algo concreto (\"salió el modelo Astra de Google\", una app, un producto, un evento), la IA busca en la web la página OFICIAL y usa el video, GIF o imagen que publicó quien lo hizo. Si no encuentra, genera una imagen. Usa saldo de Claude: necesita ANTHROPIC_API_KEY en .env.local.",
   kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras estrategias fallan, esta es el fallback seguro.",
 };
 
@@ -1449,6 +1451,21 @@ export default function NewVideoPage() {
               </ul>
             </div>
 
+            {/* Material oficial */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🏢 Material oficial (lo que publicó quien lo hizo)
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Si en el video nombrás algo concreto —&ldquo;salió el modelo Astra de Google&rdquo;, una app, un producto, un evento— la IA busca en la web su <strong>página oficial</strong> y usa el <strong>video, GIF o imagen</strong> que publicó la propia empresa.</li>
+                <li>Prioriza video, después GIF, después la imagen oficial del anuncio. Arriba a la derecha aparece la fuente (ej. &ldquo;Fuente: deepmind.google&rdquo;).</li>
+                <li>Si no encuentra nada descargable, genera una imagen del tema; nunca pone una foto de stock que no tenga que ver.</li>
+                <li>Se activa con la estrategia <strong>🏢 Material oficial</strong> o, en un segmento puntual, con &ldquo;cambiar a → Buscar material OFICIAL&rdquo;.</li>
+                <li>Usa saldo de Claude (<code>ANTHROPIC_API_KEY</code>): como máximo 6 búsquedas por video.</li>
+                <li>Es material de terceros: para reseñar o contar una novedad está bien citarlo con la fuente; para publicidad, revisá los derechos.</li>
+              </ul>
+            </div>
+
             {/* Pantalla por segmento */}
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -1515,7 +1532,7 @@ export default function NewVideoPage() {
                 <li><strong>Abrí una terminal nueva</strong> y ubicate en el proyecto:
                   <pre style={{ background: BRAND.colors.lightGray, padding: 8, borderRadius: 6, fontSize: 12, marginTop: 4 }}>cd C:\Users\riat8\OneDrive\Documents\Totaledit</pre>
                 </li>
-                <li><strong>Verificá <code>.env.local</code></strong> — debe tener <code>GROQ_API_KEY</code> y <code>GEMINI_API_KEY</code> seteadas (sin espacios, sin comillas).</li>
+                <li><strong>Verificá <code>.env.local</code></strong> — debe tener <code>GROQ_API_KEY</code> y <code>ANTHROPIC_API_KEY</code> (o <code>GEMINI_API_KEY</code> de respaldo) seteadas (sin espacios, sin comillas).</li>
                 <li><strong>Levantá el server</strong>:
                   <pre style={{ background: BRAND.colors.lightGray, padding: 8, borderRadius: 6, fontSize: 12, marginTop: 4 }}>npm run dev</pre>
                 </li>
@@ -1542,7 +1559,7 @@ export default function NewVideoPage() {
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>localhost:3000 no carga</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Otro proyecto está usando el puerto. Cerrá otras terminales con <code>npm run dev</code> y reintentá. O cambiá el puerto: <code>npm run dev -- -p 3001</code>.</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“GROQ_API_KEY no configurado”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Faltó setear la key en <code>.env.local</code>. Pegala y reiniciá <code>npm run dev</code>.</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Trabado en “🎙️ Transcribiendo”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Probablemente Groq tardó o se cortó. Refrescá y reintentá. Si persiste, mirá la consola del navegador (F12).</td></tr>
-                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“Error analizando con Gemini”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Cuota de Gemini agotada o <code>GEMINI_API_KEY</code> mal seteada.</td></tr>
+                  <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>“Error analizando” / “orquestando los visuales”</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Claude sin saldo o <code>ANTHROPIC_API_KEY</code> mal seteada (si no hay key de Claude, cuota de Gemini agotada).</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Imágenes IA con naranjas raros</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Ya forzamos paleta oficial (#FFA800 / #FF6F00) en el prompt. Si insiste, regenerá una vez más; el modelo de imagen es estocástico.</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>El panel de arriba muestra siempre lo mismo</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Los visuales no se generaron y cayó al título animado. Tocá <strong>🔁 Regenerar visuales del top</strong>. Si sigue, corré <code>npm run qa</code> en la terminal.</td></tr>
                   <tr><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>Las imágenes IA dan error de cuota</td><td style={{ padding: 6, borderBottom: `1px solid ${BRAND.colors.lightGray}` }}>La generación de imágenes de Gemini no entra en el plan gratuito. Hay que habilitar facturación en Google Cloud. Mientras tanto usa Unsplash solo.</td></tr>
@@ -2316,7 +2333,7 @@ export default function NewVideoPage() {
                 Cada vez que decís una frase distinta, el panel de arriba muestra algo nuevo. Acá decidís de dónde puede sacar ese contenido (podés activar varias y se alternan).
               </p>
               <div className="flex flex-wrap gap-2 mt-2">
-                {(["asset", "unsplash", "imagen", "stock", "kinetic"] as const).map((s) => {
+                {(["asset", "unsplash", "imagen", "stock", "oficial", "kinetic"] as const).map((s) => {
                   const active = (form.topStrategies ?? []).includes(s);
                   return (
                     <button
@@ -2431,7 +2448,7 @@ export default function NewVideoPage() {
                       contar segmentos a mano. */}
                   {(() => {
                     const vs = project.analysis!.topVisuals!;
-                    const conVideo = vs.filter((v) => v.kind === "stock" || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind === "video")).length;
+                    const conVideo = vs.filter((v) => v.kind === "stock" || (v.kind === "oficial" && !!v.videoUrl) || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind === "video")).length;
                     const conImagen = vs.filter((v) => v.imageUrl || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind !== "video")).length;
                     const soloTexto = vs.filter((v) => v.kind === "kinetic").length;
                     const cubierto = vs.reduce((a, v) => a + v.durationSec, 0);
@@ -2484,7 +2501,7 @@ export default function NewVideoPage() {
                       const esGifSubido = localAsset?.kind === "gif";
                       // El preview va en <video> tanto para un archivo subido como
                       // para un clip de stock.
-                      const previewEsVideo = esVideoSubido || v.kind === "stock";
+                      const previewEsVideo = esVideoSubido || v.kind === "stock" || (v.kind === "oficial" && !v.imageUrl && !!v.videoUrl);
                       const clipDuration = localAsset?.durationSec ?? 0;
                       const currentOffset = v.clipOffsetSec ?? 0;
                       const kindLabel = v.kind === "asset"
@@ -2492,6 +2509,7 @@ export default function NewVideoPage() {
                         : v.kind === "unsplash" ? "🌄 Unsplash"
                         : v.kind === "imagen" ? "🤖 IA"
                         : v.kind === "stock" ? "🎬 Video de stock"
+                        : v.kind === "oficial" ? (v.videoUrl ? "🏢 Video oficial" : "🏢 Imagen oficial")
                         : "✨ Texto";
                       return (
                         <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: 8, background: BRAND.colors.white, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}` }}>
@@ -2557,6 +2575,7 @@ export default function NewVideoPage() {
                                 <option value="">{rehaciendoIdx === i ? "⏳ buscando…" : "elegir…"}</option>
                                 <option value="stock">🎬 Buscar VIDEO en internet (Pexels)</option>
                                 <option value="unsplash">🌄 Buscar FOTO en internet (Unsplash)</option>
+                                <option value="oficial">🏢 Buscar material OFICIAL (web)</option>
                                 <option value="imagen">🤖 Generar imagen con IA</option>
                                 <option value="kinetic">✨ Texto animado</option>
                                 {extraAssets.length > 0 && <option value="asset">📎 Usar MI archivo subido</option>}

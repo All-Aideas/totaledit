@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateImage, generateJSON } from "@/lib/gemini";
+import { generateImage } from "@/lib/gemini";
+import { generateJSON } from "@/lib/ia";
 
 export async function POST(req: NextRequest) {
   const { transcriptionText, title, objective, platform, frameUrl } = await req.json() as {

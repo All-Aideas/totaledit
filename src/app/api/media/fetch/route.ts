@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { esDestinoInterno } from "@/lib/red";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -20,25 +21,8 @@ const TIPOS_PERMITIDOS = [
   "image/gif", "image/png", "image/jpeg", "image/webp",
 ];
 
-/**
- * Bloquea destinos internos. La herramienta corre en local, así que sin esto
- * cualquier URL pegada podría alcanzar servicios de la propia máquina o de la
- * red del usuario.
- */
-function esDestinoInterno(hostname: string): boolean {
-  const h = hostname.toLowerCase();
-  if (h === "localhost" || h === "::1" || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  // IPv4 privadas y loopback
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
-  if (m) {
-    const [a, b] = [Number(m[1]), Number(m[2])];
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 169 && b === 254) return true; // link-local / metadata
-  }
-  return false;
-}
+// esDestinoInterno vive en src/lib/red.ts: lo usa también la búsqueda de
+// material oficial.
 
 function nombreDesdeUrl(url: URL, contentType: string): string {
   const base = url.pathname.split("/").filter(Boolean).pop() ?? "descarga";
