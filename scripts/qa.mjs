@@ -850,6 +850,40 @@ async function checkTrimLogic() {
     if (durationSec >= 15) return `con pausas adentro del recorte debería durar menos de 15s y dura ${durationSec}`;
   });
 
+  // ─── Pantalla completa por segmento ────────────────────────────────────────
+  const { layoutEn, progresoPantalla } = trim;
+  const segs = [
+    { atSec: 0, durationSec: 4, kind: "kinetic", text: "a" },
+    { atSec: 4, durationSec: 4, kind: "kinetic", text: "b", pantalla: "visual" },
+    { atSec: 8, durationSec: 4, kind: "kinetic", text: "c", pantalla: "visual" },
+    { atSec: 12, durationSec: 4, kind: "kinetic", text: "d", pantalla: "cara" },
+    { atSec: 16, durationSec: 4, kind: "kinetic", text: "e", pantalla: "dividida" },
+  ];
+
+  check("pantalla: sin pedido sigue el layout general", () => {
+    if (layoutEn(1, segs, { layout: "split" }) !== "split") return "un segmento sin pedido cambió el split";
+    if (layoutEn(1, segs, { layout: "split", voiceOver: true }) !== "voiceover") return "dejó de respetar el audio en off general";
+  });
+
+  check("pantalla: el pedido del segmento manda sobre el resto", () => {
+    if (layoutEn(17, segs, { layout: "split", voiceOver: true }) !== "split") return "\"dividida\" no le ganó al audio en off";
+    if (layoutEn(5, segs, { layout: "single" }) !== "voiceover") return "\"visual\" en un video de cara completa no mostró el visual";
+    if (layoutEn(13, segs, { layout: "split", voiceOver: true }) !== "single") return "\"cara\" dentro de audio en off no mostró la cara";
+  });
+
+  check("pantalla: dos segmentos \"visual\" seguidos no parpadean en el borde", () => {
+    for (const t of [7.9, 8, 8.05, 8.1]) {
+      if (progresoPantalla(t, segs, "visual") < 0.99) return `en ${t}s volvió a 50/50 (${progresoPantalla(t, segs, "visual")})`;
+    }
+  });
+
+  check("pantalla: \"visual\" y \"cara\" pegados nunca se animan a la vez", () => {
+    for (let t = 11; t <= 13; t += 0.05) {
+      if (progresoPantalla(t, segs, "visual") > 0 && progresoPantalla(t, segs, "cara") > 0) return `en ${t.toFixed(2)}s están las dos animaciones juntas`;
+    }
+    if (progresoPantalla(4.15, segs, "visual") <= 0 || progresoPantalla(4.15, segs, "visual") >= 1) return "la entrada no tiene rampa (salto brusco)";
+  });
+
   // ─── Parsers de silencios del audio (src/lib/silencios.ts) ─────────────────
   let sil;
   try {

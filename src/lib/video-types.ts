@@ -93,7 +93,14 @@ export interface TopVisual {
   // El usuario lo fijó a mano: atSec/durationSec no se tocan al agregar, borrar
   // o reflowear otros segmentos. Ver reflowTopVisuals() en video-trim.ts.
   locked?: boolean;
+  // Cómo se ve la pantalla mientras dura este segmento. Sin valor sigue el
+  // layout general (y los tramos de audio en off). "visual" = el contenido de
+  // arriba a pantalla completa; "cara" = el speaker a pantalla completa;
+  // "dividida" = fuerza el 50/50 aunque el resto del video sea otra cosa.
+  pantalla?: PantallaSegmento;
 }
+
+export type PantallaSegmento = "dividida" | "visual" | "cara";
 
 // ─── Diagnóstico por segmento ────────────────────────────────────────────────
 // Sin esto, cuando una estrategia falla el segmento cae a texto animado en

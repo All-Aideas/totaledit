@@ -388,6 +388,28 @@ sin importar qué más hagas después en la lista.
 > después del último lock (los 2 viejos + el nuevo) se reparten proporcionalmente el tiempo que sobra
 > hasta el final del video.
 
+#### 🖼 Pantalla completa por segmento (el visual o tu cara)
+
+Cada segmento tiene una fila **pantalla** con tres botones:
+
+| Botón | Qué pasa durante ese segmento |
+|---|---|
+| **◧ dividida** | Arriba el visual, abajo vos (50/50), aunque el resto del video sea otra cosa |
+| **🖼 visual completo** | La animación, foto o video ocupa toda la pantalla. Tu voz sigue sonando |
+| **🙂 mi cara completa** | Vos a pantalla completa; el visual se esconde |
+
+- Sin ningún botón elegido, el segmento va **"como el resto"** (el layout general y los tramos de
+  audio en off). Tocá de nuevo el botón elegido para volver a eso.
+- Lo que elegís en un segmento **manda** sobre el layout general y sobre los tramos de audio en off.
+- En pantalla dividida el cambio es **animado**: el panel crece o se achica en ~0,3s en vez de saltar.
+  Dos segmentos seguidos con el mismo modo quedan de corrido, sin volver a 50/50 en el medio.
+- Los subtítulos bajan solos cuando la pantalla queda completa, para no taparte la cara ni el visual.
+- "Regenerar visuales" rehace los segmentos no bloqueados y ahí el modo se pierde: **bloquealos con
+  🔒** si querés conservarlo.
+
+> Ejemplo: arrancás con tu cara a pantalla completa para el gancho, pasás a dividida mientras
+> explicás, y en el segmento donde aparece el video que conseguiste lo ponés en **🖼 visual completo**.
+
 ---
 
 ### Paso 5.54 (opcional): Traer un video o GIF desde una URL

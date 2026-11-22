@@ -46,6 +46,23 @@ function isRetryable(msg: string): boolean {
   );
 }
 
+// ─── Modelos en penitencia ──────────────────────────────────────────────────
+// Cuando Google está saturado, un modelo puede colgarse hasta el timeout (45s)
+// en CADA llamada. Pasó de verdad (nov 2026): 3.8-flash y flash-latest
+// colgados, 3.6-flash con 503 "high demand", sólo 3.5-flash-lite respondía —
+// y cada request perdía ~90s recorriendo la cadena antes de llegar al que
+// andaba. Un modelo que falla queda unos minutos al FINAL de la cadena: se
+// sigue probando, pero después de los que vienen respondiendo bien.
+const PENITENCIA_MS = 3 * 60 * 1000;
+const enPenitenciaHasta = new Map<string, number>();
+
+function ordenarPorSalud(chain: string[]): string[] {
+  const ahora = Date.now();
+  const sanos = chain.filter((m) => (enPenitenciaHasta.get(m) ?? 0) <= ahora);
+  const castigados = chain.filter((m) => (enPenitenciaHasta.get(m) ?? 0) > ahora);
+  return [...sanos, ...castigados];
+}
+
 async function callWithFallback<T>(
   fn: (modelName: string) => Promise<T>,
   chain: string[] = MODEL_CHAIN,
@@ -57,12 +74,16 @@ async function callWithFallback<T>(
 ): Promise<T> {
   let lastError: unknown;
   for (let pasada = 0; pasada < pasadas; pasada++) {
-    for (const modelName of chain) {
+    for (const modelName of ordenarPorSalud(chain)) {
       try {
-        return await fn(modelName);
+        const r = await fn(modelName);
+        enPenitenciaHasta.delete(modelName);
+        return r;
       } catch (e) {
         if (!isRetryable(String(e))) throw e; // error no recuperable → no reintenta
         lastError = e;
+        enPenitenciaHasta.set(modelName, Date.now() + PENITENCIA_MS);
+        console.warn(`[callWithFallback] ${modelName} falló (${String(e).slice(0, 90)}) → al final de la cadena por ${PENITENCIA_MS / 60000} min`);
         // Espera breve antes de probar el siguiente modelo
         await new Promise((r) => setTimeout(r, 800));
       }

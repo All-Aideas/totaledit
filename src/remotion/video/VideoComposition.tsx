@@ -15,7 +15,7 @@ import {
 import { Gif } from "@remotion/gif";
 import { loadFont } from "@remotion/google-fonts/Montserrat";
 import { BRAND } from "../../lib/brand";
-import { aplicarCortes, applyTrim, calcularCortes, cortesEnVentana, isVoiceOverAt, type Tramo } from "../../lib/video-trim";
+import { aplicarCortes, applyTrim, calcularCortes, cortesEnVentana, layoutEn, progresoPantalla, type Tramo } from "../../lib/video-trim";
 
 // Carga Montserrat para preview + render server-side (Lambda/CLI export)
 loadFont();
@@ -192,6 +192,19 @@ function SubtitleWord({
 
 // ─── Subtitles layer ──────────────────────────────────────────────────────────
 
+/**
+ * Posición "custom" de los subtítulos (0-100 % del ALTO) → píxeles.
+ *
+ * Antes era `paddingTop: "${y}%"`, y en CSS el porcentaje de un padding se
+ * calcula sobre el ANCHO del contenedor, no el alto: en un video vertical
+ * 1080x1920, "80%" quedaba en 864px (el 45% de la pantalla). Por eso
+ * "abajo" nunca bajaba. Tope en 85%: más abajo el texto se sale del cuadro.
+ */
+function subtituloYpx(yPercent: number | undefined, height: number): number {
+  const y = Math.max(0, Math.min(85, yPercent ?? 80));
+  return Math.round((y / 100) * height);
+}
+
 function SubtitlesLayer({
   transcription,
   position,
@@ -204,7 +217,7 @@ function SubtitlesLayer({
   accentColor: string;
 }) {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, height } = useVideoConfig();
   const currentSec = frame / fps;
 
   const activeIdx = transcription.words.findIndex(
@@ -223,14 +236,8 @@ function SubtitlesLayer({
         return { justifyContent: "flex-start", alignItems: "center", paddingTop: 120 };
       case "middle":
         return { justifyContent: "center", alignItems: "center" };
-      case "custom": {
-        const y = Math.max(0, Math.min(100, yPercent ?? 80));
-        return {
-          justifyContent: "flex-start",
-          alignItems: "center",
-          paddingTop: `${y}%`,
-        };
-      }
+      case "custom":
+        return { justifyContent: "flex-start", alignItems: "center", paddingTop: subtituloYpx(yPercent, height) };
       case "bottom":
       default:
         return { justifyContent: "flex-end", alignItems: "center", paddingBottom: 120 };
@@ -326,7 +333,7 @@ function HighlightedSubtitlesLayer({
   accentColor: string;
 }) {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, height } = useVideoConfig();
   const currentSec = frame / fps;
 
   // Memo via module-level wouldn't work because input depends on transcription.
@@ -339,10 +346,8 @@ function HighlightedSubtitlesLayer({
     switch (position) {
       case "top":    return { justifyContent: "flex-start", alignItems: "center", paddingTop: 120 };
       case "middle": return { justifyContent: "center", alignItems: "center" };
-      case "custom": {
-        const y = Math.max(0, Math.min(100, yPercent ?? 80));
-        return { justifyContent: "flex-start", alignItems: "center", paddingTop: `${y}%` };
-      }
+      case "custom":
+        return { justifyContent: "flex-start", alignItems: "center", paddingTop: subtituloYpx(yPercent, height) };
       case "bottom":
       default:       return { justifyContent: "flex-end", alignItems: "center", paddingBottom: 120 };
     }
@@ -1084,6 +1089,7 @@ function SplitLayout({
   primaryDark,
   navy,
   fsProgress = 0,
+  visualProgress = 0,
   tramos,
 }: {
   videoUrl: string;
@@ -1094,8 +1100,12 @@ function SplitLayout({
   primary: string;
   primaryDark: string;
   navy: string;
-  // 0 = split 50/50 normal · 1 = speaker a pantalla completa (efecto splitscreen)
+  // 0 = split 50/50 normal · 1 = speaker a pantalla completa (efecto splitscreen
+  // o segmento con pantalla "cara")
   fsProgress?: number;
+  // 0 = split 50/50 normal · 1 = visual de arriba a pantalla completa (segmento
+  // con pantalla "visual"). El speaker se achica hacia abajo hasta desaparecer.
+  visualProgress?: number;
   tramos?: Tramo[];
 }) {
   const { hasBW, zoomScale } = useActiveEffects(analysis, form);
@@ -1107,12 +1117,13 @@ function SplitLayout({
 
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      {/* TOP 50% — animaciones / b-roll / imágenes según contexto */}
+      {/* TOP 50% — animaciones / b-roll / imágenes según contexto. Con un
+          segmento en pantalla "visual" crece hasta el 100%. */}
       <div
         style={{
           position: "absolute",
           top: 0, left: 0, right: 0,
-          height: "50%",
+          height: `${50 + visualProgress * 50}%`,
           overflow: "hidden",
         }}
       >
@@ -1137,8 +1148,8 @@ function SplitLayout({
       <div
         style={{
           position: "absolute",
-          top: `${speakerTop}%`, left: 0, right: 0,
-          height: `${speakerHeight}%`,
+          top: `${speakerTop + visualProgress * 50}%`, left: 0, right: 0,
+          height: `${Math.max(0, speakerHeight - visualProgress * 50)}%`,
           overflow: "hidden",
           zIndex: 6,
         }}
@@ -1155,7 +1166,7 @@ function SplitLayout({
           transform: "translateY(-50%)",
           background: `linear-gradient(90deg, ${primaryDark}, ${primary})`,
           boxShadow: `0 0 12px ${primary}99`,
-          opacity: 1 - fsProgress,
+          opacity: 1 - Math.max(fsProgress, visualProgress),
           zIndex: 5,
         }}
       />
@@ -1333,8 +1344,13 @@ export function VideoComposition({
   // audio en off a lo largo del timeline (ej. split de 0 a 20s, off de 20 a 50s,
   // y split otra vez hasta el final).
   const currentSecRaw = frame / fps;
-  const enVoiceOver = isVoiceOverAt(currentSecRaw, formTrimmed);
-  const layout = enVoiceOver ? "voiceover" : (form.layout ?? "split");
+  // Pantalla completa por segmento: si el segmento activo pidió "visual",
+  // "cara" o "dividida", eso manda sobre el layout general y los tramos en off.
+  const layout = layoutEn(currentSecRaw, analysis.topVisuals, formTrimmed);
+  const enVoiceOver = layout === "voiceover";
+  // En pantalla dividida, "cara" y "visual" se animan dentro del split.
+  const caraSeg = layout === "split" ? progresoPantalla(currentSecRaw, analysis.topVisuals, "cara") : 0;
+  const visualSeg = layout === "split" ? progresoPantalla(currentSecRaw, analysis.topVisuals, "visual") : 0;
 
   // En split el default es "middle" porque ahí cae justo sobre la línea de unión
   // de los dos paneles. Pero en audio en off el visual ocupa todo el cuadro y su
@@ -1343,7 +1359,7 @@ export function VideoComposition({
   // elegido una posición a mano, que siempre manda.
   const subtitlePosition =
     form.subtitlePosition ??
-    (enVoiceOver ? "bottom" : (form.layout ?? "split") === "split" ? "middle" : "bottom");
+    (enVoiceOver ? "bottom" : layout === "split" ? "middle" : "bottom");
 
   // Auto-ducking
   const MUSIC_BASE = 0.45;
@@ -1374,7 +1390,7 @@ export function VideoComposition({
           })),
         ]
       : [];
-  const fsProgress = splitWindows.reduce((max, w) => {
+  const fsEfecto = splitWindows.reduce((max, w) => {
     const RAMP = 0.3;
     const inP = interpolate(currentSec, [w.startSec - RAMP, w.startSec], [0, 1], {
       extrapolateLeft: "clamp",
@@ -1386,6 +1402,7 @@ export function VideoComposition({
     });
     return Math.max(max, Math.min(inP, outP));
   }, 0);
+  const fsProgress = Math.max(fsEfecto, caraSeg);
 
   // Subtítulos suben en proporción cuando el speaker pasa a pantalla completa.
   // baseY = posición vertical (%) del subtítulo en split normal; el panel speaker
@@ -1400,9 +1417,18 @@ export function VideoComposition({
       ? form.subtitleYPercent ?? 80
       : 88; // bottom
   const fsTargetY = Math.max(0, Math.min(100, (baseSubY - 50) * 2));
-  const effectiveSubY = baseSubY + (fsTargetY - baseSubY) * fsProgress;
-  const subPositionEff = fsProgress > 0 ? "custom" : subtitlePosition;
-  const subYPercentEff = fsProgress > 0 ? effectiveSubY : form.subtitleYPercent;
+  // Con la posición automática, la proporción de arriba manda el subtítulo
+  // "middle" al borde superior (0%). Para un segmento "cara" eso le tapa la
+  // frente al speaker: ahí va abajo, como en pantalla completa normal.
+  const posAuto = form.subtitlePosition === undefined;
+  const targetY = posAuto && caraSeg >= fsEfecto ? 78 : fsTargetY;
+  let effectiveSubY = baseSubY + (targetY - baseSubY) * fsProgress;
+  // Visual a pantalla completa: los subtítulos bajan para no taparlo, igual
+  // que en los tramos de audio en off.
+  if (posAuto && visualSeg > 0) effectiveSubY += (80 - effectiveSubY) * visualSeg;
+  const moviendoSub = fsProgress > 0 || (posAuto && visualSeg > 0);
+  const subPositionEff = moviendoSub ? "custom" : subtitlePosition;
+  const subYPercentEff = moviendoSub ? effectiveSubY : form.subtitleYPercent;
 
   const introFrames = Math.round(fps * 1.5);
   const outroFrames = Math.round(fps * 1.5);
@@ -1450,6 +1476,7 @@ export function VideoComposition({
           primaryDark={primaryDark}
           navy={navy}
           fsProgress={fsProgress}
+          visualProgress={visualSeg}
           tramos={tramos}
         />
       ) : (

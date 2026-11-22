@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
-import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors } from "@/lib/video-types";
+import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors, PantallaSegmento } from "@/lib/video-types";
 import { formatSec, getDuracionFinal, getTrimWindow, insertTopVisual, SILENCIO_MIN_DEFAULT_SEC, normalizeVoiceOverRanges, parseTime, reflowTopVisuals, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
@@ -82,6 +82,13 @@ function fallbackKinetic(transcription: TranscriptionResult, titulo?: string): T
     text: palabras.slice(i * porBloque, (i + 1) * porBloque).join(" ") || titulo || "",
   }));
 }
+
+// Pantalla por segmento. El orden es el de la fila de botones del editor.
+const OPCIONES_PANTALLA: { valor: PantallaSegmento; label: string; ayuda: string }[] = [
+  { valor: "dividida", label: "◧ dividida", ayuda: "Arriba el visual, abajo vos (50/50), aunque el resto del video sea otra cosa." },
+  { valor: "visual", label: "🖼 visual completo", ayuda: "El visual de este segmento ocupa toda la pantalla. Tu voz sigue sonando." },
+  { valor: "cara", label: "🙂 mi cara completa", ayuda: "Vos a pantalla completa durante este segmento; el visual se esconde." },
+];
 
 const STRATEGY_LABEL: Record<TopStrategy, string> = {
   asset: "📎 Material extra (foto que vos subiste)",
@@ -493,6 +500,15 @@ export default function NewVideoPage() {
       const visuals = p.analysis.topVisuals.map((v, i) => (i === visualIdx ? { ...v, locked: !v.locked } : v));
       const reflowed = reflowTopVisuals(visuals, p.transcription.duration);
       return { ...p, analysis: { ...p.analysis, topVisuals: reflowed } };
+    });
+  }, []);
+
+  /** Cómo se ve la pantalla en este segmento. undefined = como el resto del video. */
+  const setPantallaSegmento = useCallback((visualIdx: number, pantalla: PantallaSegmento | undefined) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals) return p;
+      const visuals = p.analysis.topVisuals.map((v, i) => (i === visualIdx ? { ...v, pantalla } : v));
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
     });
   }, []);
 
@@ -1430,6 +1446,21 @@ export default function NewVideoPage() {
                 <li><strong>Caso típico:</strong> subís 2 videos propios, les ponés <em>entra/sale</em> exactos en Material extra, y los bloqueás. Si después agregás más segmentos (a mano, o volviendo a generar), esos 2 quedan clavados donde los pusiste y todo lo demás se acomoda alrededor.</li>
                 <li>Editar <strong>Entra</strong> o <strong>Dura</strong> de un segmento bloqueado reubica el lock — el resto se reacomoda a partir de la nueva posición.</li>
                 <li><strong>🔒 fijo también sobrevive a &ldquo;Regenerar visuales del top&rdquo;:</strong> ese botón vuelve a pedirle todo a la IA desde cero, pero los segmentos bloqueados NO se re-piden — quedan con el mismo video, imagen o foto que ya tenían, exactamente en su lugar. Es la forma de decir &ldquo;esto me gustó, no lo toques más&rdquo; antes de reintentar el resto.</li>
+              </ul>
+            </div>
+
+            {/* Pantalla por segmento */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🖼 Pantalla completa por segmento
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Cada segmento tiene una fila <strong>pantalla</strong> con tres botones: <strong>◧ dividida</strong>, <strong>🖼 visual completo</strong> y <strong>🙂 mi cara completa</strong>.</li>
+                <li><strong>🖼 visual completo:</strong> la animación, foto o video de ese segmento ocupa toda la pantalla y tu voz sigue sonando. <strong>🙂 mi cara completa:</strong> vos a pantalla completa y el visual se esconde.</li>
+                <li>En pantalla dividida el cambio es <strong>animado</strong>: el panel crece o se achica en vez de saltar. Dos segmentos seguidos con el mismo modo quedan de corrido, sin volver a 50/50 en el medio.</li>
+                <li>Lo que elegís en un segmento <strong>manda</strong> sobre el layout general y sobre los tramos de audio en off. Tocá de nuevo el botón elegido para volver a &ldquo;como el resto&rdquo;.</li>
+                <li>Los subtítulos bajan solos cuando la pantalla queda completa, para no taparte la cara ni el visual.</li>
+                <li>Si después tocás &ldquo;Regenerar visuales&rdquo;, el modo se pierde en los segmentos que se rehacen: <strong>bloquealos con 🔒</strong> para conservarlo.</li>
               </ul>
             </div>
 
@@ -2601,6 +2632,34 @@ export default function NewVideoPage() {
                               >
                                 {v.locked ? "🔒 fijo" : "🔓"}
                               </button>
+                            </div>
+
+                            {/* Pantalla de este segmento: dividida, el visual a
+                                pantalla completa, o tu cara a pantalla completa.
+                                Tocar el que ya está elegido vuelve a "como el resto". */}
+                            <div style={{ display: "flex", gap: 4, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+                              <span style={{ fontSize: 10, color: BRAND.colors.gray }}>pantalla</span>
+                              {OPCIONES_PANTALLA.map((op) => {
+                                const sel = v.pantalla === op.valor;
+                                return (
+                                  <button
+                                    key={op.valor}
+                                    onClick={() => setPantallaSegmento(i, sel ? undefined : op.valor)}
+                                    title={sel ? `${op.ayuda} Tocá de nuevo para volver a como el resto del video.` : op.ayuda}
+                                    style={{
+                                      padding: "2px 8px", fontSize: 11, fontWeight: 700, borderRadius: 5, cursor: "pointer",
+                                      border: `1px solid ${sel ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+                                      background: sel ? `${BRAND.colors.primary}25` : BRAND.colors.white,
+                                      color: sel ? BRAND.colors.primaryDark : BRAND.colors.dark,
+                                    }}
+                                  >
+                                    {op.label}
+                                  </button>
+                                );
+                              })}
+                              {!v.pantalla && (
+                                <span style={{ fontSize: 10, color: BRAND.colors.gray }}>· como el resto</span>
+                              )}
                             </div>
 
                             {/* Tiempos editables: el usuario decide cuándo entra

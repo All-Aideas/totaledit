@@ -241,6 +241,69 @@ export function suggestVoiceOverSlot(
   };
 }
 
+// ─── Pantalla completa por segmento ─────────────────────────────────────────
+//
+// Cada segmento del panel de arriba puede pedir cómo se ve la pantalla:
+// "visual" (el contenido a pantalla completa), "cara" (el speaker a pantalla
+// completa) o "dividida" (50/50). Sin valor, manda lo de siempre: el layout
+// general y los tramos de audio en off.
+
+/** Segmento del panel de arriba que está en pantalla en este segundo. */
+export function visualActivoEn(sec: number, visuals: TopVisual[] | undefined): TopVisual | undefined {
+  return (visuals ?? []).find((v) => sec >= v.atSec && sec < v.atSec + v.durationSec);
+}
+
+/**
+ * Qué layout usar en este segundo. Lo que pidió el segmento manda sobre el
+ * resto. En pantalla dividida, "visual" y "cara" NO cambian de layout: se
+ * animan dentro del split (ver progresoPantalla), así no hay salto brusco.
+ */
+export function layoutEn(
+  sec: number,
+  visuals: TopVisual[] | undefined,
+  form: Pick<VideoForm, "layout" | "voiceOver" | "voiceOverRanges">,
+): "split" | "single" | "voiceover" {
+  const base = isVoiceOverAt(sec, form) ? "voiceover" : (form.layout ?? "split");
+  const pide = visualActivoEn(sec, visuals)?.pantalla;
+  if (!pide) return base;
+  if (pide === "dividida") return "split";
+  if (base === "split") return "split";
+  return pide === "visual" ? "voiceover" : "single";
+}
+
+/**
+ * 0→1: cuánto ocupa la pantalla completa pedida por los segmentos ("cara" o
+ * "visual") en este segundo.
+ *
+ * La rampa va ADENTRO de la ventana (no antes ni después): así, si un
+ * segmento "visual" termina justo donde arranca uno "cara", una animación
+ * termina antes de que empiece la otra y nunca se pisan. Segmentos seguidos
+ * con el mismo pedido se funden en una sola ventana — sin eso, la pantalla
+ * volvería a 50/50 por un instante en cada borde.
+ */
+export function progresoPantalla(
+  sec: number,
+  visuals: TopVisual[] | undefined,
+  modo: "cara" | "visual",
+  rampaSec = 0.3,
+): number {
+  const ventanas: { ini: number; fin: number }[] = [];
+  for (const v of [...(visuals ?? [])].sort((a, b) => a.atSec - b.atSec)) {
+    if (v.pantalla !== modo) continue;
+    const ult = ventanas[ventanas.length - 1];
+    if (ult && v.atSec - ult.fin < 0.05) ult.fin = Math.max(ult.fin, v.atSec + v.durationSec);
+    else ventanas.push({ ini: v.atSec, fin: v.atSec + v.durationSec });
+  }
+  for (const w of ventanas) {
+    if (sec < w.ini || sec >= w.fin) continue;
+    // Una ventana muy corta usa media duración de rampa a cada lado.
+    const r = Math.min(rampaSec, (w.fin - w.ini) / 2);
+    if (r <= 0) return 1;
+    return Math.min(1, (sec - w.ini) / r, (w.fin - sec) / r);
+  }
+  return 0;
+}
+
 // ─── Segmentos del panel superior ────────────────────────────────────────────
 
 /**

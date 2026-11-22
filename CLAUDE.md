@@ -105,6 +105,18 @@ negro. Sin cortes, `PorTramos` renderiza un solo elemento, igual que antes.
   export reintenta solo con concurrencia 4 si aparece "No frame found at position" (paso
   `remotion_render_retry`). Pasó de forma intermitente con un video de celular de 17 Mbps.
 
+## 🖼 Pantalla por segmento (`TopVisual.pantalla`)
+
+`"dividida" | "visual" | "cara"`, o sin valor = como el resto. La decisión es pura y vive en
+`video-trim.ts`: `layoutEn()` (el pedido del segmento le gana al layout general y a los tramos en
+off) y `progresoPantalla()` (0→1 con la rampa ADENTRO de la ventana y fundiendo segmentos seguidos
+del mismo modo). En split, "visual" y "cara" no cambian de layout: se animan dentro de `SplitLayout`
+con `visualProgress` / `fsProgress`. Si movés la rampa afuera de la ventana, un "visual" pegado a un
+"cara" anima las dos cosas a la vez — `npm run qa` tiene el check.
+
+Subtítulos en posición "custom": `subtituloYpx()` pasa el % del ALTO a píxeles. Nunca vuelvas a
+`paddingTop: "${y}%"`: en CSS ese % es del ANCHO, y en vertical "80%" caía al 45% de la pantalla.
+
 ## 🏷️ Flags de error: cada falla dice dónde pasó
 
 Cada ruta anota su etapa antes de arrancarla (`paso` / `step`) y la devuelve en el error junto con
