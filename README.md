@@ -35,6 +35,11 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 ### Feature 2 — Editor de Video ✅ Listo (base)
 
 - **Upload de video** drag & drop (MP4, MOV, WebM)
+- **Edición recomendada** — un botón (y el arranque por defecto) con portada, explicadores, diseño aire, subtítulos por frases y corte de silencios. Todo gratis
+- **Explicadores** — dato, comparación, proceso, definición y sincronización dibujados en Remotion. Motor local en `src/lib/explicadores.ts`; si la IA de texto propone uno, `validarExplicador()` descarta lo que no se dijo
+- **Diseño "aire"** — cara completa y tarjetas arriba de la cabeza. Rostro ubicado en el navegador con face-api (MIT, modelo en `public/modelos`)
+- **Portada** — el cuadro 0 siempre sale con el gancho dibujado
+- **Versiones de 30/60/90 s** y **control antes de exportar** — `src/lib/edicion.ts`
 - **Transcripción automática** con Whisper (Groq API, ultra rápido)
 - **Análisis con Gemini**: detecta timestamps para zoom, B&W, highlight, split-screen
 - **Remotion VideoComposition**: subtítulos palabra a palabra con spring animation, zoom dinámico, filtro B&W, flash highlight naranja, branding All Aideas

@@ -4,6 +4,30 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
+## Sesión 2026-12-27 — Edición recomendada, explicadores y diseño "aire" (Claude, debatido con ChatGPT Astra)
+
+**De dónde salió:** se miraron los videos publicados en TikTok @all.aideas. El primer cuadro del panel de arriba salía vacío (portada), el texto de arriba repetía la voz sin explicar, los subtítulos caían sobre la frente y se cortaban a mitad de idea.
+
+**Qué aportó cada uno**
+- 🟠 Claude: portada desde el cuadro 0, explicadores dibujados por código, diseño aire, edición recomendada.
+- 🟢 Astra: detectar la cara para no taparla, empezar con pocas plantillas, subtítulos por sentido y no por cantidad fija, control previo, versiones cortas, vetos del motor local.
+- Quedó afuera por ahora: barra de progreso, transiciones y sonidos (los dos coinciden en que son secundarios).
+
+**Arreglos que aparecieron en el camino**
+- Montserrat se bajaba de Google en cada render; ahora va en `public/fuentes`.
+- El efecto zoom latía una vez por segundo; ahora entra, se queda y sale.
+- En pantalla dividida el encuadre fijo cortaba la boca; ahora se centra con la cara detectada.
+- Re-analizar con archivos extra borraba los visuales del panel.
+- 5 commits de septiembre y noviembre no estaban en GitHub.
+
+**Pruebas:** `npm run qa:logica` y `npm run qa:editor`.
+
+**Pendiente**
+- [ ] Probar con las keys reales qué propone Gemini como explicador (acá se probó con las APIs simuladas).
+- [ ] Comparar vistas de los próximos videos contra los 400 a 700 de antes.
+
+---
+
 ## Sesión 2026-06-10 (2) — Filtros de color por sección + Ken Burns controlable
 
 **Filtros de color por panel:**

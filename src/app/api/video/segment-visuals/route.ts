@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateImage } from "@/lib/gemini";
 import { generateJSON } from "@/lib/ia";
 import { buscarMediaOficial } from "@/lib/media-oficial";
+import { contextoDe, resumenExplicador, validarExplicador } from "@/lib/explicadores";
 import type {
   ExtraAssetMeta,
   SegmentDiagnostic,
@@ -146,6 +147,7 @@ interface SegmentIdea {
   esEspecifico?: boolean;     // true si el tema es puntual y nombrable
   query: string;              // 1-3 palabras en inglés para Unsplash / Pexels
   imagePrompt: string;        // descripción en inglés para la imagen IA
+  explicador?: unknown;       // datos de la tarjeta, si tratamiento === "explicador" (se validan)
   caption: string;            // frase corta en español para el modo kinetic
 }
 
@@ -287,6 +289,7 @@ async function orquestar(
         case "unsplash": return `  · "unsplash" — buscar una FOTO real (Unsplash). Bueno para escenas y objetos comunes`;
         case "imagen": return `  · "imagen" — GENERAR una imagen con IA. Es la única que puede ilustrar algo específico o abstracto (un modelo científico, una persona nombrada, un diagrama)`;
         case "oficial": return `  · "oficial" — buscar en la web la página OFICIAL de algo que se NOMBRA (un producto, un modelo de IA, una app, una empresa, un lanzamiento, un evento) y mostrar el video, GIF o imagen que publicó quien lo hizo`;
+        case "explicador": return `  · "explicador" — DIBUJAR lo que se explica con una tarjeta animada: un dato, una comparación, un proceso, una definición o algo que se sincroniza`;
         case "kinetic": return `  · "kinetic" — mostrar la frase con tipografía animada, sin imagen`;
       }
     })
@@ -326,6 +329,7 @@ Devolvé ÚNICAMENTE un JSON con esta forma exacta:
     {
       "tratamiento": "uno de los tratamientos disponibles",
       "assetId": "sólo si tratamiento es 'asset': el id exacto del archivo elegido. Si no, null",
+      "explicador": "sólo si tratamiento es 'explicador': el objeto con los datos (ver 2c). Si no, null",
       "importancia": "alta" | "media" | "baja",
       "razon": "en español, por qué ESTE tratamiento para ESTE segmento. Una frase corta.",
       "tema": "el concepto, persona o cosa CONCRETA de la que habla el segmento. null si es genérico",
@@ -354,6 +358,17 @@ ${disponibles.includes("oficial") ? `2b. ALGO CON NOMBRE PROPIO QUE TIENE PÁGIN
    hizo. En "tema" poné el nombre EXACTO y de quién es (ej. "Astra, modelo de IA de Google"). No lo
    uses para conceptos genéricos ni para personas sin un anuncio concreto. Como máximo ${MAX_OFICIAL}
    segmentos por video: elegí los momentos donde se presenta o se nombra por primera vez.
+
+` : ""}${disponibles.includes("explicador") ? `2c. CUANDO EXPLICA ALGO → "explicador". Es la mejor opción cada vez que el segmento explica en vez de
+   sólo mencionar, y tiene prioridad sobre "imagen", "unsplash" y "stock". Completá "explicador" con UNA forma:
+     {"tipo":"dato","valor":100,"unidad":"°C","etiqueta":"a qué se refiere, máx 48 letras"} → sólo si dijo la cifra y su unidad
+     {"tipo":"comparacion","a":"máx 32 letras","b":"máx 32 letras","atributo":"qué se compara, opcional"} → dos cosas contrastadas
+     {"tipo":"proceso","pasos":["2 a 4 pasos","máx 34 letras c/u"]} → etapas en orden
+     {"tipo":"definicion","concepto":"máx 28 letras","texto":"máx 90 letras"} → explicó qué es
+     {"tipo":"sincronizacion","antes":"...","despues":"..."} → algo desordenado que termina acompasado
+   Usá las palabras del propio video. PROHIBIDO inventar cifras, causas o etiquetas: se verifica contra la
+   transcripción y lo inventado se descarta. No lo uses en hipótesis, negaciones ni si te falta un dato.
+   Nunca dos seguidos: entre tarjeta y tarjeta tiene que respirar.
 
 ` : ""}3. ACCIÓN Y AMBIENTE GENÉRICOS → "stock". Reservalo para lo que CUALQUIER banco de stock tiene de
    sobra: gente caminando, una ciudad, manos escribiendo, un laboratorio genérico, olas del mar. Si
@@ -393,6 +408,7 @@ REGLAS:
     return {
       tratamiento,
       assetId: idea?.assetId && idsValidos.has(idea.assetId) ? idea.assetId : undefined,
+      explicador: idea?.explicador ?? undefined,
       importancia: idea?.importancia === "alta" || idea?.importancia === "baja" ? idea.importancia : "media",
       razon: idea?.razon?.trim() || undefined,
       tema: idea?.tema?.trim() || undefined,
@@ -613,7 +629,7 @@ export async function POST(req: NextRequest) {
   // descarta ACÁ y se reporta, en vez de fallar segmento por segmento.
   const requested: TopStrategy[] = strategies?.length
     ? strategies
-    : ["asset", "unsplash", "imagen", "stock", "oficial", "kinetic"];
+    : ["asset", "unsplash", "imagen", "stock", "oficial", "explicador", "kinetic"];
 
   const descartadas: string[] = [];
   const active = requested.filter((s) => {
@@ -787,6 +803,15 @@ export async function POST(req: NextRequest) {
       });
       return visual;
     };
+
+    if (kind === "explicador") {
+      // La IA propone y el código verifica: una cifra o una etiqueta que no se
+      // dijo se descarta. Sin tarjeta queda texto, nunca un dato inventado.
+      const v = validarExplicador(idea.explicador, contextoDe(transcription.words ?? [], seg.atSec, seg.atSec + seg.durationSec) || seg.text);
+      if (v.ok) return cerrar({ ...base, kind: "explicador", explicador: v.valor, text: resumenExplicador(v.valor) });
+      motivos.push(`explicador descartado: ${v.motivo}`);
+      return cerrar(base);
+    }
 
     if (kind === "asset") {
       // La IA eligió CUÁL archivo va acá, emparejando el nombre con lo que se

@@ -242,6 +242,47 @@ Cada archivo de la lista tiene dos campos: **entra** y **sale**. Son segundos de
 
 ---
 
+### ✨ Edición recomendada (empezá por acá)
+
+Todo video nuevo arranca con esto puesto. No hay que tocar nada. Si cambiaste opciones y querés volver, tocá **Aplicar**.
+
+| Qué hace | Para qué |
+|---|---|
+| **Portada con gancho** | El primer cuadro ya muestra el texto. Es la miniatura que toman las redes |
+| **✨ Aire** | Tu cara completa y las tarjetas arriba de tu cabeza |
+| **🧩 Explicadores** | Lo que explicás aparece dibujado y animado |
+| **💬 Subtítulos por frases** | Hasta dos líneas, quietas, sin tapar la cara |
+| **✂️ Sin silencios** | Corta pausas y muletillas |
+
+Todo es gratis. Quedan apagadas las dos fuentes que pueden cobrar: **Imagen IA** y **Material oficial**.
+
+#### 🧩 Qué tenés que decir para que aparezca una tarjeta
+
+| Tarjeta | Ejemplo hablado |
+|---|---|
+| Dato | "Si llega a **100 grados centígrados** suena una alarma" |
+| Pasos | "**Primero** medís los sensores, **después** buscás el patrón" |
+| Comparación | "La **diferencia entre** una alarma fija **y** un aviso anticipado" |
+| Definición | "Kuramoto **es un** modelo que explica cómo se sincronizan las cosas" |
+| Se sincroniza | "Cada una tiene **su propio ritmo**, pero después **se sincronizan**" |
+
+- Si no está seguro, no pone nada: es preferible verte a vos que mostrar algo equivocado.
+- Nunca inventa cifras. Si una IA propone una que no dijiste, se descarta y el panel amarillo dice por qué.
+- **Corregir una:** en la lista de segmentos cambiá la plantilla o los textos.
+- **Crear una:** en el selector del segmento elegí **🧩 Explicador (dibujado)**.
+
+#### ✨ Aire: cómo grabar
+
+Dejá libre el tercio de arriba del cuadro. La compu ubica tu cara sola, sin subir el video a ningún lado. Si no hay lugar o no te encuentra, la tarjeta sale en pantalla dividida.
+
+#### Versión corta
+
+En videos largos aparecen botones de 30, 60 y 90 segundos con el tramo donde más explicás. **Completo** vuelve al original.
+
+#### Antes de exportar
+
+Arriba del botón Exportar hay una lista: ✓ está bien, ⚠️ conviene mirarlo. Los avisos no frenan el export.
+
 ### Paso 4: Procesar
 
 Hacé clic en **"Procesar Video"**. El proceso tiene varias etapas:

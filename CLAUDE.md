@@ -154,6 +154,20 @@ eso y devuelve cualquier cosa con una etiqueta parecida (pasó de verdad: un vid
 Kuramoto trajo una pareja besándose). Ante la duda, `orquestar()` tiene que preferir `imagen`: generar
 siempre da algo relacionado, buscar no.
 
+## 🧩 Explicadores: ante la duda, no se pone tarjeta
+
+`src/lib/explicadores.ts` lee la transcripción y detecta qué se puede dibujar. Una tarjeta equivocada es
+peor que ver la cara, así que los vetos (negación, hipótesis, frases vagas, cifra sin unidad) no se
+aflojan para que "aparezcan más". Lo que propone una IA pasa SIEMPRE por `validarExplicador()`.
+Nombrar un tema no alcanza: "Kuramoto" solo no dispara nada, tiene que estar explicado.
+
+- **Portada:** el cuadro 0 es la miniatura en redes. Ninguna animación de entrada puede arrancar en
+  opacidad 0 si el visual abre el video (`arrancaLleno`).
+- **Aire** = pantalla dividida + segmentos `pantalla: "cara"` que pone `dirigirAire()`. No es otro layout.
+- `analysis.rostro` va en tiempo del video ORIGINAL; `applyTrim` y `aplicarCortes` lo corren.
+- `src/lib/explicadores.ts` y `edicion.ts` los importa Node directo en el QA: imports con `.ts`, sin `@/`.
+- Pruebas: `npm run qa:logica` (sin keys ni red) y `npm run qa:editor` (navegador, con las APIs simuladas).
+
 ## 🎬 Ritmo de corte: escala con la duración, no es un número fijo
 
 `TARGET_SEC` (4s) define cada cuánto tiene que cambiar algo en pantalla — benchmark de retención de

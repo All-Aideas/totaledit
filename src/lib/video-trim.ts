@@ -103,6 +103,11 @@ export function applyTrim<F extends TrimmableForm>(
     })
     .filter((e): e is VideoEffect => e !== null);
 
+  const rostro = analysis.rostro && {
+    ...analysis.rostro,
+    muestras: analysis.rostro.muestras.map((r) => ({ ...r, t: r.t - win.startSec })).filter((r) => r.t >= -1 && r.t <= win.durationSec + 1),
+  };
+
   const topVisuals: TopVisual[] | undefined = analysis.topVisuals
     ?.map((v): TopVisual | null => {
       const r = clipRange(v.atSec, v.atSec + v.durationSec, win);
@@ -135,7 +140,7 @@ export function applyTrim<F extends TrimmableForm>(
 
   return {
     transcription: trimmedTranscription,
-    analysis: { ...analysis, effects, topVisuals, assetPlacements, splitScreenAt },
+    analysis: { ...analysis, effects, topVisuals, assetPlacements, splitScreenAt, rostro },
     // Los tramos de audio en off también están en tiempos del original.
     form: { ...form, voiceOverRanges: trimVoiceOverRanges(form.voiceOverRanges, win) },
     win,
@@ -263,7 +268,8 @@ export function layoutEn(
   visuals: TopVisual[] | undefined,
   form: Pick<VideoForm, "layout" | "voiceOver" | "voiceOverRanges">,
 ): "split" | "single" | "voiceover" {
-  const base = isVoiceOverAt(sec, form) ? "voiceover" : (form.layout ?? "split");
+  // "aire" es pantalla dividida + segmentos "cara" (ver dirigirAire en edicion.ts).
+  const base = isVoiceOverAt(sec, form) ? "voiceover" : form.layout === "single" ? "single" : "split";
   const pide = visualActivoEn(sec, visuals)?.pantalla;
   if (!pide) return base;
   if (pide === "dividida") return "split";
@@ -299,7 +305,10 @@ export function progresoPantalla(
     // Una ventana muy corta usa media duración de rampa a cada lado.
     const r = Math.min(rampaSec, (w.fin - w.ini) / 2);
     if (r <= 0) return 1;
-    return Math.min(1, (sec - w.ini) / r, (w.fin - sec) / r);
+    // Al arrancar el video no hay nada desde donde animar: con rampa, el cuadro 0
+    // (la portada en redes) salía a mitad de camino.
+    const entrada = w.ini <= 0.05 ? 1 : (sec - w.ini) / r;
+    return Math.min(1, entrada, (w.fin - sec) / r);
   }
   return 0;
 }
@@ -664,7 +673,10 @@ export function aplicarCortes<F extends Pick<VideoForm, "voiceOverRanges">>(
 
   const words = transcription.words
     .filter((w) => !enteraEnCorte(w.start, w.end))
-    .map((w) => ({ ...w, start: m(w.start), end: m(w.end) }))
+    .map((w, i, todas) => {
+      const pausa = i > 0 ? w.start - todas[i - 1].end : 0;
+      return { ...w, start: m(w.start), end: m(w.end), ...(pausa >= 0.45 ? { pausaSec: +pausa.toFixed(2) } : {}) };
+    })
     .filter((w) => w.end > w.start);
 
   const effects: VideoEffect[] = analysis.effects
@@ -711,6 +723,7 @@ export function aplicarCortes<F extends Pick<VideoForm, "voiceOverRanges">>(
     .filter((p) => p.durationSec >= 0.3);
 
   const splitScreenAt = analysis.splitScreenAt?.map(m);
+  const rostro = analysis.rostro && { ...analysis.rostro, muestras: analysis.rostro.muestras.map((r) => ({ ...r, t: m(r.t) })) };
 
   const voiceOverRanges = form.voiceOverRanges
     ?.map((r) => ({ ...r, startSec: m(r.startSec), endSec: m(r.endSec) }))
@@ -723,7 +736,7 @@ export function aplicarCortes<F extends Pick<VideoForm, "voiceOverRanges">>(
       duration: +final.toFixed(3),
       text: words.length > 0 ? words.map((w) => w.word).join(" ").trim() : transcription.text,
     },
-    analysis: { ...analysis, effects, topVisuals, assetPlacements, splitScreenAt },
+    analysis: { ...analysis, effects, topVisuals, assetPlacements, splitScreenAt, rostro },
     form: { ...form, voiceOverRanges },
     tramos,
     duracionSec: +final.toFixed(3),

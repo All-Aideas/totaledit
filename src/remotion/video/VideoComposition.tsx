@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   AbsoluteFill,
   useCurrentFrame,
@@ -13,12 +14,14 @@ import {
   Loop,
 } from "remotion";
 import { Gif } from "@remotion/gif";
-import { loadFont } from "@remotion/google-fonts/Montserrat";
+import { FUENTE, useFuente } from "./tipografia";
 import { BRAND } from "../../lib/brand";
 import { aplicarCortes, applyTrim, calcularCortes, cortesEnVentana, layoutEn, progresoPantalla, type Tramo } from "../../lib/video-trim";
 
-// Carga Montserrat para preview + render server-side (Lambda/CLI export)
-loadFont();
+import { dirigirAire, encuadreAuto, huecoArriba, partirSubtitulos, PORTADA_SEC, SEGURO, ySubtituloCara, type Hueco } from "../../lib/edicion";
+import { visualActivoEn } from "../../lib/video-trim";
+import { ExplicadorVista } from "./Explicadores";
+
 import type {
   TranscriptionResult,
   VideoAnalysis,
@@ -427,6 +430,69 @@ function HighlightedSubtitlesLayer({
   );
 }
 
+// ─── Subtítulos por frases ───────────────────────────────────────────────────
+// Una frase entera, quieta, cortada por sentido (partirSubtitulos). La palabra
+// que está sonando cambia de color y nada más: no salta ni cambia de tamaño.
+
+function FrasesSubtitulos({ transcription, centroY, accentColor }: { transcription: TranscriptionResult; centroY: number; accentColor: string }) {
+  const frame = useCurrentFrame();
+  const { fps, width } = useVideoConfig();
+  const sec = frame / fps;
+  const lista = useMemo(() => partirSubtitulos(transcription.words), [transcription.words]);
+  const activa = lista.find((f) => sec >= f.start - 0.04 && sec < f.end - 0.04);
+  if (!activa) return null;
+  // Al medio de la zona libre: los botones de TikTok tapan la derecha.
+  const vertical = width < 1400;
+  const lateral = vertical ? 110 : 260;
+  return (
+    <div style={{ position: "absolute", left: lateral, right: lateral, top: centroY, transform: "translateY(-50%)", textAlign: "center", zIndex: 10, pointerEvents: "none", textWrap: "balance" }}>
+      {activa.words.map((w, i) => (
+        <span key={i} style={{
+          fontSize: 62, lineHeight: 1.16, fontWeight: 800, letterSpacing: -0.5,
+          color: sec >= w.start - 0.04 && sec < Math.max(w.end, activa.words[i + 1]?.start ?? w.end) - 0.04 ? accentColor : BRAND.colors.white,
+          // Contorno + sombra: se lee sobre cualquier fondo sin una caja negra.
+          WebkitTextStroke: "10px rgba(8,10,14,0.92)", paintOrder: "stroke fill", textShadow: "0 6px 20px rgba(0,0,0,0.55)",
+        }}>{w.word.trim()}{i < activa.words.length - 1 ? " " : ""}</span>
+      ))}
+    </div>
+  );
+}
+
+// ─── Portada ─────────────────────────────────────────────────────────────────
+// Las redes toman el primer cuadro como miniatura. Antes el panel de arriba
+// arrancaba con las letras en opacidad 0: portada vacía en todos los videos.
+// El gancho está dibujado ENTERO desde el cuadro 0 y recién después se va.
+
+// La misma pieza sirve, en "aire", para la frase clave de un momento importante:
+// ahí sí entra y sale con animación (entra = true).
+
+function PortadaLayer({ texto, hueco, primary, primaryDark, navy, desdeSec = 0, durSec = PORTADA_SEC, entra = false }: { texto: string; hueco: Hueco | null; primary: string; primaryDark: string; navy: string; desdeSec?: number; durSec?: number; entra?: boolean }) {
+  const frameAbs = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const frame = frameAbs - Math.round(desdeSec * fps);
+  const fin = durSec * fps;
+  if (frame < 0 || frame >= fin) return null;
+  const aparece = entra ? spring({ frame, fps, config: { damping: 18, stiffness: 170 } }) : 1;
+  const opacity = aparece * interpolate(frame, [fin - 7, fin], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const caja = hueco ? { left: 60, right: 60, top: hueco.top, height: hueco.height } : { left: 0, right: 0, top: 0, height: height / 2 };
+  const ancho = width - (hueco ? 120 : 160);
+  const masLarga = Math.max(...texto.split(/\s+/).map((w) => w.length));
+  const lineas = 4;
+  const size = Math.min(hueco ? 96 : 112, (ancho * lineas * 0.86) / (texto.length * 0.62), ancho / (masLarga * 0.66), caja.height / (lineas * 1.12));
+  return (
+    <div style={{
+      position: "absolute", ...caja, zIndex: 9, opacity, transform: `translateY(${(1 - aparece) * -28}px)`, boxSizing: "border-box", padding: hueco ? 0 : "0 80px", display: "flex", flexDirection: "column", justifyContent: "center", gap: 22, pointerEvents: "none",
+      background: hueco ? undefined : `linear-gradient(160deg, ${navy} 0%, #0E1116 100%)`,
+    }}>
+      <div style={{ width: 150, height: 14, borderRadius: 7, background: `linear-gradient(90deg, ${primaryDark}, ${primary})` }} />
+      <div style={{
+        fontSize: size, lineHeight: 1.06, fontWeight: 900, letterSpacing: -2, color: BRAND.colors.white, textWrap: "balance",
+        ...(hueco ? { WebkitTextStroke: "14px rgba(8,10,14,0.92)", paintOrder: "stroke fill", textShadow: "0 8px 30px rgba(0,0,0,0.6)" } : {}),
+      }}>{texto}</div>
+    </div>
+  );
+}
+
 // ─── Hook: efectos activos en este frame, FILTRADOS por form.effects ─────────
 // Esto fija el bug de "marco BW pero no aparece": ahora el render solo aplica
 // los efectos que el usuario tiene tildados en el form.
@@ -443,11 +509,15 @@ function useActiveEffects(analysis: VideoAnalysis, form: VideoForm) {
   );
 
   const hasBW = active.some((e) => e.type === "bw");
-  const hasZoom = active.some((e) => e.type === "zoom");
 
-  const zoomScale = hasZoom
-    ? interpolate(frame % 30, [0, 15, 30], [1, 1.08, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })
-    : 1;
+  // Acercamiento suave: entra, se queda y sale. Antes latía una vez por segundo
+  // (frame % 30) y mareaba.
+  const zoomScale = active.filter((e) => e.type === "zoom").reduce((max, e) => {
+    const r = Math.min(0.5, (e.endSec - e.startSec) / 2);
+    if (r <= 0) return max;
+    const t = Math.max(0, Math.min(1, (currentSec - e.startSec) / r, (e.endSec - currentSec) / r));
+    return Math.max(max, 1 + 0.08 * t * t * (3 - 2 * t));
+  }, 1);
 
   return { hasBW, zoomScale };
 }
@@ -670,12 +740,15 @@ function BrandingLayer({ showWatermark, primary, primaryDark }: { showWatermark:
 // Animación de palabras del segmento entrando con spring + stagger.
 
 function KineticTypography({
-  text, localFrame, primary, primaryDark, navy, importancia = "media",
+  text, localFrame: frameReal, primary, primaryDark, navy, importancia = "media", arrancaLleno = false,
 }: {
   text: string; localFrame: number; primary: string; primaryDark: string; navy: string;
   importancia?: "alta" | "media" | "baja";
+  arrancaLleno?: boolean;
 }) {
   const { fps } = useVideoConfig();
+  // Si abre el video, las palabras ya están puestas en el cuadro 0 (la portada).
+  const localFrame = arrancaLleno ? frameReal + fps * 2 : frameReal;
   const words = text.split(/\s+/).filter(Boolean).slice(0, 8); // máx 8 palabras visibles
 
   // El orquestador marca cuánto pesa el momento y la tipografía lo refleja: la
@@ -691,6 +764,7 @@ function KineticTypography({
         background: `linear-gradient(135deg, ${navy} 0%, #0E1116 100%)`,
         display: "flex",
         flexWrap: "wrap",
+        alignContent: "center",
         alignItems: "center",
         justifyContent: "center",
         padding: "32px 48px",
@@ -815,7 +889,10 @@ function TopPanelDynamic({
   colorFilter = "none",
   kenBurns = true,
   kenBurnsIntensity = 1.18,
+  altoPanel,
 }: {
+  /** Alto real del panel en px. Sin valor, el cuadro completo (audio en off). */
+  altoPanel?: number;
   analysis: VideoAnalysis;
   extraAssets: Record<string, { url: string; kind: AssetKind; durationSec?: number }>;
   hasBW: boolean;
@@ -832,7 +909,8 @@ function TopPanelDynamic({
   kenBurnsIntensity?: number;
 }) {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
+  const alto = altoPanel ?? height;
   const currentSec = frame / fps;
   const filterStyle = combineFilters(hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(colorFilter));
   const objectPosition = `${posX}% ${posY}%`;
@@ -845,13 +923,14 @@ function TopPanelDynamic({
 
   // Si no hay visual definido todavía → kinetic con título del análisis
   if (!active) {
-    return <KineticTypography text={analysis.title} localFrame={frame} primary={primary} primaryDark={primaryDark} navy={navy} />
+    return <KineticTypography text={analysis.title} arrancaLleno localFrame={frame} primary={primary} primaryDark={primaryDark} navy={navy} />
   }
 
   const fromFrame = Math.round(active.atSec * fps);
   const localFrame = frame - fromFrame;
   const durationFrames = Math.max(15, Math.round(active.durationSec * fps));
-  const entryOpacity = interpolate(localFrame, [0, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const abreVideo = active.atSec < 0.05;
+  const entryOpacity = abreVideo ? 1 : interpolate(localFrame, [0, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const entryScale = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 180 } });
   // Ken Burns rota dirección por índice de visual para que cada uno se vea distinto.
   // Si está desactivado, no aplicamos transform (imagen fija).
@@ -862,9 +941,20 @@ function TopPanelDynamic({
   // El entry corre los primeros ~15 frames y luego predomina Ken Burns.
   const entryScaleVal = interpolate(entryScale, [0, 1], [0.95, 1]);
 
+  // ─── kind: explicador (dibujado por código) ─────────────────────────────────
+  if (active.kind === "explicador" && active.explicador) {
+    return (
+      <ExplicadorVista
+        data={active.explicador} localFrame={localFrame} durationFrames={durationFrames}
+        width={width} height={alto} variante="panel" arrancaLleno={abreVideo}
+        primary={primary} primaryDark={primaryDark} navy={navy}
+      />
+    );
+  }
+
   // ─── kind: kinetic ─────────────────────────────────────────────────────────
   if (active.kind === "kinetic") {
-    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />
+    return <KineticTypography text={active.text} arrancaLleno={abreVideo} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />
   }
 
   // ─── kind: asset (subido por el usuario) ───────────────────────────────────
@@ -913,7 +1003,7 @@ function TopPanelDynamic({
       );
     }
     // asset declarado pero no en mapa → fallback kinetic
-    return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />
+    return <KineticTypography text={active.text} arrancaLleno={abreVideo} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />
   }
 
   // ─── kind: stock (clip de Pexels por URL remota) ───────────────────────────
@@ -1017,7 +1107,7 @@ function TopPanelDynamic({
   }
 
   // Default
-  return <KineticTypography text={active.text} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />;
+  return <KineticTypography text={active.text} arrancaLleno={abreVideo} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />;
 }
 
 // ─── Bottom panel: video original SIN crop, fitted a la mitad inferior ──────
@@ -1111,6 +1201,7 @@ function SplitLayout({
   tramos?: Tramo[];
 }) {
   const { hasBW, zoomScale } = useActiveEffects(analysis, form);
+  const { width, height } = useVideoConfig();
 
   // Efecto splitscreen: el panel inferior (speaker) crece de la mitad inferior
   // hasta ocupar el 100% de la pantalla. El divider y el top se desvanecen.
@@ -1130,6 +1221,7 @@ function SplitLayout({
         }}
       >
         <TopPanelDynamic
+          altoPanel={Math.round(height * (0.5 + visualProgress * 0.5))}
           analysis={analysis}
           extraAssets={extraAssets}
           hasBW={hasBW}
@@ -1156,7 +1248,7 @@ function SplitLayout({
           zIndex: 6,
         }}
       >
-        <BottomPanelSpeaker videoUrl={videoUrl} videoStartFrom={videoStartFrom} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY} colorFilter={form.bottomFilter} tramos={tramos} />
+        <BottomPanelSpeaker videoUrl={videoUrl} videoStartFrom={videoStartFrom} hasBW={hasBW} zoomScale={zoomScale} posX={form.videoPosX} posY={form.videoPosY ?? encuadreAuto(analysis.rostro, width, height / 2) ?? undefined} colorFilter={form.bottomFilter} tramos={tramos} />
       </div>
 
       {/* Línea divisoria — usa el primary de la paleta activa. Se desvanece en fullscreen. */}
@@ -1316,8 +1408,9 @@ export function VideoComposition({
   extraAssets,
   musicUrl,
 }: VideoCompositionProps) {
+  useFuente();
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps, durationInFrames, width, height } = useVideoConfig();
   const assets = extraAssets ?? {};
   const showWatermark = form.showWatermark ?? true;
   const { primary, primaryDark, navy } = getPaletteColors(form.palette, form.customPalette);
@@ -1334,12 +1427,19 @@ export function VideoComposition({
   // Segunda pasada, sobre la línea de tiempo ya recortada. Sin la opción
   // activada no hay cortes y todo queda idéntico a lo de arriba.
   const cortes = cortesEnVentana(calcularCortes(rawTranscription, form), win);
-  const { transcription, analysis, form: formTrimmed, tramos } = aplicarCortes(
+  const { transcription, analysis: analisisCortado, form: formTrimmed, tramos } = aplicarCortes(
     recortado.transcription,
     recortado.analysis,
     recortado.form,
     cortes,
   );
+
+  // ─── Diseño "aire": cara completa con tarjetas arriba de la cabeza ──────────
+  const esAire = form.layout === "aire" && height > width;
+  const posYCara = form.videoPosY ?? 30;
+  const analysis = esAire
+    ? { ...analisisCortado, topVisuals: dirigirAire(analisisCortado.topVisuals, analisisCortado.rostro, width, height, posYCara) }
+    : analisisCortado;
 
   // ─── Audio en off ───────────────────────────────────────────────────────────
   // Se evalúa POR FRAME: el video puede alternar entre pantalla dividida y
@@ -1432,12 +1532,33 @@ export function VideoComposition({
   const subPositionEff = moviendoSub ? "custom" : subtitlePosition;
   const subYPercentEff = moviendoSub ? effectiveSubY : form.subtitleYPercent;
 
+  // Tarjeta flotante: el segmento es un explicador y la cara está completa.
+  const activo = visualActivoEn(currentSecRaw, analysis.topVisuals);
+  const tarjeta = activo?.kind === "explicador" && activo.explicador && activo.pantalla === "cara" && layout !== "voiceover"
+    ? { v: activo, hueco: huecoArriba(analysis.rostro, activo.atSec, activo.atSec + activo.durationSec, width, height, posYCara) }
+    : null;
+
+  // Subtítulos por frases: en pantalla dividida van al pie del panel de arriba
+  // (antes caían en la costura, sobre la frente); con la cara completa, abajo.
+  const yDividida = height * 0.5 - 100;
+  const yCompleta = visualSeg > 0 || enVoiceOver ? height - SEGURO.abajo - 40 : ySubtituloCara(analysis.rostro, width, height, posYCara);
+  const mezcla = layout === "split" ? Math.max(fsProgress, visualSeg) : 1;
+  const yFrases = !posAuto
+    ? subtitlePosition === "top" ? 220 : subtitlePosition === "middle" ? height / 2 : subtitlePosition === "custom" ? subtituloYpx(form.subtitleYPercent, height) : height - SEGURO.abajo - 20
+    : height > width ? yDividida + (yCompleta - yDividida) * mezcla : height - 150;
+
+  const hayIntro = form.introOutroMode === "intro" || form.introOutroMode === "both";
+  const gancho = (form.gancho?.trim() || analysis.title || "").trim();
+  const conPortada = (form.portada ?? true) && !hayIntro && gancho.length > 0;
+  const huecoPortada = height > width && (fsProgress > 0.5 || layout === "single")
+    ? huecoArriba(analysis.rostro, 0, PORTADA_SEC, width, height, posYCara) : null;
+
   const introFrames = Math.round(fps * 1.5);
   const outroFrames = Math.round(fps * 1.5);
   const outroStart  = durationInFrames - outroFrames;
 
   return (
-    <AbsoluteFill style={{ background: "#000", overflow: "hidden", fontFamily: "Montserrat, sans-serif" }}>
+    <AbsoluteFill style={{ background: "#000", overflow: "hidden", fontFamily: FUENTE }}>
       {/* Voz del video original, montada UNA sola vez para todo el timeline.
           Los <OffthreadVideo> van muteados: si cada layout aportara su propio
           audio, al alternar entre split y audio en off la pista se cortaría en
@@ -1495,7 +1616,34 @@ export function VideoComposition({
 
       <HighlightLayer analysis={analysis} form={form} fps={fps} />
 
-      {form.subtitleStyle === "highlighted" ? (
+      {tarjeta?.hueco && tarjeta.v.explicador && (
+        <div style={{ position: "absolute", left: SEGURO.izquierda, top: tarjeta.hueco.top, zIndex: 8 }}>
+          <ExplicadorVista
+            data={tarjeta.v.explicador}
+            localFrame={frame - Math.round(tarjeta.v.atSec * fps)}
+            durationFrames={Math.max(15, Math.round(tarjeta.v.durationSec * fps))}
+            width={width - SEGURO.izquierda * 2} height={Math.min(480, tarjeta.hueco.height)}
+            variante="tarjeta" arrancaLleno={tarjeta.v.atSec < 0.05}
+            primary={primary} primaryDark={primaryDark} navy={navy}
+          />
+        </div>
+      )}
+
+      {/* Sin cara detectada en pantalla completa no se tapa a la persona: la
+          portada va sólo donde hay lugar o sobre el panel de arriba. */}
+      {conPortada && (huecoPortada || (layout === "split" && fsProgress < 0.5) || layout === "voiceover") && (
+        <PortadaLayer texto={gancho} hueco={huecoPortada} primary={primary} primaryDark={primaryDark} navy={navy} />
+      )}
+
+      {/* Momento clave sin nada para dibujar: la frase, arriba de la cabeza. */}
+      {esAire && activo?.kind === "kinetic" && activo.importancia === "alta" && activo.pantalla === "cara" && activo.atSec >= (conPortada ? PORTADA_SEC : 0) && (() => {
+        const h = huecoArriba(analysis.rostro, activo.atSec, activo.atSec + activo.durationSec, width, height, posYCara);
+        return h && <PortadaLayer texto={activo.text} hueco={{ ...h, height: Math.min(h.height, 380) }} desdeSec={activo.atSec} durSec={activo.durationSec} entra primary={primary} primaryDark={primaryDark} navy={navy} />;
+      })()}
+
+      {form.subtitleStyle === "frases" ? (
+        <FrasesSubtitulos transcription={transcription} centroY={yFrases} accentColor={primary} />
+      ) : form.subtitleStyle === "highlighted" ? (
         <HighlightedSubtitlesLayer
           transcription={transcription}
           position={subPositionEff}

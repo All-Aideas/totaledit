@@ -4,6 +4,9 @@ export interface TranscribedWord {
   word: string;
   start: number; // seconds
   end: number;   // seconds
+  // Pausa que había antes de esta palabra y se cortó. Sin esto, al quitar silencios
+  // los subtítulos pegaban el final de una frase con el principio de la otra.
+  pausaSec?: number;
 }
 
 export interface TranscriptionResult {
@@ -71,9 +74,26 @@ export interface AssetPlacement {
 
 // "stock" = clip de video de Pexels, referenciado por URL remota (no se descarga:
 // Remotion lo baja solo en el render).
-export type TopVisualKind = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "kinetic";
+export type TopVisualKind = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "explicador" | "kinetic";
+
+// ─── Explicadores ────────────────────────────────────────────────────────────
+// Gráficos dibujados por código (Remotion), sin imágenes ni IA paga. Los datos
+// salen SIEMPRE de lo que se dijo: ver validarExplicador() en explicadores.ts.
+export type Explicador =
+  | { tipo: "dato"; valor: number; unidad: string; etiqueta: string }
+  | { tipo: "comparacion"; a: string; b: string; atributo?: string }
+  | { tipo: "proceso"; pasos: string[] }
+  | { tipo: "definicion"; concepto: string; texto: string }
+  | { tipo: "sincronizacion"; antes: string; despues: string };
+export type TipoExplicador = Explicador["tipo"];
+
+// Dónde está la cara en el video original, medido en el navegador con un
+// detector local. x/y/w/h van de 0 a 1 sobre el cuadro del video.
+export interface MuestraRostro { t: number; x: number; y: number; w: number; h: number }
+export interface Rostro { aspecto: number; muestras: MuestraRostro[] }
 
 export interface TopVisual {
+  explicador?: Explicador; // si kind="explicador"
   atSec: number;          // segundo donde arranca este visual
   durationSec: number;    // cuánto dura en pantalla
   kind: TopVisualKind;
@@ -125,6 +145,7 @@ export interface VideoAnalysis {
   hashtags: string[];
   splitScreenAt?: number[];  // timestamps en segundos donde poner split-screen
   assetPlacements?: AssetPlacement[];  // dónde insertar las imágenes/b-roll extra
+  rostro?: Rostro;           // para no tapar la cara con las tarjetas (diseño "aire")
   topVisuals?: TopVisual[];  // secuencia de visuales para el panel superior (split layout)
 }
 
@@ -143,17 +164,20 @@ export interface VoiceOverRange {
 
 export type VideoFormat = "9:16" | "16:9" | "both";
 // "highlighted" = sentence-level con la keyword más fuerte agrandada y coloreada con la paleta (estilo Opus Clip / Captions.ai).
-export type SubtitleStyle = "word-by-word" | "sentence" | "highlighted" | "none";
+// "frases" = 1 a 2 líneas cortadas por sentido, quietas, con la palabra que suena en color.
+export type SubtitleStyle = "word-by-word" | "sentence" | "highlighted" | "frases" | "none";
 // Posición vertical de los subtítulos en el video. "custom" usa subtitleYPercent (0-100).
 export type SubtitlePosition = "top" | "middle" | "bottom" | "custom";
 // "split" = vertical split permanente (top dinámico, bottom speaker face-crop) — propuesta de valor
 // "single" = video full-frame clásico
-export type VideoLayout = "split" | "single";
+// "aire" = tu cara a pantalla completa con las tarjetas arriba de la cabeza;
+//          cuando toca una foto o un video, pasa solo a pantalla dividida.
+export type VideoLayout = "split" | "single" | "aire";
 
 // Estrategias para llenar el top panel del split-screen.
 // El usuario activa/desactiva cada una y el server alterna round-robin entre las activas.
 // "oficial" = material publicado por quien hizo lo que se nombra (ver media-oficial.ts).
-export type TopStrategy = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "kinetic";
+export type TopStrategy = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "explicador" | "kinetic";
 
 // Paletas pre-definidas que reemplazan a los colores del brand kit en el render.
 // "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel, o colores personalizados.
@@ -188,6 +212,10 @@ export interface VideoForm {
   subtitlePosition?: SubtitlePosition;  // default: "middle" en split, "bottom" en single
   subtitleYPercent?: number;             // 0-100, sólo si subtitlePosition === "custom"
   effects: EffectType[];
+  // Portada: los primeros segundos muestran el gancho YA dibujado desde el
+  // cuadro 0, que es el que las redes toman como miniatura.
+  portada?: boolean;                     // default true
+  gancho?: string;                       // default: el título del análisis
   topStrategies?: TopStrategy[];         // default: ["asset","unsplash","imagen","kinetic"]
   showWatermark?: boolean;               // default: true — si false oculta "ALL AIDEAS" en BrandingLayer
   palette?: ColorPalette;                // default: "allAideas"

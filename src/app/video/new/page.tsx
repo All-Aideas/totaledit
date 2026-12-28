@@ -1,11 +1,15 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { Player } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
-import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors, PantallaSegmento } from "@/lib/video-types";
+import { EditorExplicador } from "@/components/EditorExplicador";
+import { aplicarExplicadores, contextoDe, detectarExplicadores, resumenExplicador } from "@/lib/explicadores";
+import { revisarEdicion, sugerirVersiones } from "@/lib/edicion";
+import { detectarRostro } from "@/lib/rostro";
+import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors, PantallaSegmento, Explicador } from "@/lib/video-types";
 import { formatSec, getDuracionFinal, getTrimWindow, insertTopVisual, SILENCIO_MIN_DEFAULT_SEC, normalizeVoiceOverRanges, parseTime, reflowTopVisuals, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
@@ -25,19 +29,44 @@ function detectAssetKind(file: File): AssetKind {
   return "image";
 }
 
+// Lo que deja el botón "Edición recomendada", y también con lo que arranca cada
+// video nuevo. Todo gratis: quedan afuera "imagen" (Google cobra) y "oficial"
+// (usa saldo de Claude); se pueden prender a mano.
+const EDICION_RECOMENDADA: Partial<VideoForm> = {
+  layout: "aire",
+  subtitleStyle: "frases",
+  subtitlePosition: undefined,
+  subtitleYPercent: undefined,
+  effects: ["zoom"],
+  topStrategies: ["explicador", "asset", "stock", "unsplash", "kinetic"],
+  portada: true,
+  quitarSilencios: true,
+  kenBurns: true,
+  topFilter: "none",
+  bottomFilter: "none",
+  videoPosX: undefined,
+  videoPosY: undefined,
+};
+
 const defaultForm: VideoForm = {
   objective: "virality",
   tone: "conversational",
   format: "9:16",
-  layout: "split",
-  subtitleStyle: "word-by-word",
-  effects: ["zoom", "bw", "highlight"],
-  topStrategies: ["asset", "stock", "oficial", "unsplash", "imagen", "kinetic"],
+  subtitleStyle: "frases",
+  effects: ["zoom"],
   showWatermark: true,
   palette: "allAideas",
   showLowerThird: false,
   introOutroMode: "none",
+  ...EDICION_RECOMENDADA,
 };
+
+const estiloVersion = (activa: boolean): React.CSSProperties => ({
+  padding: "8px 14px", borderRadius: 8, fontSize: 13, fontWeight: 700, cursor: "pointer",
+  border: `2px solid ${activa ? BRAND.colors.primary : BRAND.colors.lightGray}`,
+  background: activa ? BRAND.colors.primary : BRAND.colors.white,
+  color: activa ? BRAND.colors.white : BRAND.colors.dark,
+});
 
 // Un paso del pipeline. `funcion` y `endpoint` existen para que, cuando algo
 // falle, se sepa exactamente qué llamada revisar sin tener que leer el código.
@@ -96,6 +125,7 @@ const STRATEGY_LABEL: Record<TopStrategy, string> = {
   imagen: "🤖 Gemini Imagen (imagen generada por IA)",
   stock: "🎬 Videos de stock (Pexels + Pixabay, gratis)",
   oficial: "🏢 Material oficial (lo que publicó quien lo hizo)",
+  explicador: "🧩 Explicadores (dibujos animados de lo que contás)",
   kinetic: "✨ Texto animado (frase con tipografía cinética)",
 };
 
@@ -107,6 +137,7 @@ const STRATEGY_HELP: Record<TopStrategy, string> = {
   imagen: "La IA (Gemini Imagen) genera una imagen original a partir del texto del segmento. Útil cuando no hay foto stock buena.",
   stock: "Busca en Pexels un VIDEO corto relacionado con lo que estás diciendo y lo recorta al largo del segmento. Si Pexels no encuentra nada, prueba en Pixabay antes de caer a foto. Es gratis y no consume créditos de IA. Necesita PEXELS_API_KEY y/o PIXABAY_API_KEY en .env.local.",
   oficial: "Cuando nombrás algo concreto (\"salió el modelo Astra de Google\", una app, un producto, un evento), la IA busca en la web la página OFICIAL y usa el video, GIF o imagen que publicó quien lo hizo. Si no encuentra, genera una imagen. Usa saldo de Claude: necesita ANTHROPIC_API_KEY en .env.local.",
+  explicador: "Cuando das un dato, comparás, enumerás pasos, definís algo o contás cómo se sincroniza, aparece dibujado y animado. Se dibuja en tu compu: no usa imágenes, ni IA paga, ni internet. Si no está seguro de haber entendido, no pone nada.",
   kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras estrategias fallan, esta es el fallback seguro.",
 };
 
@@ -505,6 +536,15 @@ export default function NewVideoPage() {
     });
   }, []);
 
+  /** Edita los textos o la plantilla de un explicador. */
+  const setExplicador = useCallback((visualIdx: number, explicador: Explicador) => {
+    setProject((p) => {
+      if (!p.analysis?.topVisuals) return p;
+      const visuals = p.analysis.topVisuals.map((v, i) => (i === visualIdx ? { ...v, explicador, text: resumenExplicador(explicador) } : v));
+      return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+    });
+  }, []);
+
   /** Cómo se ve la pantalla en este segmento. undefined = como el resto del video. */
   const setPantallaSegmento = useCallback((visualIdx: number, pantalla: PantallaSegmento | undefined) => {
     setProject((p) => {
@@ -556,6 +596,26 @@ export default function NewVideoPage() {
   const cambiarTipoDeSegmento = useCallback(async (visualIdx: number, nuevo: TopStrategy) => {
     const v = project.analysis?.topVisuals?.[visualIdx];
     if (!v || !project.transcription) return;
+
+    // El explicador se arma acá mismo, sin backend: si en este tramo hay algo
+    // dibujable lo completa solo; si no, queda una definición para editar.
+    if (nuevo === "explicador") {
+      const fin = v.atSec + v.durationSec;
+      const words = project.transcription.words ?? [];
+      const hallado = detectarExplicadores({ words, duration: project.transcription.duration }).find((d) => d.atSec < fin && d.atSec + d.durationSec > v.atSec);
+      const dicho = contextoDe(words, v.atSec, fin, 0) || v.text;
+      const explicador: Explicador = hallado?.explicador ?? { tipo: "definicion", concepto: v.text.split(" ").slice(0, 2).join(" ").slice(0, 28), texto: dicho.slice(0, 90) };
+      setProject((p) => {
+        if (!p.analysis?.topVisuals) return p;
+        const visuals = p.analysis.topVisuals.map((x, i) =>
+          i === visualIdx
+            ? { ...x, kind: "explicador" as const, explicador, text: resumenExplicador(explicador), assetId: undefined, imageUrl: undefined, videoUrl: undefined, credit: undefined, razon: hallado?.motivo ?? "Lo pasaste a explicador vos: completá los textos." }
+            : x
+        );
+        return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
+      });
+      return;
+    }
 
     // A texto animado no hace falta pedirle nada al backend.
     if (nuevo === "kinetic") {
@@ -754,6 +814,24 @@ export default function NewVideoPage() {
       detalle: `${file.name} · ${(file.size / 1024 / 1024).toFixed(1)} MB`,
     });
 
+    // En paralelo con la transcripción: dónde está la cara, para no taparla.
+    // Corre en esta compu; si falla, las tarjetas van en pantalla dividida.
+    setProject((p) => (p.analysis?.rostro ? { ...p, analysis: { ...p.analysis, rostro: undefined } } : p));
+    const rostroListo = detectarRostro(videoUrl).then(
+      (rostro) => {
+        logPaso({ paso: "Ubicar tu cara", estado: "ok", funcion: "handleFile → detectarRostro", detalle: `vista en ${rostro.muestras.length} momentos` });
+        return rostro;
+      },
+      (e) => {
+        logPaso({
+          paso: "Ubicar tu cara", estado: "aviso", funcion: "handleFile → detectarRostro",
+          detalle: e instanceof Error ? e.message : String(e),
+          hint: "No frena nada: las tarjetas salen en pantalla dividida en vez de arriba de tu cabeza.",
+        });
+        return undefined;
+      },
+    );
+
     setStage("transcribing");
 
     const fd = new FormData();
@@ -843,7 +921,11 @@ export default function NewVideoPage() {
       // Nunca dejar el panel en blanco: si no vinieron visuales, se arma una
       // secuencia de texto animado con la transcripción para que el video
       // igual tenga algo arriba.
-      const finales = visuals && visuals.length > 0 ? visuals : fallbackKinetic(trans, analysisTyped.title);
+      const finales = conExplicadores(
+        visuals && visuals.length > 0 ? visuals : fallbackKinetic(trans, analysisTyped.title),
+        trans, (project.form ?? defaultForm).topStrategies,
+      );
+      const rostro = await rostroListo;
       if (!visuals || visuals.length === 0) {
         logPaso({
           paso: "Aplicar visuales al proyecto", estado: "aviso",
@@ -860,7 +942,7 @@ export default function NewVideoPage() {
 
       setProject((p) => ({
         ...p,
-        analysis: { ...(p.analysis ?? analysisTyped), topVisuals: finales },
+        analysis: { ...(p.analysis ?? analysisTyped), topVisuals: finales, rostro },
       }));
 
       setStage("ready");
@@ -874,6 +956,25 @@ export default function NewVideoPage() {
       setStage("error");
     }
   }, [project.form, extraAssets, logPaso, resetTraza]);
+
+  // Explicadores del motor local: se suman arriba de lo que haya elegido la IA (o
+  // del texto de respaldo si no hubo IA). Gratis y sin internet.
+  function conExplicadores(visuals: TopVisual[], trans: TranscriptionResult, strategies?: TopStrategy[]): TopVisual[] {
+    if (!(strategies ?? []).includes("explicador")) return visuals;
+    try {
+      const out = aplicarExplicadores(visuals, detectarExplicadores(trans));
+      const n = out.filter((v) => v.kind === "explicador").length;
+      logPaso({
+        paso: "Dibujar lo que explicás", estado: "ok", funcion: "conExplicadores → detectarExplicadores",
+        detalle: n > 0 ? `${n} explicador(es)` : "no encontré datos, pasos, comparaciones ni definiciones claras",
+        hint: n > 0 ? undefined : "Podés pasar cualquier segmento a 🧩 Explicador y completarlo a mano.",
+      });
+      return out;
+    } catch (e) {
+      logPaso({ paso: "Dibujar lo que explicás", estado: "error", funcion: "conExplicadores → detectarExplicadores", detalle: String(e), hint: "Sigo con los visuales de siempre." });
+      return visuals;
+    }
+  }
 
   // ─── Generar topVisuals (alternando estrategias) ─────────────────────────
   // Llamado tras transcribe+analyze, y opcionalmente cuando el usuario re-analiza
@@ -1000,9 +1101,10 @@ export default function NewVideoPage() {
     // Antes esto era `p.analysis ? {...} : p.analysis`: si el análisis había
     // fallado, los visuales recién traídos se descartaban EN SILENCIO y parecía
     // que el botón no hacía nada. Ahora, si no hay análisis, se crea uno mínimo.
-    const finales = visuals && visuals.length > 0
-      ? visuals
-      : fallbackKinetic(project.transcription, project.analysis?.title);
+    const finales = conExplicadores(
+      visuals && visuals.length > 0 ? visuals : fallbackKinetic(project.transcription, project.analysis?.title),
+      project.transcription, (project.form ?? defaultForm).topStrategies,
+    );
 
     setProject((p) => {
       const base: VideoAnalysis = p.analysis ?? {
@@ -1035,7 +1137,7 @@ export default function NewVideoPage() {
         body: JSON.stringify({ transcription: project.transcription, form: project.form ?? defaultForm, extraAssets: extraAssetsMeta }),
       });
       const { ok, data: analysis } = await safeJson(res);
-      if (ok) setProject((p) => ({ ...p, analysis: analysis as unknown as VideoAnalysis }));
+      if (ok) setProject((p) => ({ ...p, analysis: { ...(analysis as unknown as VideoAnalysis), topVisuals: p.analysis?.topVisuals, rostro: p.analysis?.rostro } }));
       else setError(`✅ Transcripto · ❌ Re-análisis falló: ${analysis.detail ?? analysis.error}`);
     } finally {
       setReanalyzing(false);
@@ -1099,6 +1201,17 @@ export default function NewVideoPage() {
       }
     } catch { /* ignore */ }
   };
+
+  const esRecomendada = (["layout", "subtitleStyle", "subtitlePosition", "quitarSilencios"] as const).every((k) => form[k] === EDICION_RECOMENDADA[k])
+    && (form.portada ?? true) && (form.topStrategies ?? []).includes("explicador");
+  const versiones = useMemo(
+    () => (project.transcription ? sugerirVersiones(project.transcription, project.analysis?.topVisuals) : []),
+    [project.transcription, project.analysis?.topVisuals],
+  );
+  const avisos = useMemo(
+    () => (project.transcription && project.analysis ? revisarEdicion(project.transcription, project.analysis, project.form ?? defaultForm) : []),
+    [project.transcription, project.analysis, project.form],
+  );
 
   const toggleEffect = (effect: EffectType) => {
     const current = form.effects ?? [];
@@ -1466,6 +1579,22 @@ export default function NewVideoPage() {
               </ul>
             </div>
 
+            {/* Edición recomendada, explicadores y aire */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                ✨ Edición recomendada y explicadores
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li>Todo video nuevo arranca con la <strong>Edición recomendada</strong>. Si cambiaste cosas y querés volver, tocá <strong>Aplicar</strong>.</li>
+                <li><strong>Gancho de la portada:</strong> es lo que se lee en el primer cuadro, el que las redes toman como miniatura. Si lo dejás vacío usa el título.</li>
+                <li><strong>🧩 Explicadores:</strong> cuando decís un número con su unidad, enumerás pasos (&ldquo;primero… después…&rdquo;), comparás (&ldquo;la diferencia entre A y B&rdquo;), definís (&ldquo;X es un…&rdquo;) o contás cómo algo se sincroniza, aparece dibujado. Si no está seguro, no pone nada.</li>
+                <li>Para corregir uno: en la lista de segmentos cambiá la plantilla o los textos. Para crear uno: en el selector del segmento elegí <strong>🧩 Explicador</strong>.</li>
+                <li><strong>✨ Aire:</strong> tu cara a pantalla completa y la tarjeta arriba de la cabeza. Tu compu ubica la cara sola, sin mandar el video a ningún lado. <strong>Dejá aire arriba de la cabeza al grabar</strong>; si no hay lugar, usa pantalla dividida.</li>
+                <li><strong>Versión corta:</strong> en videos largos propone el mejor tramo de 30, 60 o 90 segundos. Con &ldquo;Completo&rdquo; volvés al original.</li>
+                <li><strong>Antes de exportar</strong> hay una lista que avisa si algo quedó vacío, muy corto o tapado.</li>
+              </ul>
+            </div>
+
             {/* Pantalla por segmento */}
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -1713,6 +1842,54 @@ export default function NewVideoPage() {
                 >
                   ✕
                 </button>
+              </div>
+            )}
+          </div>
+
+          {/* Edición recomendada: un botón deja todo listo. */}
+          <div data-qa="recomendada" style={{ marginBottom: 24, padding: 16, borderRadius: 12, border: `2px solid ${BRAND.colors.primary}`, background: `${BRAND.colors.primary}10` }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ flex: "1 1 240px" }}>
+                <div style={{ fontSize: 15, fontWeight: 800, color: BRAND.colors.navy }}>✨ Edición recomendada</div>
+                <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 2, lineHeight: 1.45 }}>
+                  Portada con gancho, tarjetas arriba de tu cabeza cuando explicás, subtítulos por frases y sin silencios. Todo gratis.
+                </div>
+              </div>
+              {esRecomendada ? (
+                <span style={{ fontSize: 13, fontWeight: 700, color: "#166534", background: "#DCFCE7", borderRadius: 8, padding: "10px 14px" }}>✓ Activada</span>
+              ) : (
+                <button onClick={() => setForm(EDICION_RECOMENDADA)} style={{ padding: "10px 16px", borderRadius: 8, border: "none", fontSize: 13, fontWeight: 700, cursor: "pointer", color: BRAND.colors.white, background: `linear-gradient(135deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})` }}>
+                  Aplicar
+                </button>
+              )}
+            </div>
+
+            <label style={{ display: "block", marginTop: 14, fontSize: 12, fontWeight: 700, color: BRAND.colors.dark }}>
+              Gancho de la portada
+              <input
+                value={form.gancho ?? ""} maxLength={90}
+                placeholder={project.analysis?.title || "Se completa solo con el título del video"}
+                onChange={(e) => setForm({ gancho: e.target.value })}
+                style={{ display: "block", width: "100%", marginTop: 4, padding: "9px 12px", fontSize: 14, fontWeight: 500, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.dark }}
+              />
+            </label>
+            <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8, fontSize: 12, color: BRAND.colors.gray, cursor: "pointer" }}>
+              <input type="checkbox" checked={form.portada ?? true} onChange={(e) => setForm({ portada: e.target.checked })} style={{ accentColor: BRAND.colors.primary }} />
+              Mostrar el gancho en el primer cuadro (es la miniatura que toman las redes)
+            </label>
+
+            {versiones.length > 0 && (
+              <div data-qa="versiones" style={{ marginTop: 14 }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: BRAND.colors.dark }}>Versión corta</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+                  <button onClick={() => setForm({ trimStartSec: undefined, trimEndSec: undefined })} style={estiloVersion(form.trimStartSec === undefined && form.trimEndSec === undefined)}>Completo</button>
+                  {versiones.map((v) => (
+                    <button key={v.objetivo} onClick={() => setForm({ trimStartSec: v.startSec, trimEndSec: v.endSec })} title={`Arranca en ${formatSec(v.startSec)}: “${v.arranca}…”`} style={estiloVersion(form.trimStartSec === v.startSec && form.trimEndSec === v.endSec)}>
+                      {v.objetivo} s
+                    </button>
+                  ))}
+                </div>
+                <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 5 }}>Elige el tramo donde más explicás, sin cortar una frase. El original no se toca.</div>
               </div>
             )}
           </div>
@@ -2018,6 +2195,7 @@ export default function NewVideoPage() {
             <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>Layout</label>
             <div className="flex flex-wrap gap-2 mt-2">
               {([
+                { v: "aire"   as const, l: "✨ Aire (tu cara + tarjetas arriba)", title: "Tu cara a pantalla completa y, cuando explicás algo, la tarjeta aparece en el espacio libre arriba de tu cabeza. Si toca mostrar una foto o un video, pasa solo a pantalla dividida." },
                 { v: "split"  as const, l: "🔀 Split (top dinámico + speaker abajo)", title: "El video queda dividido en dos mitades: arriba aparecen imágenes/animaciones generadas por IA según lo que estés diciendo; abajo se ve tu cara hablando. Es nuestra propuesta de valor — engancha más en Reels que un talking-head simple." },
                 { v: "single" as const, l: "📱 Pantalla completa",                     title: "Video clásico: tu cara ocupa toda la pantalla. Sin panel superior ni visuales de IA. Útil si querés un look minimalista." },
               ]).map(({ v, l, title }) => {
@@ -2159,7 +2337,7 @@ export default function NewVideoPage() {
                     {porTramos && (
                       <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 8, lineHeight: 1.4 }}>
                         Dentro de estos tramos: pantalla completa con el visual. Fuera: el layout de arriba
-                        ({(form.layout ?? "split") === "split" ? "pantalla dividida" : "pantalla completa"}).
+                        ({form.layout !== "single" ? "pantalla dividida" : "pantalla completa"}).
                         Los tramos que se pisan se fusionan solos.
                       </div>
                     )}
@@ -2324,7 +2502,7 @@ export default function NewVideoPage() {
 
           {/* Top strategies — qué generar para el panel superior.
               También aplica en audio en off, donde el visual ocupa todo el cuadro. */}
-          {((form.layout ?? "split") === "split" || form.voiceOver || (form.voiceOverRanges ?? []).length > 0) && (
+          {(form.layout !== "single" || form.voiceOver || (form.voiceOverRanges ?? []).length > 0) && (
             <div className="mb-6">
               <label style={{ fontSize: 13, fontWeight: 600, color: BRAND.colors.gray, textTransform: "uppercase", letterSpacing: 1 }}>
                 Visual del panel superior
@@ -2333,7 +2511,7 @@ export default function NewVideoPage() {
                 Cada vez que decís una frase distinta, el panel de arriba muestra algo nuevo. Acá decidís de dónde puede sacar ese contenido (podés activar varias y se alternan).
               </p>
               <div className="flex flex-wrap gap-2 mt-2">
-                {(["asset", "unsplash", "imagen", "stock", "oficial", "kinetic"] as const).map((s) => {
+                {(["explicador", "asset", "stock", "unsplash", "kinetic", "imagen", "oficial"] as const).map((s) => {
                   const active = (form.topStrategies ?? []).includes(s);
                   return (
                     <button
@@ -2463,6 +2641,7 @@ export default function NewVideoPage() {
                         </div>
                         <div style={{ fontSize: 11, color: BRAND.colors.dark, lineHeight: 1.5 }}>
                           {vs.length} segmentos en el panel de arriba ·{" "}
+                          <strong>{vs.filter((v) => v.kind === "explicador").length}</strong> explicadores ·{" "}
                           <strong>{conVideo}</strong> con video ·{" "}
                           <strong>{conImagen}</strong> con imagen ·{" "}
                           <strong>{soloTexto}</strong> solo texto
@@ -2577,6 +2756,7 @@ export default function NewVideoPage() {
                                 <option value="unsplash">🌄 Buscar FOTO en internet (Unsplash)</option>
                                 <option value="oficial">🏢 Buscar material OFICIAL (web)</option>
                                 <option value="imagen">🤖 Generar imagen con IA</option>
+                                <option value="explicador">🧩 Explicador (dibujado)</option>
                                 <option value="kinetic">✨ Texto animado</option>
                                 {extraAssets.length > 0 && <option value="asset">📎 Usar MI archivo subido</option>}
                               </select>
@@ -2652,6 +2832,12 @@ export default function NewVideoPage() {
                                 {v.locked ? "🔒 fijo" : "🔓"}
                               </button>
                             </div>
+
+                            {v.kind === "explicador" && v.explicador && (
+                              <div style={{ marginBottom: 6 }}>
+                                <EditorExplicador valor={v.explicador} onChange={(e) => setExplicador(i, e)} />
+                              </div>
+                            )}
 
                             {/* Pantalla de este segmento: dividida, el visual a
                                 pantalla completa, o tu cara a pantalla completa.
@@ -2887,6 +3073,7 @@ export default function NewVideoPage() {
             </p>
             <div className="flex flex-wrap gap-2 mt-2">
               {([
+                { v: "frases"       as const, l: "💬 Por frases (recomendado)", title: "Frases completas de hasta dos líneas, quietas y cortadas por sentido. La palabra que suena cambia de color. Es lo que mejor se lee." },
                 { v: "word-by-word" as const, l: "✨ Palabra a palabra", title: "Cada palabra aparece y se anima en el momento exacto que la decís (sincro con Whisper). Look TikTok/Reels moderno — máxima atención." },
                 { v: "highlighted"  as const, l: "🔥 Con palabra clave destacada", title: "Estilo Opus Clip / Captions.ai: la palabra más importante de cada frase aparece más grande y en color de la paleta. Alto impacto." },
                 { v: "sentence"     as const, l: "📝 Por oración",        title: "Aparece la oración completa al mismo tiempo. Más sobrio, ideal para contenido educativo o profesional." },
@@ -2910,15 +3097,16 @@ export default function NewVideoPage() {
                 </label>
                 <div className="flex flex-wrap gap-2 mt-1">
                   {([
+                    { v: undefined, l: "✨ Automática", title: "Se acomoda sola: al pie del panel en pantalla dividida, y abajo de tu boca cuando estás a pantalla completa." },
                     { v: "top"    as const, l: "⬆️ Arriba",       title: "Subtítulos en la parte superior. Útil si la parte de abajo del video tiene info importante." },
                     { v: "middle" as const, l: "↕️ Centro",        title: "Subtítulos al medio del video. En layout split, aparecen sobre la línea que divide los dos paneles." },
                     { v: "bottom" as const, l: "⬇️ Abajo",        title: "Subtítulos abajo, posición clásica. Lo más común para videos de talking-head." },
                     { v: "custom" as const, l: "🎚️ Personalizada", title: "Elegís la altura exacta con un slider 0-100%. 0% = arriba del todo, 100% = abajo del todo." },
                   ]).map(({ v, l, title }) => {
-                    const active = (form.subtitlePosition ?? "bottom") === v;
+                    const active = form.subtitlePosition === v;
                     return (
                       <button
-                        key={v}
+                        key={v ?? "auto"}
                         onClick={() => setForm({ subtitlePosition: v })}
                         title={title}
                         style={{
@@ -2953,6 +3141,13 @@ export default function NewVideoPage() {
               </div>
             )}
           </div>
+
+          {/* Lo que casi nunca hace falta tocar queda plegado. */}
+          <details data-qa="ajustes-finos" style={{ marginBottom: 24, border: `1px solid ${BRAND.colors.lightGray}`, borderRadius: 12 }}>
+            <summary style={{ cursor: "pointer", padding: "14px 16px", fontSize: 14, fontWeight: 700, color: BRAND.colors.navy }}>
+              ⚙️ Ajustes finos <span style={{ fontWeight: 400, fontSize: 12, color: BRAND.colors.gray }}>encuadre, colores, efectos, música, tu nombre, intro, logo y paleta</span>
+            </summary>
+            <div style={{ padding: "8px 16px 0" }}>
 
           {/* Encuadre — solo aplica en split layout. Dos paneles: arriba (imágenes/videos) y abajo (speaker) */}
           <div className="mb-6">
@@ -3033,9 +3228,9 @@ export default function NewVideoPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setForm({ videoPosX: 50, videoPosY: 30 })}
+                  onClick={() => setForm({ videoPosX: undefined, videoPosY: undefined })}
                   style={{ alignSelf: "flex-start", padding: "4px 10px", borderRadius: 6, fontSize: 11, fontWeight: 700, border: `1.5px solid ${BRAND.colors.lightGray}`, background: BRAND.colors.white, color: BRAND.colors.gray, cursor: "pointer", marginTop: 2 }}
-                  title="Resetea al encuadre por defecto (50% / 30%)">
+                  title="Vuelve al encuadre automático: centra tu cara en el panel">
                   ↺ Reset abajo
                 </button>
               </div>
@@ -3433,6 +3628,9 @@ export default function NewVideoPage() {
             </div>
           </div>
 
+            </div>
+          </details>
+
           {/* Stage status */}
           {stage !== "idle" && (
             <div style={{
@@ -3452,6 +3650,14 @@ export default function NewVideoPage() {
           {/* Export button */}
           {isReady && (
             <>
+              <div data-qa="revision" style={{ marginBottom: 12, padding: "12px 14px", borderRadius: 10, background: BRAND.colors.white, border: `1px solid ${BRAND.colors.lightGray}` }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 6 }}>Antes de exportar</div>
+                {avisos.map((a) => (
+                  <div key={a.texto} style={{ fontSize: 12, lineHeight: 1.6, color: a.nivel === "ok" ? "#166534" : "#92400E" }}>
+                    {a.nivel === "ok" ? "✓" : "⚠️"} {a.texto}{a.que && <span style={{ color: BRAND.colors.gray }}> {a.que}</span>}
+                  </div>
+                ))}
+              </div>
               <button
                 onClick={handleExport}
                 disabled={exportLoading}
