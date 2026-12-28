@@ -756,7 +756,7 @@ function KineticTypography({
   importancia?: "alta" | "media" | "baja";
   arrancaLleno?: boolean;
 }) {
-  const { fps } = useVideoConfig();
+  const { fps, width } = useVideoConfig();
   // Si abre el video, las palabras ya están puestas en el cuadro 0 (la portada).
   const localFrame = arrancaLleno ? frameReal + fps * 2 : frameReal;
   const words = text.split(/\s+/).filter(Boolean).slice(0, 8); // máx 8 palabras visibles
@@ -764,7 +764,10 @@ function KineticTypography({
   // El orquestador marca cuánto pesa el momento y la tipografía lo refleja: la
   // idea central entra grande, el conector pasa discreto. Antes todo iba al
   // mismo tamaño y el video quedaba plano.
-  const fontSize = importancia === "alta" ? 128 : importancia === "baja" ? 72 : 96;
+  const ideal = importancia === "alta" ? 128 : importancia === "baja" ? 72 : 96;
+  // La palabra más larga tiene que entrar entera: "comportamiento" a 128 px se salía del cuadro.
+  const masLarga = Math.max(1, ...words.map((w) => w.length));
+  const fontSize = Math.min(ideal, Math.floor((width - 96) / (masLarga * 0.72)));
 
   return (
     <div
@@ -873,9 +876,9 @@ function FiltroCine({ acabado }: { acabado: VideoForm["acabado"] }) {
         <feComponentTransfer result="tonos"><feFuncR type="table" tableValues={curva} /><feFuncG type="table" tableValues={curva} /><feFuncB type="table" tableValues={curva} /></feComponentTransfer>
         {n.resplandor > 0 && (
           <>
-            <feComponentTransfer in="tonos">{[0, 1, 2].map((k) => { const F = (["feFuncR", "feFuncG", "feFuncB"] as const)[k]; return <F key={F} type="linear" slope={3} intercept={-2.05} />; })}</feComponentTransfer>
+            <feComponentTransfer in="tonos">{[0, 1, 2].map((k) => { const F = (["feFuncR", "feFuncG", "feFuncB"] as const)[k]; return <F key={F} type="linear" slope={4} intercept={-3.5} />; })}</feComponentTransfer>
             <feGaussianBlur stdDeviation="22" />
-            <feColorMatrix values={[0, 1, 2].map((k) => [0, 1, 2].map((j) => (j === k ? 0.34 * n.resplandor : 0)).join(" ") + " 0 0").join(" ") + " 0 0 0 1 0"} result="luz" />
+            <feColorMatrix values={[0, 1, 2].map((k) => [0, 1, 2].map((j) => (j === k ? 0.2 * n.resplandor : 0)).join(" ") + " 0 0").join(" ") + " 0 0 0 1 0"} result="luz" />
             <feBlend in="luz" in2="tonos" mode="screen" />
           </>
         )}

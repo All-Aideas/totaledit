@@ -182,6 +182,7 @@ prueba("tonos ACES: sube siempre, negro es negro y blanco es blanco", () => {
   assert.ok(aces(0) === 0 && aces(50) <= 1);
   for (const k of [0, 0.5, 1, 2]) { const t = tablaAces(k); assert.equal(t[0], 0); assert.ok(t.at(-1) > 0.995, `${k}: ${t.at(-1)}`); t.forEach((v, i) => { if (i) assert.ok(v >= t[i - 1], `${k} baja en ${i}`); }); }
   for (const c of ["r", "g", "b"]) for (const k of [0, 1, 2]) { const t = tablaColor(k, c); assert.equal(t[0], 0); assert.equal(t.at(-1), 1); t.forEach((v, i) => { if (i) assert.ok(v >= t[i - 1], `color ${c} ${k} baja en ${i}`); }); }
+  assert.ok(tablaAces(2).every((v, i) => v <= i / 16 + 0.016), "quema las luces");
   assert.ok(tablaAces(0).every((v, i) => Math.abs(v - i / 16) < 0.001), "nivel 0 cambia la imagen");
 });
 prueba("bot: efectos por nombre, sin confundirlos con buscar o borrar", () => {

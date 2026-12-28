@@ -44,7 +44,8 @@ export function tablaAces(nivel: number, pasos = 17): number[] {
   return Array.from({ length: pasos }, (_, i) => {
     const x = i / (pasos - 1);
     const y = aPantalla(Math.min(1, aces(aLineal(x)) / blanco) * (0.88 + 0.12 * x));
-    return +Math.max(0, Math.min(1, x + (y - x) * Math.min(1, mezcla))).toFixed(4);
+    // Tope de aclarado: una foto con cielo o guardapolvos blancos no se tiene que quemar.
+    return +Math.max(0, Math.min(1, x + Math.min(0.015, (y - x) * Math.min(1, mezcla)))).toFixed(4);
   });
 }
 
@@ -58,7 +59,7 @@ export function tablaColor(nivel: number, canal: "r" | "g" | "b", pasos = 17): n
   return Array.from({ length: pasos }, (_, i) => {
     const x = i / (pasos - 1);
     const ese = x * x * (3 - 2 * x) - x;
-    const y = x + k * (0.22 * ese + sombra * 4 * x * (1 - x) ** 2 + luz * 4 * x * x * (1 - x));
+    const y = x + k * (0.15 * ese + sombra * 4 * x * (1 - x) ** 2 + luz * 4 * x * x * (1 - x));
     return +Math.max(0, Math.min(1, y)).toFixed(4);
   });
 }
