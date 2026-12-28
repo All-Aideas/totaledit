@@ -1,3 +1,4 @@
+import type { Acabado } from "./acabado.ts";
 import type { Escena } from "./escena3d.ts";
 
 // ─── Transcription ────────────────────────────────────────────────────────────
@@ -256,6 +257,8 @@ export interface VideoForm {
   // Animación Ken Burns (zoom/paneo lento sobre imágenes del panel superior)
   // "mezcla" (default) alterna zoom, giro 3D y deslizar entre un visual y el otro.
   transiciones?: "mezcla" | Transicion;
+  /** Los 12 efectos de imagen: 0 apagado, 1 normal, 2 fuerte. Sin valor = normal. */
+  acabado?: Acabado;
   kenBurns?: boolean;                    // default true — anima las imágenes fijas
   kenBurnsIntensity?: number;            // 1.0-1.3, default 1.08 (zoom máximo)
   // Trim del video original: qué tramo se exporta. Los timestamps son del video

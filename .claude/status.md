@@ -20,6 +20,12 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
+## Sesión 2026-12-28 (noche) — 16 efectos de imagen (Claude)
+
+- César pidió 12 efectos y después 6 más; dos repetidos (reflejos planares, brillo emisivo): 16 en total.
+- `src/lib/acabado.ts`, `src/remotion/video/acabado3d.ts`, `src/components/AcabadoPanel.tsx`, operación `acabado` del bot.
+- Comprobado: apagar cada uno cambia la imagen, el mismo cuadro da la misma imagen, el video no titila.
+
 ## Sesión 2026-12-27 — Edición recomendada, explicadores y diseño "aire" (Claude, debatido con ChatGPT Astra)
 
 **De dónde salió:** se miraron los videos publicados en TikTok @all.aideas. El primer cuadro del panel de arriba salía vacío (portada), el texto de arriba repetía la voz sin explicar, los subtítulos caían sobre la frente y se cortaban a mitad de idea.

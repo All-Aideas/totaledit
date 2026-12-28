@@ -130,6 +130,17 @@ await prueba("3D: se ve en el preview (WebGL) y se edita desde el código", asyn
   await poner(JSON.stringify({ camara: "acercar", objetos: [{ forma: "cubo", color: "verde", cantidad: 5, disposicion: "fila", animacion: "ola" }] })); await aplicar();
   debe((await texto("[data-qa=editor-escena]")).includes("5 × cubo"), await texto("[data-qa=editor-escena]"));
 });
+await prueba("efectos: cambia la imagen 3D, y sin efectos vuelve a la de antes", async () => {
+  const cuadro = () => pag.$eval("[data-escena3d] canvas", (c) => { const p = document.createElement("canvas"); p.width = p.height = 48; const g = p.getContext("2d"); g.drawImage(c, 0, 0, 48, 48); return [...g.getImageData(0, 0, 48, 48).data]; });
+  const dif = (a, b) => a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0) / a.length;
+  await new Promise((r) => setTimeout(r, 1200)); const con = await cuadro();
+  await clic("[data-qa=acabado]", "Sin efectos"); await new Promise((r) => setTimeout(r, 1500)); const sin = await cuadro();
+  debe(dif(con, sin) > 3, `casi no cambió: ${dif(con, sin)}`); debe((await texto("[data-qa=acabado]")).includes("0 de 16"), "el contador no bajó");
+  await clic("[data-qa=acabado]", "Normal"); await new Promise((r) => setTimeout(r, 1500)); debe(dif(con, await cuadro()) < 2, "no volvió");
+  const mover = (n, v) => pag.$eval(`[data-qa=acabado] input[aria-label="${n}"]`, (e, x) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, x); e.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+  await mover("Reflexión planar", "0"); await new Promise((r) => setTimeout(r, 1500)); debe((await texto("[data-qa=acabado]")).includes("15 de 16"), "no apagó uno solo"); debe(dif(con, await cuadro()) > 0.2, "apagar el reflejo no cambió nada");
+  await clic("[data-qa=acabado]", "Normal"); await new Promise((r) => setTimeout(r, 1200)); await foto("efectos", "[data-qa=acabado]");
+});
 await prueba("buscador del segmento: fotos, elegir una y marcar el punto del zoom", async () => {
   const s = (await pag.$$("[data-qa=segmento]"))[4]; await s.evaluate((e) => [...e.querySelectorAll("button")].find((b) => b.textContent.includes("Buscar")).click()); await quieto();
   await s.$eval("[data-qa=buscador] input", (e) => e.focus()); await pag.keyboard.type(" refineria"); await s.evaluate((e) => [...e.querySelectorAll("[data-qa=buscador] button")].find((b) => b.textContent.includes("Fotos")).click());

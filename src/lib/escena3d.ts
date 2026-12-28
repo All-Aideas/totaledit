@@ -142,6 +142,21 @@ export function posicionCamara(c: Camara3D, t: number, dur: number): Vec3 {
   }
 }
 
+/** Altura del piso: justo debajo del objeto más bajo, sin tapar la cámara. */
+export function pisoDe(e: Escena): number {
+  let min = 0;
+  for (const o of e.objetos) {
+    const [ax, ay] = typeof o.tamano === "number" ? [o.tamano, o.tamano] : o.tamano;
+    const cano = o.forma === "cilindro" && o.cantidad === 1 && ay > ax * 10;
+    const medio = o.forma === "anillo" ? 0.1 : cano ? ax : o.forma === "esfera" || o.forma === "gema" || o.forma === "capsula" ? ay : ay / 2;
+    for (let i = 0; i < o.cantidad; i++) for (const t of [0.8, 2.5, 4.5]) {
+      const p = transformar(o.animacion, i, o.cantidad, t * o.velocidad, o.disposicion, o.separacion);
+      min = Math.min(min, o.pos[1] + p.pos[1] - (o.disposicion === "barras" ? 0 : medio * p.escala * p.escalaY));
+    }
+  }
+  return +Math.max(-2.9, Math.min(-1.1, min - 0.02)).toFixed(3);
+}
+
 // ─── Validación ──────────────────────────────────────────────────────────────
 
 const llano = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();

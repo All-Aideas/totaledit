@@ -23,6 +23,7 @@ import { dirigirAire, encuadreAuto, huecoArriba, partirSubtitulos, PORTADA_SEC, 
 import { visualActivoEn } from "../../lib/video-trim";
 import { ExplicadorVista } from "./Explicadores";
 import { Escena3DVista } from "./Escena3D";
+import { nivelesDe, tablaAces, tablaColor } from "../../lib/acabado";
 import { camaraDe, camaraImagen, capasTransicion, TRANSICION_SEC, transicionDe } from "../../lib/movimiento";
 
 import type {
@@ -854,6 +855,38 @@ function Credito({ texto, wiki }: { texto: string; wiki?: boolean }) {
   );
 }
 
+/** Tonos ACES, resplandor y corrección de color para lo filmado. Un filtro SVG para todo el panel. */
+function FiltroCine({ acabado }: { acabado: VideoForm["acabado"] }) {
+  const n = nivelesDe(acabado);
+  if (n.aces === 0 && n.resplandor === 0 && n.color === 0) return null;
+  const curva = tablaAces(n.aces).join(" ");
+  const [r, g, b] = (["r", "g", "b"] as const).map((c) => tablaColor(n.color, c).join(" "));
+  const correccion = n.color > 0 && (
+    <>
+      <feComponentTransfer><feFuncR type="table" tableValues={r} /><feFuncG type="table" tableValues={g} /><feFuncB type="table" tableValues={b} /></feComponentTransfer>
+      <feColorMatrix type="saturate" values={String(1 + 0.1 * n.color)} />
+    </>
+  );
+  return (
+    <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden>
+      <filter id="te-cine" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+        <feComponentTransfer result="tonos"><feFuncR type="table" tableValues={curva} /><feFuncG type="table" tableValues={curva} /><feFuncB type="table" tableValues={curva} /></feComponentTransfer>
+        {n.resplandor > 0 && (
+          <>
+            <feComponentTransfer in="tonos">{[0, 1, 2].map((k) => { const F = (["feFuncR", "feFuncG", "feFuncB"] as const)[k]; return <F key={F} type="linear" slope={3} intercept={-2.05} />; })}</feComponentTransfer>
+            <feGaussianBlur stdDeviation="22" />
+            <feColorMatrix values={[0, 1, 2].map((k) => [0, 1, 2].map((j) => (j === k ? 0.34 * n.resplandor : 0)).join(" ") + " 0 0").join(" ") + " 0 0 0 1 0"} result="luz" />
+            <feBlend in="luz" in2="tonos" mode="screen" />
+          </>
+        )}
+        {correccion}
+      </filter>
+      {/* El 3D ya trae tonos y resplandor propios: sólo le falta el color. */}
+      {n.color > 0 && <filter id="te-color" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">{correccion}</filter>}
+    </svg>
+  );
+}
+
 interface PanelProps {
   /** Alto real del panel en px. Sin valor, el cuadro completo (audio en off). */
   altoPanel?: number;
@@ -872,6 +905,7 @@ interface PanelProps {
   kenBurns?: boolean;
   kenBurnsIntensity?: number;
   transiciones?: VideoForm["transiciones"];
+  acabado?: VideoForm["acabado"];
 }
 
 /**
@@ -900,6 +934,7 @@ function TopPanelDynamic(props: PanelProps) {
   const capas = p < 1 ? capasTransicion(tr, p, visuals[idx - 1]?.foco) : null;
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: "#05070B" }}>
+      <FiltroCine acabado={props.acabado} />
       {(capas ? [idx - 1, idx] : [idx]).map((i) => {
         const capa = capas ? (i === idx ? capas.entra : capas.sale) : null;
         return (
@@ -928,11 +963,15 @@ function VisualDelPanel({
   kenBurns = true,
   kenBurnsIntensity = 1.18,
   altoPanel,
+  acabado,
 }: PanelProps & { visual: TopVisual; indice: number; /** Cuadros de más que sigue vivo mientras sale. */ colaFrames: number }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const alto = altoPanel ?? height;
-  const filterStyle = combineFilters(hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(colorFilter));
+  // Un esquema o un GIF científico usa el color como dato: no se le toca.
+  const esFilmado = !["wiki", "escena3d", "explicador", "kinetic"].includes(active.kind) && extraAssets[active.assetId ?? ""]?.kind !== "gif";
+  const niveles = nivelesDe(acabado);
+  const filterStyle = combineFilters(esFilmado && (niveles.aces > 0 || niveles.resplandor > 0 || niveles.color > 0) ? "url(#te-cine)" : null, hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(colorFilter));
   const objectPosition = `${posX}% ${posY}%`;
   const fromFrame = Math.round(active.atSec * fps);
   const localFrame = frame - fromFrame;
@@ -954,7 +993,7 @@ function VisualDelPanel({
   if (active.kind === "escena3d" && active.escena) {
     return (
       <Escena3DVista
-        escena={active.escena} localFrame={localFrame} durationFrames={durationFrames} width={width} height={alto} arrancaLleno={abreVideo}
+        acabado={acabado} escena={active.escena} localFrame={localFrame} durationFrames={durationFrames} width={width} height={alto} arrancaLleno={abreVideo}
         primary={primary} primaryDark={primaryDark} navy={navy}
         respaldo={<KineticTypography text={active.escena.etiqueta ?? active.text} arrancaLleno={abreVideo} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />}
       />
@@ -1235,6 +1274,7 @@ function SplitLayout({
           kenBurns={form.kenBurns}
           kenBurnsIntensity={form.kenBurnsIntensity}
           transiciones={form.transiciones}
+          acabado={form.acabado}
         />
       </div>
 
@@ -1313,6 +1353,7 @@ function VoiceOverLayout({
         kenBurns={form.kenBurns}
         kenBurnsIntensity={form.kenBurnsIntensity}
         transiciones={form.transiciones}
+        acabado={form.acabado}
       />
     </AbsoluteFill>
   );

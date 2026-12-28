@@ -11,6 +11,7 @@ import { BuscadorSegmento, EditorEscena, MovimientoSegmento } from "@/components
 import { AJUSTES, aplicarOps, conIds, limpiarVisual, nuevoId, ponerHallazgo, queMuestra, type Op } from "@/lib/asistente";
 import type { Hallazgo } from "@/lib/busqueda";
 import { PLANTILLAS_3D, plantillaPara } from "@/lib/escena3d";
+import { AcabadoPanel } from "@/components/AcabadoPanel";
 import { useHistorial } from "@/lib/historial";
 import { limitarExplicadores } from "@/lib/mezcla";
 import { aplicarExplicadores, contextoDe, detectarExplicadores, resumenExplicador } from "@/lib/explicadores";
@@ -1280,7 +1281,7 @@ export default function NewVideoPage() {
         n: i + 1, de: v.atSec, a: v.atSec + v.durationSec, dice: contextoDe(words, v.atSec, v.atSec + v.durationSec, 0),
         muestra: queMuestra(v, extraAssets.find((a) => a.id === v.assetId)?.filename), escena: v.kind === "escena3d" ? v.escena : undefined, explicador: v.kind === "explicador" ? v.explicador : undefined, fijo: v.locked, pantalla: v.pantalla,
       })),
-      ajustes: Object.fromEntries((Object.keys(AJUSTES) as (keyof typeof AJUSTES)[]).map((k) => [k, form[k]]).filter(([, v]) => v !== undefined)),
+      ajustes: { ...Object.fromEntries((Object.keys(AJUSTES) as (keyof typeof AJUSTES)[]).map((k) => [k, form[k]]).filter(([, v]) => v !== undefined)), ...(form.acabado ? { acabado: form.acabado } : {}) },
     };
   }, [project.transcription, visualesActuales, extraAssets, form]);
 
@@ -1662,6 +1663,7 @@ export default function NewVideoPage() {
                 <li>Para corregir uno: en la lista de segmentos cambiá la plantilla o los textos. Para crear uno: en el selector del segmento elegí <strong>🧩 Explicador</strong>.</li>
                 <li><strong>✨ Aire:</strong> tu cara a pantalla completa y la tarjeta arriba de la cabeza. Tu compu ubica la cara sola, sin mandar el video a ningún lado. <strong>Dejá aire arriba de la cabeza al grabar</strong>; si no hay lugar, usa pantalla dividida.</li>
                 <li><strong>Versión corta:</strong> en videos largos propone el mejor tramo de 30, 60 o 90 segundos. Con &ldquo;Completo&rdquo; volvés al original.</li>
+                <li><strong>✨ Efectos de imagen:</strong> 16 efectos (sombras, reflejos, agua, niebla, rayos de luz, resplandor, tonos de cine, color…) prendidos de entrada en las animaciones 3D. Con <strong>Fuerte, Normal, Suave</strong> o <strong>Sin efectos</strong> cambiás todos; en &ldquo;Ajustar uno por uno&rdquo;, cada uno. También se lo pedís al bot: &ldquo;sacá la niebla&rdquo;, &ldquo;más reflejo&rdquo;. El 3D tarda más en exportar.</li>
                 <li><strong>Antes de exportar</strong> hay una lista que avisa si algo quedó vacío, muy corto o tapado.</li>
               </ul>
             </div>
@@ -1963,6 +1965,7 @@ export default function NewVideoPage() {
                 <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 5 }}>Elige el tramo donde más explicás, sin cortar una frase. El original no se toca.</div>
               </div>
             )}
+            <AcabadoPanel valor={form.acabado} onChange={(acabado) => setForm({ acabado })} />
           </div>
 
           {/* Material extra (b-roll / imágenes) */}

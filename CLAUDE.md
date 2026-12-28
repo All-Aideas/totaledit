@@ -180,6 +180,18 @@ Orden → `entenderLocal()` (gratis) → si no entiende, IA → `validarOps()` �
 - Para sumar una operación: tipo `Op`, `validarOps`, `aplicarOps`, `promptBot` y un caso en `qa-mezcla.mjs`.
 - `useHistorial` cubre TODO cambio de visuales y form, no sólo el bot.
 
+## ✨ Efectos de imagen (`acabado.ts` + `acabado3d.ts`)
+
+- `form.acabado`: 16 niveles de 0 a 2; lo que falta vale 1. `lib/acabado.ts` es puro; `acabado3d.ts` dibuja.
+- **Nada de azar.** `GTAOPass` de three trae ruido con `Math.random()`: se reemplaza por `ruidoFijo()`. Si no, titila,
+  porque el export reparte los cuadros entre varios Chrome.
+- Los halos y el polvo se esconden al calcular la oclusión: si no, dejan recuadros negros.
+- El material lleva `key={fin.clave}`: prender o apagar un mapa obliga a armarlo de nuevo.
+- Al subir el brillo, mirar la plantilla `embeddings`: si los grupos dejan de distinguirse por color, está pasado.
+- En lo filmado, `FiltroCine` (SVG). Nunca en `wiki` ni GIF: ahí el color es dato. Nunca en la cara.
+- Con 3D y efectos el export usa 4 Chrome y no 8: cada uno guarda sus capas en la placa de video.
+- Efecto nuevo: `EFECTOS`, `NOMBRE_EFECTO`, `DICHOS`, el dibujo y comprobar que apagarlo cambia la imagen.
+
 ## 🧊 3D y movimiento
 
 - `escena3d.ts` es puro y declarativo; `Escena3D.tsx` sólo dibuja. Todo sale del cuadro: nada de `Math.random()`.

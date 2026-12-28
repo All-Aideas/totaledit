@@ -38,6 +38,7 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 - **Bot del editor** — le hablás o le escribís y edita el video: busca clips, arma escenas 3D, cambia zoom, tiempos y ajustes. Con deshacer
 - **Búsqueda en cuatro bancos** — Pexels, Pixabay, Unsplash y Wikimedia (GIF y simulaciones, sin clave), con varias opciones por segmento
 - **Animaciones 3D** — 15 plantillas editables o escenas nuevas en JSON, dibujadas con three.js en tu compu
+- **16 efectos de imagen** — ruido, normales, rugosidad, PBR, oclusión, sombras suaves, subsuperficie, reflejo planar, cáusticas, Fresnel, niebla, luz volumétrica, instancias, resplandor, tonos ACES y color. En el 3D van todos; en videos y fotos, los tres últimos
 - **Zoom entre imágenes** — la cámara se mete en una y sale en la otra; también cubo 3D, deslizar y zoom a un detalle elegido
 - **Edición recomendada** — un botón (y el arranque por defecto) con búsqueda, 3D, portada, explicadores, subtítulos por frases y corte de silencios. Todo gratis
 - **Explicadores** — dato, comparación, proceso, definición y sincronización dibujados en Remotion. Motor local en `src/lib/explicadores.ts`; si la IA de texto propone uno, `validarExplicador()` descarta lo que no se dijo

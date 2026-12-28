@@ -294,6 +294,22 @@ El crédito de Wikimedia aparece chiquito arriba porque la licencia lo pide. No 
 - **zoom:** automático, acercar, alejar, recorrer o meterse en un detalle.
 - **entra con:** zoom a la otra imagen, cubo 3D, deslizar, fundido o corte.
 
+### ✨ Efectos de imagen
+
+Vienen prendidos. Están en el cuadro **Edición recomendada**, abajo de "Versión corta".
+
+- **Fuerte / Normal / Suave / Sin efectos:** cambia los 16 juntos.
+- **Ajustar uno por uno:** un control para cada efecto. En cero queda apagado.
+- **Con el bot:** "sacá la niebla", "más reflejo", "sin efectos 3D".
+
+| Dónde | Cuáles |
+|---|---|
+| Animaciones 3D | Los 16: ruido, normales, rugosidad, oclusión, sombras, subsuperficie, reflejo, cáusticas, luz de borde, niebla, resplandor, ACES, instancias, PBR, luz volumétrica y color |
+| Videos y fotos de arriba | Resplandor, tonos ACES y corrección de color |
+| Tu cara, los GIF y los esquemas de Wikimedia | Ninguno |
+
+Las partes en 3D tardan más en exportar. Si estás apurado, **Sin efectos**.
+
 ### 🧊 Editar una animación 3D
 
 - Cambiás la plantilla, el texto, los colores, el movimiento y la velocidad.

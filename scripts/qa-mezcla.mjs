@@ -2,9 +2,10 @@
 // Pruebas de la búsqueda, la mezcla, el 3D, el zoom y el bot. Sin keys, red ni servidor.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { acabadoDicho, aces, EFECTOS, nivelesDe, tablaAces, tablaColor, todos } from "../src/lib/acabado.ts";
 import { aplicarOps, conIds, entenderLocal, promptBot, segmentoDe, validarOps } from "../src/lib/asistente.ts";
 import { elegir, leerCommons, pareceCastellano } from "../src/lib/busqueda.ts";
-import { ANIMACIONES, DISPOSICIONES, MAX_ELEMENTOS, PLANTILLAS_3D, paresConectados, plantillaPara, posicionCamara, transformar, validarEscena } from "../src/lib/escena3d.ts";
+import { ANIMACIONES, DISPOSICIONES, MAX_ELEMENTOS, PLANTILLAS_3D, paresConectados, pisoDe, plantillaPara, posicionCamara, transformar, validarEscena } from "../src/lib/escena3d.ts";
 import { consultaLocal, limitarExplicadores, mezclar } from "../src/lib/mezcla.ts";
 import { camaraDe, camaraImagen, CAMARAS, capasTransicion, TRANSICIONES, transicionDe } from "../src/lib/movimiento.ts";
 import { mapearTiempo, sinColita, tiempoOriginal } from "../src/lib/video-trim.ts";
@@ -173,6 +174,31 @@ prueba("lo que ve la IA trae segmentos, cabezal, plantillas y el pedido", () => 
   for (const t of ["más rápido", "segmento 4", "luciernagas", '"op":"buscar"']) assert.ok(p.includes(t), t);
 });
 prueba("partir un segmento le da id nuevo a la copia", () => { const a = conIds([{ id: "a" }, { id: "a" }, {}]); assert.equal(new Set(a.map((v) => v.id)).size, 3); assert.equal(a[0].id, "a"); });
+prueba("efectos: los 16 arrancan prendidos y los niveles raros se recortan", () => {
+  assert.equal(EFECTOS.length, 16); assert.ok(EFECTOS.every((e) => nivelesDe()[e] === 1));
+  const n = nivelesDe({ niebla: 0, aces: 99, borde: NaN }); assert.deepEqual([n.niebla, n.aces, n.borde], [0, 2, 1]);
+});
+prueba("tonos ACES: sube siempre, negro es negro y blanco es blanco", () => {
+  assert.ok(aces(0) === 0 && aces(50) <= 1);
+  for (const k of [0, 0.5, 1, 2]) { const t = tablaAces(k); assert.equal(t[0], 0); assert.ok(t.at(-1) > 0.995, `${k}: ${t.at(-1)}`); t.forEach((v, i) => { if (i) assert.ok(v >= t[i - 1], `${k} baja en ${i}`); }); }
+  for (const c of ["r", "g", "b"]) for (const k of [0, 1, 2]) { const t = tablaColor(k, c); assert.equal(t[0], 0); assert.equal(t.at(-1), 1); t.forEach((v, i) => { if (i) assert.ok(v >= t[i - 1], `color ${c} ${k} baja en ${i}`); }); }
+  assert.ok(tablaAces(0).every((v, i) => Math.abs(v - i / 16) < 0.001), "nivel 0 cambia la imagen");
+});
+prueba("bot: efectos por nombre, sin confundirlos con buscar o borrar", () => {
+  const e = (o) => entenderLocal(o, VS, 13);
+  assert.deepEqual(e("sacá la niebla"), [{ op: "acabado", efecto: "niebla", valor: 0 }]);
+  assert.deepEqual(e("más reflejo"), [{ op: "acabado", efecto: "reflejo", valor: 1.7 }]);
+  assert.deepEqual(e("sin efectos 3D"), [{ op: "acabado", efecto: "todos", valor: 0 }]);
+  assert.equal(e("sacá la corrección de color")[0].efecto, "color"); assert.equal(e("más luz volumétrica")[0].efecto, "luz");
+  assert.equal(e("poneme un video de niebla en el 3")[0].op, "buscar");
+  assert.equal(acabadoDicho("mas niebla y menos reflejo"), null, "dos pedidos van a la IA");
+  const { ops, rechazos } = validarOps([{ op: "acabado", efecto: "niebla", valor: 0 }, { op: "acabado", efecto: "x", valor: 1 }], 10);
+  assert.equal(rechazos.length, 1); const r = aplicarOps(VS, F, ops, ids, 40); assert.equal(r.form.acabado.niebla, 0); assert.equal(r.form.acabado.aces, 1); assert.equal(todos(0).aces, 0);
+});
+prueba("el piso queda debajo de cada escena y dentro del cuadro", () => {
+  for (const [k, p] of Object.entries(PLANTILLAS_3D)) { const y = pisoDe(p.escena); assert.ok(y >= -2.9 && y <= -1.1, `${k}: ${y}`); }
+  assert.ok(pisoDe(PLANTILLAS_3D.planta.escena) < -1.27);
+});
 prueba("ningún segmento queda después del final del video", () => {
   const r = sinColita([{ atSec: 0, durationSec: 35.14, text: "a" }, { atSec: 35.14, durationSec: 4.7, text: "b" }, { atSec: 39.84, durationSec: 2, text: "c" }], 39.9);
   assert.equal(r.length, 2); assert.ok(Math.abs(r[1].atSec + r[1].durationSec - 39.9) < 0.02); assert.equal(r[1].text, "b c");

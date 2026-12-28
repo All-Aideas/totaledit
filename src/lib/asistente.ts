@@ -8,6 +8,7 @@
 // Los segmentos se numeran desde 1, como en pantalla, pero cada operación queda
 // atada al `id`: si borra el 3, "el 5" de la misma orden sigue siendo el mismo.
 
+import { acabadoDicho, EFECTOS, leerNivel, nivelesDe, NOMBRE_EFECTO, todos, type Efecto } from "./acabado.ts";
 import { LIMITES, normalizar, resumenExplicador } from "./explicadores.ts";
 import { PLANTILLAS_3D, validarEscena, type Escena } from "./escena3d.ts";
 import { CAMARAS, TRANSICIONES } from "./movimiento.ts";
@@ -32,6 +33,7 @@ export type Op =
   | { op: "duracion"; n: number; atSec?: number; durationSec?: number }
   | { op: "agregar"; atSec: number; durationSec: number; texto: string }
   | { op: "ajuste"; campo: CampoAjuste; valor: string | number | boolean | null }
+  | { op: "acabado"; efecto: Efecto | "todos"; valor: number }
   | { op: "deshacer"; veces?: number } | { op: "rehacer" } | { op: "regenerar" };
 
 // ─── Ajustes generales que el bot puede tocar ────────────────────────────────
@@ -81,7 +83,7 @@ export function leerTarjeta(x: unknown): Explicador | null {
   }
 }
 
-const SIN_SEGMENTO = new Set(["agregar", "ajuste", "deshacer", "rehacer", "regenerar"]);
+const SIN_SEGMENTO = new Set(["agregar", "ajuste", "acabado", "deshacer", "rehacer", "regenerar"]);
 const CON_TODOS = new Set(["pantalla", "zoom", "transicion", "bloquear"]);
 export const MAX_OPS = 40;
 
@@ -136,6 +138,12 @@ export function validarOps(crudas: unknown, total: number): { ops: Op[]; rechazo
         const campo = Object.keys(AJUSTES).find((k) => k === o.campo) as CampoAjuste | undefined;
         const v = campo && valorAjuste(campo, o.valor);
         if (!campo || v === undefined) no(`no puedo cambiar "${String(o.campo)}" a "${String(o.valor)}"`); else ops.push({ op, campo, valor: v });
+        break;
+      }
+      case "acabado": {
+        const efecto = o.efecto === "todos" ? "todos" : EFECTOS.find((e) => e === o.efecto);
+        const v = leerNivel(o.valor);
+        if (!efecto || v === null) no(`no conozco el efecto "${String(o.efecto)}"`); else ops.push({ op, efecto, valor: v });
         break;
       }
       case "deshacer": { const v = numero(o.veces); ops.push({ op, ...(v && v > 1 ? { veces: Math.min(20, Math.round(v)) } : {}) }); break; }
@@ -242,6 +250,10 @@ export function aplicarOps(visuals: TopVisual[], form: VideoForm, ops: Op[], ids
         break;
       }
       case "ajuste": f = { ...f, [o.campo]: o.valor === null ? undefined : o.valor }; hechos.push(`${o.campo}: ${o.valor === null ? "automático" : o.valor === true ? "sí" : o.valor === false ? "no" : o.valor}`); break;
+      case "acabado":
+        f = { ...f, acabado: o.efecto === "todos" ? todos(o.valor) : { ...nivelesDe(f.acabado), [o.efecto]: o.valor } };
+        hechos.push(`${o.efecto === "todos" ? `los ${EFECTOS.length} efectos` : NOMBRE_EFECTO[o.efecto].toLowerCase()}: ${o.valor === 0 ? "apagado" : o.valor < 1 ? "suave" : o.valor > 1 ? "fuerte" : "normal"}`);
+        break;
       case "deshacer": case "rehacer": case "regenerar": break;
     }
   }
@@ -310,6 +322,11 @@ export function entenderLocal(orden: string, visuals: Pick<TopVisual, "atSec" | 
   const gancho = orden.match(/\b(?:gancho|portada|t[ií]tulo)\b[^:"“]*[:"“]\s*(.+?)["”]?\s*$/i);
   if (gancho) return [{ op: "ajuste", campo: "gancho", valor: gancho[1].trim().slice(0, 90) }];
 
+  if (!TEXTO_DE_BUSQUEDA.test(s) && !/\b3 ?d\b/.test(s.replace(/efectos 3 ?d/, ""))) {
+    const a = acabadoDicho(s);
+    if (a) return [{ op: "acabado", ...a }];
+  }
+
   const n = segmentoDe(orden, visuals, cabezal);
   const uno = typeof n === "number" ? n : null;
 
@@ -360,7 +377,7 @@ export interface PedidoBot {
   cabezal: number;
   total: number;
   segmentos: { n: number; de: number; a: number; dice: string; muestra: string; escena?: Escena; explicador?: Explicador; fijo?: boolean; pantalla?: string }[];
-  ajustes: Partial<Record<CampoAjuste, unknown>>;
+  ajustes: Partial<Record<CampoAjuste | "acabado", unknown>>;
   historial: { orden: string; respuesta: string; ops: unknown[] }[];
 }
 
@@ -392,6 +409,7 @@ OPERACIONES (n = número de segmento; las de pantalla, zoom, transicion y bloque
 {"op":"duracion","n":3,"atSec":12,"durationSec":5}  {"op":"agregar","atSec":12,"durationSec":4,"texto":"..."}
 {"op":"borrar","n":3}  {"op":"duplicar","n":3}  {"op":"dividir","n":3}  {"op":"mover","n":3,"a":7}  {"op":"bloquear","n":3,"valor":true}
 {"op":"ajuste","campo":"...","valor":...}  campos: ${Object.entries(AJUSTES).map(([k, r]) => `${k}=${Array.isArray(r) ? r.join("|") : typeof r === "string" ? r : `${(r as { min: number }).min}..${(r as { max: number }).max}`}`).join("; ")}
+{"op":"acabado","efecto":"${EFECTOS.join("|")}|todos","valor":0..2}  → efectos de imagen de TODAS las escenas 3D (0 apaga, 1 normal, 2 fuerte). resplandor, aces y color también en videos y fotos
 {"op":"deshacer","veces":1}  {"op":"rehacer"}  {"op":"regenerar"} (vuelve a armar todos los visuales)
 
 ESCENAS 3D. Plantillas: ${plantillas}.

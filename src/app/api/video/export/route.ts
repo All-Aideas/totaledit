@@ -5,6 +5,7 @@ import { AddressInfo } from "net";
 import path from "path";
 import os from "os";
 import type { TranscriptionResult, VideoAnalysis, VideoForm, ExtraAssetMeta, AssetKind } from "@/lib/video-types";
+import { estaApagado, nivelesDe } from "@/lib/acabado";
 import { traerMedia } from "@/lib/media-local";
 import { createJob, setJobState, setJobCleanup, type ExportJobStep } from "@/lib/export-jobs";
 
@@ -246,7 +247,11 @@ async function runExportJob(args: {
       setJobState(jobId, { status: "running", step, progress: 0.02 + 0.03 * (h / Math.max(1, t)), message: `Bajando videos y fotos... ${h} de ${t}` }));
     if (media.fallas.length > 0) console.warn(`[export job ${jobId}] step=descargar_media quedaron en texto:`, media.fallas);
     const analysis = { ...payload.analysis, topVisuals: payload.analysis.topVisuals && media.visuals };
-    const chromiumOptions = media.visuals.some((v) => v.kind === "escena3d") ? { ...CHROMIUM_OPTIONS, gl: GL_3D } : CHROMIUM_OPTIONS;
+    const con3D = media.visuals.some((v) => v.kind === "escena3d");
+    // Cada Chrome guarda sus propias capas de los efectos 3D en la placa de video. Con 8 a la
+    // vez no entran en una integrada de 2 GB: con efectos van 4 (REMOTION_CONCURRENCY manda).
+    const concurrencia = RENDER_CONCURRENCY ?? (con3D && !estaApagado(nivelesDe(payload.form.acabado)) ? Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2))) : null);
+    const chromiumOptions = con3D ? { ...CHROMIUM_OPTIONS, gl: GL_3D } : CHROMIUM_OPTIONS;
     const notaMedia = media.fallas.length > 0 ? ` (${media.fallas.length} visual/es no bajaron y van en texto)` : "";
 
     void tmpVideoPath; // ya no construimos URL desde el path; va por baseUrl
@@ -312,7 +317,7 @@ async function runExportJob(args: {
       });
 
     try {
-      await renderizar(RENDER_CONCURRENCY, "Renderizando");
+      await renderizar(concurrencia, "Renderizando");
     } catch (e) {
       // "No frame found at position": la caché de cuadros de <OffthreadVideo>
       // se quedó corta y descartó un cuadro que todavía hacía falta. Pasó de
@@ -324,7 +329,7 @@ async function runExportJob(args: {
       console.warn(`[export job ${jobId}] step=remotion_render "No frame found" → reintento con menos concurrencia`);
       step = "remotion_render_retry";
       setJobState(jobId, { status: "running", step, progress: 0.12, message: "Reintentando con menos procesos en paralelo..." });
-      await renderizar(4, "Reintentando (menos procesos en paralelo)");
+      await renderizar(Math.max(1, Math.floor((concurrencia ?? 8) / 2)), "Reintentando (menos procesos en paralelo)");
     }
 
     step = "tmp_read_output";
