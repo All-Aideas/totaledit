@@ -456,6 +456,30 @@ export function suggestNewSegmentSlot(
 
 // ─── Formato de tiempo ───────────────────────────────────────────────────────
 
+/** Menos que esto al final del video no se llega a ver. */
+export const COLITA_MIN_SEC = 1;
+
+/**
+ * Ningún segmento pasa del final. El piso de 2 s por segmento dejaba uno que
+ * arrancaba en 39,84 con el video terminando en 39,9: figuraba en el editor, el
+ * bot lo cambiaba y en el MP4 no aparecía. Lo que no entra se funde con el anterior.
+ */
+export function sinColita<S extends { atSec: number; durationSec: number; text?: string }>(segmentos: S[], total: number): S[] {
+  if (!(total > 0)) return segmentos;
+  const r: S[] = [];
+  for (const s of [...segmentos].sort((a, b) => a.atSec - b.atSec)) {
+    const queda = total - s.atSec;
+    const previo = r[r.length - 1];
+    if (previo && queda < COLITA_MIN_SEC) {
+      previo.durationSec = +(total - previo.atSec).toFixed(2);
+      if (s.text) previo.text = `${previo.text ?? ""} ${s.text}`.trim();
+    } else {
+      r.push({ ...s, durationSec: +Math.min(s.durationSec, queda).toFixed(2) });
+    }
+  }
+  return r;
+}
+
 /** 95.4 → "1:35" · para mostrar tiempos en la UI. */
 export function formatSec(sec: number): string {
   const s = Math.max(0, Math.floor(sec));

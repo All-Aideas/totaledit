@@ -6,6 +6,7 @@ import { buscarPexels, buscarPixabay, buscarUnsplash, buscarWikimedia, elegir, t
 import { PLANTILLAS_3D, plantillaPara, validarEscena } from "@/lib/escena3d";
 import { contextoDe, resumenExplicador, validarExplicador } from "@/lib/explicadores";
 import { consultaLocal, mezclar } from "@/lib/mezcla";
+import { sinColita } from "@/lib/video-trim";
 import type {
   ExtraAssetMeta,
   SegmentDiagnostic,
@@ -207,7 +208,7 @@ function buildSegments(t: TranscriptionResult): Segment[] {
   // cuando alcanzaba con fusionar UNO para llegar a 45). Ahora fusiona de a un
   // par por vez —el par de menor duración combinada, para no inflar un
   // segmento ya largo— y vuelve a chequear el conteo después de cada fusión.
-  let segments = cubrirHuecos(raw.filter((s) => s.text.length > 0), duration);
+  let segments = sinColita(cubrirHuecos(raw.filter((s) => s.text.length > 0), duration), duration);
   const limite = maxSegmentsFor(duration);
   while (segments.length > limite && segments.length > 1) {
     let iMenor = 0;

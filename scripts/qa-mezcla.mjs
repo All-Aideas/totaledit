@@ -7,7 +7,7 @@ import { elegir, leerCommons, pareceCastellano } from "../src/lib/busqueda.ts";
 import { ANIMACIONES, DISPOSICIONES, MAX_ELEMENTOS, PLANTILLAS_3D, paresConectados, plantillaPara, posicionCamara, transformar, validarEscena } from "../src/lib/escena3d.ts";
 import { consultaLocal, limitarExplicadores, mezclar } from "../src/lib/mezcla.ts";
 import { camaraDe, camaraImagen, CAMARAS, capasTransicion, TRANSICIONES, transicionDe } from "../src/lib/movimiento.ts";
-import { mapearTiempo, tiempoOriginal } from "../src/lib/video-trim.ts";
+import { mapearTiempo, sinColita, tiempoOriginal } from "../src/lib/video-trim.ts";
 
 let ok = 0; const fallas = [];
 const prueba = (n, f) => { try { f(); ok++; console.log(`  ✓ ${n}`); } catch (e) { fallas.push(n); console.log(`  ✗ ${n}\n      ${String(e.message).split("\n").slice(0, 12).join("\n      ")}`); } };
@@ -173,6 +173,11 @@ prueba("lo que ve la IA trae segmentos, cabezal, plantillas y el pedido", () => 
   for (const t of ["más rápido", "segmento 4", "luciernagas", '"op":"buscar"']) assert.ok(p.includes(t), t);
 });
 prueba("partir un segmento le da id nuevo a la copia", () => { const a = conIds([{ id: "a" }, { id: "a" }, {}]); assert.equal(new Set(a.map((v) => v.id)).size, 3); assert.equal(a[0].id, "a"); });
+prueba("ningún segmento queda después del final del video", () => {
+  const r = sinColita([{ atSec: 0, durationSec: 35.14, text: "a" }, { atSec: 35.14, durationSec: 4.7, text: "b" }, { atSec: 39.84, durationSec: 2, text: "c" }], 39.9);
+  assert.equal(r.length, 2); assert.ok(Math.abs(r[1].atSec + r[1].durationSec - 39.9) < 0.02); assert.equal(r[1].text, "b c");
+  assert.equal(sinColita([{ atSec: 0, durationSec: 2 }], 1.5)[0].durationSec, 1.5);
+});
 
 console.log(`\n${ok} ok · ${fallas.length} fallas\n`);
 process.exit(fallas.length ? 1 : 0);
