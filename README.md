@@ -35,7 +35,11 @@ Transforma texto en carruseles de Instagram, PDFs de LinkedIn y edita videos con
 ### Feature 2 — Editor de Video ✅ Listo (base)
 
 - **Upload de video** drag & drop (MP4, MOV, WebM)
-- **Edición recomendada** — un botón (y el arranque por defecto) con portada, explicadores, diseño aire, subtítulos por frases y corte de silencios. Todo gratis
+- **Bot del editor** — le hablás o le escribís y edita el video: busca clips, arma escenas 3D, cambia zoom, tiempos y ajustes. Con deshacer
+- **Búsqueda en cuatro bancos** — Pexels, Pixabay, Unsplash y Wikimedia (GIF y simulaciones, sin clave), con varias opciones por segmento
+- **Animaciones 3D** — 15 plantillas editables o escenas nuevas en JSON, dibujadas con three.js en tu compu
+- **Zoom entre imágenes** — la cámara se mete en una y sale en la otra; también cubo 3D, deslizar y zoom a un detalle elegido
+- **Edición recomendada** — un botón (y el arranque por defecto) con búsqueda, 3D, portada, explicadores, subtítulos por frases y corte de silencios. Todo gratis
 - **Explicadores** — dato, comparación, proceso, definición y sincronización dibujados en Remotion. Motor local en `src/lib/explicadores.ts`; si la IA de texto propone uno, `validarExplicador()` descarta lo que no se dijo
 - **Diseño "aire"** — cara completa y tarjetas arriba de la cabeza. Rostro ubicado en el navegador con face-api (MIT, modelo en `public/modelos`)
 - **Portada** — el cuadro 0 siempre sale con el gancho dibujado

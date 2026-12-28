@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { generateImage } from "@/lib/gemini";
 import { generateJSON } from "@/lib/ia";
 import { buscarMediaOficial } from "@/lib/media-oficial";
+import { buscarPexels, buscarPixabay, buscarUnsplash, buscarWikimedia, elegir, type Hallazgo, type Intento } from "@/lib/busqueda";
+import { PLANTILLAS_3D, plantillaPara, validarEscena } from "@/lib/escena3d";
 import { contextoDe, resumenExplicador, validarExplicador } from "@/lib/explicadores";
+import { consultaLocal, mezclar } from "@/lib/mezcla";
 import type {
   ExtraAssetMeta,
   SegmentDiagnostic,
@@ -147,6 +150,7 @@ interface SegmentIdea {
   esEspecifico?: boolean;     // true si el tema es puntual y nombrable
   query: string;              // 1-3 palabras en inglés para Unsplash / Pexels
   imagePrompt: string;        // descripción en inglés para la imagen IA
+  escena?: unknown;           // plantilla o escena 3D, si tratamiento === "escena3d"
   explicador?: unknown;       // datos de la tarjeta, si tratamiento === "explicador" (se validan)
   caption: string;            // frase corta en español para el modo kinetic
 }
@@ -289,6 +293,8 @@ async function orquestar(
         case "unsplash": return `  · "unsplash" — buscar una FOTO real (Unsplash). Bueno para escenas y objetos comunes`;
         case "imagen": return `  · "imagen" — GENERAR una imagen con IA. Es la única que puede ilustrar algo específico o abstracto (un modelo científico, una persona nombrada, un diagrama)`;
         case "oficial": return `  · "oficial" — buscar en la web la página OFICIAL de algo que se NOMBRA (un producto, un modelo de IA, una app, una empresa, un lanzamiento, un evento) y mostrar el video, GIF o imagen que publicó quien lo hizo`;
+        case "wiki": return `  · "wiki" — buscar en Wikimedia un GIF, video, simulación, foto o diagrama REAL de algo con nombre: un modelo científico, un fenómeno, una máquina, un lugar, una persona histórica`;
+        case "escena3d": return `  · "escena3d" — una ANIMACIÓN 3D dibujada: redes neuronales, datos que fluyen, plantas industriales, moléculas, crecimiento, embudos… Ideal para lo abstracto o para un mecanismo`;
         case "explicador": return `  · "explicador" — DIBUJAR lo que se explica con una tarjeta animada: un dato, una comparación, un proceso, una definición o algo que se sincroniza`;
         case "kinetic": return `  · "kinetic" — mostrar la frase con tipografía animada, sin imagen`;
       }
@@ -329,6 +335,7 @@ Devolvé ÚNICAMENTE un JSON con esta forma exacta:
     {
       "tratamiento": "uno de los tratamientos disponibles",
       "assetId": "sólo si tratamiento es 'asset': el id exacto del archivo elegido. Si no, null",
+      "escena": "sólo si tratamiento es 'escena3d': {\"plantilla\":\"id\"} (ver 2d). Si no, null",
       "explicador": "sólo si tratamiento es 'explicador': el objeto con los datos (ver 2c). Si no, null",
       "importancia": "alta" | "media" | "baja",
       "razon": "en español, por qué ESTE tratamiento para ESTE segmento. Una frase corta.",
@@ -359,8 +366,8 @@ ${disponibles.includes("oficial") ? `2b. ALGO CON NOMBRE PROPIO QUE TIENE PÁGIN
    uses para conceptos genéricos ni para personas sin un anuncio concreto. Como máximo ${MAX_OFICIAL}
    segmentos por video: elegí los momentos donde se presenta o se nombra por primera vez.
 
-` : ""}${disponibles.includes("explicador") ? `2c. CUANDO EXPLICA ALGO → "explicador". Es la mejor opción cada vez que el segmento explica en vez de
-   sólo mencionar, y tiene prioridad sobre "imagen", "unsplash" y "stock". Completá "explicador" con UNA forma:
+` : ""}${disponibles.includes("explicador") ? `2c. UN DATO, UNA COMPARACIÓN O PASOS CLAROS → "explicador". Como máximo 1 de cada 5 segmentos: es un
+   condimento, no la base. Completá "explicador" con UNA forma:
      {"tipo":"dato","valor":100,"unidad":"°C","etiqueta":"a qué se refiere, máx 48 letras"} → sólo si dijo la cifra y su unidad
      {"tipo":"comparacion","a":"máx 32 letras","b":"máx 32 letras","atributo":"qué se compara, opcional"} → dos cosas contrastadas
      {"tipo":"proceso","pasos":["2 a 4 pasos","máx 34 letras c/u"]} → etapas en orden
@@ -370,14 +377,24 @@ ${disponibles.includes("oficial") ? `2b. ALGO CON NOMBRE PROPIO QUE TIENE PÁGIN
    transcripción y lo inventado se descarta. No lo uses en hipótesis, negaciones ni si te falta un dato.
    Nunca dos seguidos: entre tarjeta y tarjeta tiene que respirar.
 
-` : ""}3. ACCIÓN Y AMBIENTE GENÉRICOS → "stock". Reservalo para lo que CUALQUIER banco de stock tiene de
+` : ""}${disponibles.includes("escena3d") ? `2d. UN MECANISMO O ALGO ABSTRACTO QUE SE MUEVE → "escena3d", como máximo 1 de cada 5 segmentos. Plantillas:
+   ${Object.entries(PLANTILLAS_3D).map(([k, v]) => `${k} (${v.nombre})`).join(", ")}.
+
+` : ""}${disponibles.includes("wiki") ? `2e. ALGO TÉCNICO O CIENTÍFICO CON NOMBRE → "wiki", con "query" = el nombre en inglés ("Kuramoto model",
+   "distillation column"). Preferilo a "imagen" y a "unsplash" para esos temas.
+
+` : ""}2f. LA MEZCLA. La BASE del video es material buscado: "stock", "unsplash", "wiki", "asset" y "oficial"
+   juntos tienen que cubrir MÁS DE LA MITAD de los segmentos, con más videos que fotos. Nunca dos segmentos
+   seguidos con la misma "query": buscá otra cosa concreta de lo que se está diciendo.
+
+3. ACCIÓN Y AMBIENTE GENÉRICOS → "stock". Reservalo para lo que CUALQUIER banco de stock tiene de
    sobra: gente caminando, una ciudad, manos escribiendo, un laboratorio genérico, olas del mar. Si
    dudás entre "esto seguro que existe en Pexels" y "esto es muy específico de lo que estoy
-   diciendo", andá con la duda: usá "imagen".
+   diciendo", andá con la duda: usá ${disponibles.includes("imagen") ? '"imagen"' : disponibles.includes("wiki") ? '"wiki"' : '"unsplash"'}.
 
 4. FRASES SIN REFERENTE VISUAL → "kinetic". Conectores, transiciones, "y entonces", "lo que quiero
    decirte es". Meterle una foto genérica a estos momentos es ruido: mejor la frase en pantalla.
-   Un video que es 100% imágenes cansa; el texto da respiro.
+   Como máximo 1 de cada 8 segmentos: si en la frase hay algo concreto para mostrar, buscalo.
 
 5. IMPORTANCIA. "alta" para la idea central, el dato fuerte, el gancho o el cierre — ahí la tipografía
    va más grande y conviene el mejor material. "baja" para relleno y conectores.
@@ -409,6 +426,7 @@ REGLAS:
       tratamiento,
       assetId: idea?.assetId && idsValidos.has(idea.assetId) ? idea.assetId : undefined,
       explicador: idea?.explicador ?? undefined,
+      escena: idea?.escena ?? undefined,
       importancia: idea?.importancia === "alta" || idea?.importancia === "baja" ? idea.importancia : "media",
       razon: idea?.razon?.trim() || undefined,
       tema: idea?.tema?.trim() || undefined,
@@ -422,158 +440,8 @@ REGLAS:
 
 // ─── 3. Resolución de imágenes ──────────────────────────────────────────────
 
-// Cada fetcher devuelve el resultado o un motivo legible del fallo. Nunca
-// devuelve null pelado: sin el motivo, el usuario ve el segmento degradado a
-// texto y no tiene forma de saber si fue la key, la quota o que no hubo match.
-type Intento<T> = { ok: true; valor: T } | { ok: false; motivo: string };
-
-async function fetchUnsplash(query: string): Promise<Intento<{ imageUrl: string; credit: string }>> {
-  const key = process.env.UNSPLASH_ACCESS_KEY;
-  if (!key) return { ok: false, motivo: "falta UNSPLASH_ACCESS_KEY en .env.local" };
-  try {
-    const url = `https://api.unsplash.com/photos/random?query=${encodeURIComponent(query)}&orientation=squarish&content_filter=high`;
-    // Sin timeout, un servidor lento acá bloqueaba TODO el video: los
-    // segmentos corren en paralelo, pero la respuesta final espera al más
-    // lento de todos.
-    const res = await fetch(url, { headers: { Authorization: `Client-ID ${key}` }, signal: AbortSignal.timeout(15_000) });
-    if (res.status === 401) return { ok: false, motivo: "Unsplash 401 — ¿pegaste la Secret key en vez de la Access key?" };
-    if (res.status === 403) return { ok: false, motivo: "Unsplash 403 — se acabó la quota (50/hora en modo Demo)" };
-    if (!res.ok) return { ok: false, motivo: `Unsplash HTTP ${res.status}` };
-    const data = await res.json();
-    if (!data?.urls?.regular) return { ok: false, motivo: `Unsplash no encontró fotos para "${query}"` };
-    return { ok: true, valor: { imageUrl: data.urls.regular, credit: `${data.user?.name ?? "Unsplash"} on Unsplash` } };
-  } catch (e) {
-    const detalle = String(e);
-    const esTimeout = detalle.includes("Timeout") || detalle.includes("aborted");
-    return { ok: false, motivo: esTimeout ? "Unsplash tardó demasiado (>15s), se saltó" : `Unsplash error de red: ${detalle.slice(0, 80)}` };
-  }
-}
-
-// ─── Pexels: clips de video de stock ────────────────────────────────────────
-// Alternativa gratuita a generar video con IA. La API es free (200 req/hora,
-// 20.000/mes, uso comercial) y sólo pide atribución visible.
-// El clip NO se descarga acá: se guarda la URL y Remotion la baja en el render.
-
-async function fetchPexelsVideo(query: string, durationSec: number): Promise<Intento<{ videoUrl: string; credit: string; clipDurationSec: number }>> {
-  const key = process.env.PEXELS_API_KEY;
-  if (!key) return { ok: false, motivo: "falta PEXELS_API_KEY en .env.local (es gratis, sin tarjeta)" };
-  try {
-    const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=10`;
-    const res = await fetch(url, { headers: { Authorization: key }, signal: AbortSignal.timeout(15_000) });
-    if (res.status === 401) return { ok: false, motivo: "Pexels 401 — API key inválida" };
-    if (res.status === 429) return { ok: false, motivo: "Pexels 429 — se acabó la quota (200/hora)" };
-    if (!res.ok) return { ok: false, motivo: `Pexels HTTP ${res.status}` };
-
-    const data = await res.json();
-    const videos: Array<{
-      duration: number;
-      user?: { name?: string };
-      video_files?: Array<{ link: string; width: number; height: number; file_type: string }>;
-    }> = data.videos ?? [];
-
-    if (videos.length === 0) return { ok: false, motivo: `Pexels no tiene clips para "${query}"` };
-
-    // Pexels no tiene parámetro sort_by en /videos/search (confirmado en su
-    // documentación): el orden en que devuelve el array ES su ranking de
-    // relevancia para la búsqueda. Antes acá se RE-ordenaba todo por duración
-    // ascendente y se elegía al azar entre los 4 más cortos — eso descartaba
-    // la relevancia por completo. Con una query abstracta ("chemical plant",
-    // "synchronization") el resultado más corto podía ser el menos relacionado
-    // de los diez (el motivo real de que apareciera una pareja besándose para
-    // un video sobre el modelo de Kuramoto).
-    //
-    // Ahora la relevancia manda: filtramos por duración (que cubra el
-    // segmento) SIN reordenar, y elegimos entre los primeros candidatos más
-    // relevantes que cumplen. Sólo si NINGUNO cubre la duración completa caemos
-    // a duración como criterio de desempate, y ahí sí conviene el más largo (se
-    // corta, no se repite en loop de forma tan notoria).
-    const relevantesQueSirven = videos.filter((v) => v.duration >= durationSec);
-    const pool = relevantesQueSirven.length > 0
-      ? relevantesQueSirven.slice(0, 3)
-      : [...videos].sort((a, b) => b.duration - a.duration).slice(0, 3);
-    const elegido = pool[Math.floor(Math.random() * pool.length)];
-
-    // De las variantes del clip, la de menor resolución que siga siendo >= 720p
-    // de ancho: alcanza para media pantalla y baja mucho el tiempo de descarga
-    // durante el render.
-    const files = (elegido.video_files ?? []).filter((f) => f.file_type === "video/mp4");
-    if (files.length === 0) return { ok: false, motivo: "el clip de Pexels no tiene variante mp4" };
-    const ordenados = [...files].sort((a, b) => a.width - b.width);
-    const file = ordenados.find((f) => f.width >= 720) ?? ordenados[ordenados.length - 1];
-
-    return {
-      ok: true,
-      valor: {
-        videoUrl: file.link,
-        credit: `${elegido.user?.name ?? "Pexels"} on Pexels`,
-        // Necesaria para repetir el clip en loop si dura menos que su slot.
-        clipDurationSec: elegido.duration,
-      },
-    };
-  } catch (e) {
-    const detalle = String(e);
-    const esTimeout = detalle.includes("Timeout") || detalle.includes("aborted");
-    return { ok: false, motivo: esTimeout ? "Pexels tardó demasiado (>15s), se saltó" : `Pexels error de red: ${detalle.slice(0, 80)}` };
-  }
-}
-
-// ─── Pixabay: segunda fuente de video de stock ──────────────────────────────
-// Entra cuando Pexels no trae nada, se queda sin cuota o no hay key de Pexels.
-// Gratis, uso comercial sin atribución obligatoria, 100 pedidos por minuto.
-// Sus términos piden cachear cada búsqueda 24h — de ahí el Map de abajo (vive
-// mientras corre `npm run dev`, alcanza para no repetir la misma query).
-type PixabayHit = {
-  duration: number;
-  user?: string;
-  videos?: Record<string, { url: string; width: number; height: number; size: number }>;
-};
-const PIXABAY_CACHE_MS = 24 * 60 * 60 * 1000;
-const pixabayCache = new Map<string, { at: number; hits: PixabayHit[] }>();
-
-async function fetchPixabayVideo(query: string, durationSec: number): Promise<Intento<{ videoUrl: string; credit: string; clipDurationSec: number }>> {
-  const key = process.env.PIXABAY_API_KEY;
-  if (!key) return { ok: false, motivo: "falta PIXABAY_API_KEY en .env.local (es gratis, sin tarjeta)" };
-  try {
-    const q = query.slice(0, 100);
-    let hits = pixabayCache.get(q);
-    if (!hits || Date.now() - hits.at > PIXABAY_CACHE_MS) {
-      // safesearch: sin esto un tema neutro puede traer contenido fuera de lugar.
-      const url = `https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=${encodeURIComponent(q)}&safesearch=true&per_page=10`;
-      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (res.status === 400 || res.status === 401) return { ok: false, motivo: "Pixabay rechazó la key — revisá PIXABAY_API_KEY" };
-      if (res.status === 429) return { ok: false, motivo: "Pixabay 429 — demasiados pedidos (100 por minuto)" };
-      if (!res.ok) return { ok: false, motivo: `Pixabay HTTP ${res.status}` };
-      const data = await res.json();
-      hits = { at: Date.now(), hits: data.hits ?? [] };
-      pixabayCache.set(q, hits);
-    }
-
-    const videos = hits.hits;
-    if (videos.length === 0) return { ok: false, motivo: `Pixabay no tiene clips para "${q}"` };
-
-    // Misma regla que Pexels: el orden de la API manda, sólo se filtra.
-    const queSirven = videos.filter((v) => v.duration >= durationSec);
-    const pool = queSirven.length > 0
-      ? queSirven.slice(0, 3)
-      : [...videos].sort((a, b) => b.duration - a.duration).slice(0, 3);
-    const elegido = pool[Math.floor(Math.random() * pool.length)];
-
-    // La variante más liviana que siga teniendo >= 720px en su lado corto.
-    const variantes = Object.values(elegido.videos ?? {}).filter((f) => f?.url);
-    if (variantes.length === 0) return { ok: false, motivo: "el clip de Pixabay no trae ninguna variante descargable" };
-    const ordenadas = [...variantes].sort((a, b) => a.width * a.height - b.width * b.height);
-    const file = ordenadas.find((f) => Math.min(f.width, f.height) >= 720) ?? ordenadas[ordenadas.length - 1];
-
-    return {
-      ok: true,
-      valor: { videoUrl: file.url, credit: `${elegido.user ?? "Pixabay"} on Pixabay`, clipDurationSec: elegido.duration },
-    };
-  } catch (e) {
-    const detalle = String(e);
-    const esTimeout = detalle.includes("Timeout") || detalle.includes("aborted");
-    return { ok: false, motivo: esTimeout ? "Pixabay tardó demasiado (>15s), se saltó" : `Pixabay error de red: ${detalle.slice(0, 80)}` };
-  }
-}
+// Los buscadores (Pexels, Pixabay, Unsplash, Wikimedia) viven en src/lib/busqueda.ts:
+// los comparten esta ruta, el buscador de cada segmento y el bot.
 
 // `index` rota el estilo fotográfico para que dos segmentos seguidos no salgan
 // visualmente idénticos.
@@ -629,7 +497,7 @@ export async function POST(req: NextRequest) {
   // descarta ACÁ y se reporta, en vez de fallar segmento por segmento.
   const requested: TopStrategy[] = strategies?.length
     ? strategies
-    : ["asset", "unsplash", "imagen", "stock", "oficial", "explicador", "kinetic"];
+    : ["asset", "stock", "wiki", "unsplash", "escena3d", "explicador", "kinetic"];
 
   const descartadas: string[] = [];
   const active = requested.filter((s) => {
@@ -658,18 +526,28 @@ export async function POST(req: NextRequest) {
   const pool: TopStrategy[] = active.length > 0 ? active : ["kinetic"];
 
   let ideas: SegmentIdea[];
+  let sinIA: string | undefined;
   try {
     ideas = await orquestar(segments, transcription.text, extraAssets, pool, objetivo);
   } catch (e) {
-    return NextResponse.json(
-      {
-        error: "Error orquestando los visuales con la IA",
-        detail: String(e),
-        funcion: "orquestar",
-        hint: "Falló la llamada que decide qué va en cada segmento. Revisá ANTHROPIC_API_KEY (o GEMINI_API_KEY) y el saldo; el front va a usar texto animado de respaldo.",
-      },
-      { status: 500 }
-    );
+    // Que falle la IA no puede dejar el video sin imágenes: se sigue con búsquedas
+    // armadas acá mismo. Antes caía TODO a texto animado.
+    sinIA = `La IA que elige los visuales no respondió (${String(e).slice(0, 140)}). Busqué videos y fotos por palabras clave.`;
+    console.warn("[segment-visuals] orquestar falló, sigo sin IA:", String(e).slice(0, 300));
+    ideas = segments.map((s) => {
+      const c = consultaLocal(s.text);
+      return { tratamiento: (c.nombre && pool.includes("wiki") ? "wiki" : pool.find((k) => ["stock", "unsplash", "wiki"].includes(k)) ?? "kinetic"), importancia: "media", esEspecifico: c.nombre, query: c.query, imagePrompt: s.text, caption: s.text } as SegmentIdea;
+    });
+  }
+
+  // La IA propone y mezclar() garantiza: más de la mitad es material buscado. Si
+  // el usuario pidió UNA sola fuente (cambiar un segmento), no se toca nada.
+  if (pool.length > 1) {
+    const final = mezclar(ideas.map((x, i) => ({ tratamiento: x.tratamiento, importancia: x.importancia, tieneNombre: x.esEspecifico && !!x.query, texto: segments[i].text })), pool);
+    ideas = ideas.map((x, i) => {
+      if (final[i] === x.tratamiento) return x;
+      return { ...x, tratamiento: final[i], query: x.query?.trim() || consultaLocal(segments[i].text).query, razon: "Para que el video no repita siempre lo mismo." };
+    });
   }
 
   let aiUsed = 0;
@@ -684,43 +562,64 @@ export async function POST(req: NextRequest) {
   const { maxAiImages, maxUnsplashCalls, maxPexelsCalls, maxOficial } = presupuestosPara(segments.length);
   let oficialUsed = 0;
 
-  async function intentarUnsplash(query: string): ReturnType<typeof fetchUnsplash> {
-    if (unsplashUsed >= maxUnsplashCalls) {
-      return { ok: false, motivo: `tope de ${maxUnsplashCalls} fotos de Unsplash por video (cuida la cuota horaria)` };
-    }
+  // Un mismo clip o foto no aparece dos veces en el video.
+  const mostrados = new Set<string>(lockedVisuals.map((v) => v.videoUrl ?? v.imageUrl ?? "").filter(Boolean));
+  const uno = (l: Intento<Hallazgo[]>, dur: number): Intento<Hallazgo> => {
+    if (!l.ok) return l;
+    const h = elegir(l.valor, dur, mostrados);
+    return h ? { ok: true, valor: h } : { ok: false, motivo: "no quedó nada sin usar" };
+  };
+
+  async function intentarUnsplash(query: string): Promise<Intento<Hallazgo>> {
+    if (unsplashUsed >= maxUnsplashCalls) return { ok: false, motivo: `tope de ${maxUnsplashCalls} fotos de Unsplash por video (cuida la cuota horaria)` };
     unsplashUsed++;
-    return fetchUnsplash(query);
+    return uno(await buscarUnsplash(query), 0);
   }
-  async function intentarPexels(query: string, durationSec: number): ReturnType<typeof fetchPexelsVideo> {
-    if (pexelsUsed >= maxPexelsCalls) {
-      return { ok: false, motivo: `tope de ${maxPexelsCalls} clips de Pexels por video` };
-    }
-    pexelsUsed++;
-    return fetchPexelsVideo(query, durationSec);
-  }
-  // Pixabay tiene su propio presupuesto: su límite es por minuto, no por hora,
-  // así que no compite con la cuota de Pexels.
+  // Pixabay tiene su propio presupuesto: su límite es por minuto, no por hora.
   let pixabayUsed = 0;
-  async function intentarPixabay(query: string, durationSec: number): ReturnType<typeof fetchPixabayVideo> {
-    if (pixabayUsed >= maxPexelsCalls) {
-      return { ok: false, motivo: `tope de ${maxPexelsCalls} clips de Pixabay por video` };
-    }
-    pixabayUsed++;
-    return fetchPixabayVideo(query, durationSec);
-  }
   /** Video de stock: Pexels primero (mejor catálogo vertical), Pixabay de respaldo. */
-  async function intentarStock(query: string, durationSec: number, motivos: string[]): ReturnType<typeof fetchPexelsVideo> {
+  async function intentarStock(query: string, durationSec: number, motivos: string[]): Promise<Intento<Hallazgo>> {
     if (process.env.PEXELS_API_KEY) {
-      const pexels = await intentarPexels(query, durationSec);
-      if (pexels.ok) return pexels;
-      motivos.push(pexels.motivo);
+      const r = pexelsUsed++ >= maxPexelsCalls ? { ok: false as const, motivo: `tope de ${maxPexelsCalls} clips de Pexels por video` } : uno(await buscarPexels(query), durationSec);
+      if (r.ok) return r;
+      motivos.push(r.motivo);
     }
     if (process.env.PIXABAY_API_KEY) {
-      const pixabay = await intentarPixabay(query, durationSec);
-      if (pixabay.ok) return pixabay;
-      motivos.push(pixabay.motivo);
+      const r = pixabayUsed++ >= maxPexelsCalls ? { ok: false as const, motivo: `tope de ${maxPexelsCalls} clips de Pixabay por video` } : uno(await buscarPixabay(query), durationSec);
+      if (r.ok) return r;
+      motivos.push(r.motivo);
     }
     return { ok: false, motivo: "ninguna fuente de video de stock trajo un clip" };
+  }
+  let wikiUsed = 0;
+  async function intentarWiki(query: string, durationSec: number): Promise<Intento<Hallazgo>> {
+    if (wikiUsed++ >= 24) return { ok: false, motivo: "tope de 24 búsquedas en Wikimedia por video" };
+    return uno(await buscarWikimedia(query, "wiki"), durationSec);
+  }
+  /**
+   * La cadena completa: si una fuente no trae nada se prueba la que sigue, y como
+   * último intento la búsqueda armada con el texto. Recién después queda en texto.
+   */
+  async function buscarConRespaldo(primera: "stock" | "unsplash" | "wiki", query: string, seg: Segment, motivos: string[], especifico: boolean): Promise<Hallazgo | null> {
+    const q = query?.trim() || consultaLocal(seg.text).query;
+    // Algo con nombre propio no se busca en un banco genérico: trae cualquier cosa.
+    const orden = primera === "wiki" ? ["wiki"] : primera === "stock" ? ["stock", "unsplash"] : ["unsplash", "stock"];
+    const probar = async (f: string, k: string) => {
+      const r = f === "stock" ? await intentarStock(k, seg.durationSec, motivos) : f === "wiki" ? await intentarWiki(k, seg.durationSec) : await intentarUnsplash(k);
+      if (r.ok) return r.valor;
+      if (f !== "stock") motivos.push(r.motivo);
+      return null;
+    };
+    for (const f of orden) {
+      if (f !== primera && !pool.includes(f as TopStrategy) && pool.length > 1) continue;
+      const h = await probar(f, q);
+      if (h) return h;
+    }
+    if (!especifico || primera === "wiki") {
+      const local = consultaLocal(seg.text);
+      if (!local.nombre && local.query !== q && (pool.includes("stock") || pool.includes("unsplash"))) return probar(pool.includes("stock") ? "stock" : "unsplash", local.query);
+    }
+    return null;
   }
 
   const diagnostics: SegmentDiagnostic[] = [];
@@ -829,7 +728,7 @@ export async function POST(req: NextRequest) {
         motivos.push("ya se usaron todos los archivos propios");
         const foto = await intentarUnsplash(idea.query);
         if (foto.ok) {
-          return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+          return cerrar(deHallazgo(base, foto.valor));
         }
         motivos.push(foto.motivo);
         return cerrar(base);
@@ -843,18 +742,17 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (kind === "stock") {
-      // intentarStock ya anota en `motivos` por qué falló cada fuente.
-      const clip = await intentarStock(idea.query, seg.durationSec, motivos);
-      if (clip.ok) {
-        return cerrar({ ...base, kind: "stock", videoUrl: clip.valor.videoUrl, query: idea.query, credit: clip.valor.credit, clipOffsetSec: 0, clipDurationSec: clip.valor.clipDurationSec });
-      }
-      // Degradamos a foto antes de caer a texto.
-      const foto = await intentarUnsplash(idea.query);
-      if (foto.ok) {
-        return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
-      }
-      motivos.push(foto.motivo);
+    if (kind === "stock" || kind === "unsplash" || kind === "wiki") {
+      const h = await buscarConRespaldo(kind, idea.query, seg, motivos, !!idea.esEspecifico);
+      return cerrar(h ? deHallazgo(base, h) : base);
+    }
+
+    if (kind === "escena3d") {
+      const pedida = idea.escena as { plantilla?: string } | undefined;
+      const id = pedida?.plantilla && PLANTILLAS_3D[pedida.plantilla] ? pedida.plantilla : plantillaPara(seg.text) ?? "datos";
+      const v = validarEscena(PLANTILLAS_3D[id].escena);
+      if (v.ok) return cerrar({ ...base, kind: "escena3d", escena: v.valor, razon: base.razon ?? `Animación 3D: ${PLANTILLAS_3D[id].nombre}.` });
+      motivos.push(v.motivo);
       return cerrar(base);
     }
 
@@ -887,15 +785,6 @@ export async function POST(req: NextRequest) {
       return cerrar(base);
     }
 
-    if (kind === "unsplash") {
-      const foto = await intentarUnsplash(idea.query);
-      if (foto.ok) {
-        return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
-      }
-      motivos.push(foto.motivo);
-      return cerrar(base);
-    }
-
     if (kind === "imagen") {
       const slot = aiUsed++;
       const imagen = await generateAiImage(idea.imagePrompt, slot);
@@ -906,13 +795,17 @@ export async function POST(req: NextRequest) {
       // Si falló la IA, intentamos Unsplash antes de caer a texto.
       const foto = await intentarUnsplash(idea.query);
       if (foto.ok) {
-        return cerrar({ ...base, kind: "unsplash", imageUrl: foto.valor.imageUrl, query: idea.query, credit: foto.valor.credit });
+        return cerrar(deHallazgo(base, foto.valor));
       }
       motivos.push(foto.motivo);
       return cerrar(base);
     }
 
     return cerrar(base);
+  }
+
+  function deHallazgo(base: TopVisual, h: Hallazgo): TopVisual {
+    return { ...base, kind: h.kind, videoUrl: h.videoUrl, imageUrl: h.imageUrl, query: h.query, credit: h.credit, clipDurationSec: h.clipDurationSec, ...(h.videoUrl ? { clipOffsetSec: 0 } : {}) };
   }
 
   diagnostics.sort((a, b) => a.index - b.index);
@@ -1034,7 +927,7 @@ export async function POST(req: NextRequest) {
     // El front muestra esto cuando algo degradó. Sin esto, un segmento que cae
     // a texto animado es indistinguible de uno que la IA quiso que fuera texto.
     diagnostics,
-    estrategiasDescartadas: descartadas,
+    estrategiasDescartadas: sinIA ? [sinIA, ...descartadas] : descartadas,
     // Qué pasó con el material propio — se muestra en el front.
     materialPropio: {
       subidos: extraAssets.length,

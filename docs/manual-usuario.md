@@ -249,12 +249,53 @@ Todo video nuevo arranca con esto puesto. No hay que tocar nada. Si cambiaste op
 | Qué hace | Para qué |
 |---|---|
 | **Portada con gancho** | El primer cuadro ya muestra el texto. Es la miniatura que toman las redes |
-| **✨ Aire** | Tu cara completa y las tarjetas arriba de tu cabeza |
-| **🧩 Explicadores** | Lo que explicás aparece dibujado y animado |
+| **Vos abajo, algo siempre arriba** | Más de la mitad son **videos y fotos que salió a buscar** a internet |
+| **🔬 Ciencia y técnica** | GIF, simulaciones y esquemas reales de Wikimedia, sin clave |
+| **🧊 Animaciones 3D** | Redes neuronales, plantas industriales, moléculas, crecimiento… |
+| **🔍 Zoom de una imagen a la otra** | La cámara se mete en una imagen y sale en la siguiente |
+| **🧩 Explicadores** | Un dato o unos pasos aparecen dibujados, como mucho 1 de cada 5 veces |
 | **💬 Subtítulos por frases** | Hasta dos líneas, quietas, sin tapar la cara |
 | **✂️ Sin silencios** | Corta pausas y muletillas |
 
 Todo es gratis. Quedan apagadas las dos fuentes que pueden cobrar: **Imagen IA** y **Material oficial**.
+
+### 🎤 El bot: decile qué cambiar
+
+Está al lado del video. Escribís o tocás el micrófono, y **lo cambia solo**. "Acá" es donde está parado el preview.
+
+| Le decís | Qué hace |
+|---|---|
+| "poneme un video de camiones acá" | Lo busca, lo pone y te muestra otras opciones |
+| "dale, la segunda" | Cambia por la segunda opción |
+| "buscá un GIF de Kuramoto en el 3" | Busca en Wikimedia |
+| "acá quiero un 3D de una red neuronal" | Pone la animación 3D |
+| "inventame un 3D de tanques que se llenan" | La IA arma una escena nueva |
+| "más zoom en todas las fotos" | Cambia el movimiento de todas |
+| "que el 4 dure 6 segundos" · "borrá el 7" · "mové el 8 al 5" | Reordena sin dejar huecos |
+| "el 5 a pantalla completa" · "acá mi cara a pantalla completa" | Cambia la pantalla de ese tramo |
+| "sacá los subtítulos" · "sacá los silencios" | Ajustes de todo el video |
+| "deshacé" · "volvé atrás los últimos 3 cambios" | Vuelve atrás |
+
+- **↶ Deshacer** sirve para todo, también para lo que cambiaste a mano.
+- Las órdenes simples no usan IA. Las libres usan tu clave de Gemini (o Claude).
+- El micrófono usa el servicio de voz de Chrome, que es de Google.
+
+### 🔎 Buscar para un segmento
+
+En cada segmento, **🔎 Buscar** abre un buscador: **Videos** (Pexels, Pixabay, Wikimedia), **Fotos** (Unsplash, Wikimedia), **GIF** y **Ciencia** (Wikimedia). Tocás la miniatura que te gusta y listo. **▶ Ver** reproduce desde ahí.
+
+El crédito de Wikimedia aparece chiquito arriba porque la licencia lo pide. No lo tapes. Las que dicen "BY-SA" piden además compartir igual lo que derives de esa imagen: si el video es para un cliente, preferí "CC BY", "CC0" o "Public domain".
+
+### 🔍 Zoom y pasos entre imágenes
+
+- **Tocá la miniatura** en el punto donde querés que se meta el zoom.
+- **zoom:** automático, acercar, alejar, recorrer o meterse en un detalle.
+- **entra con:** zoom a la otra imagen, cubo 3D, deslizar, fundido o corte.
+
+### 🧊 Editar una animación 3D
+
+- Cambiás la plantilla, el texto, los colores, el movimiento y la velocidad.
+- **Ver código** muestra la escena como texto. La editás y tocás **Aplicar código**. Si algo está mal, te dice qué y no rompe nada.
 
 #### 🧩 Qué tenés que decir para que aparezca una tarjeta
 

@@ -4,6 +4,22 @@ Historial de sesiones de desarrollo. Actualizar con `/te-docs` al cerrar cada se
 
 ---
 
+## Sesión 2026-12-28 — Vuelve la búsqueda, más grande: 3D, zoom, GIF y bot (Claude con ChatGPT Astra)
+
+**Qué pasó:** la sesión del 27/12 les dio prioridad a las tarjetas dibujadas y casi no aparecían videos buscados. Error de Claude. La búsqueda nunca se borró, pero quedaba tapada.
+
+**Qué se hizo:** `busqueda.ts`, `mezcla.ts`, `movimiento.ts`, `escena3d.ts`, `asistente.ts`, `media-local.ts`, `historial.ts`, `Escena3D.tsx`, `AsistentePanel.tsx`, `HerramientasSegmento.tsx`, rutas `buscar` y `asistente`.
+
+**Qué aportó ChatGPT:** ids fijos por segmento, bajar los archivos antes de exportar, duplicar y dividir, memoria de los últimos pedidos, escenas de embeddings, documentos y producción, y órdenes dictadas con errores para las pruebas.
+
+**Pruebas:** `npm run qa:logica` (56) y `npm run qa:editor` (16), más un export real de 21 s.
+
+**Pendiente**
+- [ ] Probar en la compu de César con sus claves: Pexels, Unsplash y Gemini reales.
+- [ ] Medir cuánto tarda un export con 3D en su placa.
+
+---
+
 ## Sesión 2026-12-27 — Edición recomendada, explicadores y diseño "aire" (Claude, debatido con ChatGPT Astra)
 
 **De dónde salió:** se miraron los videos publicados en TikTok @all.aideas. El primer cuadro del panel de arriba salía vacío (portada), el texto de arriba repetía la voz sin explicar, los subtítulos caían sobre la frente y se cortaban a mitad de idea.

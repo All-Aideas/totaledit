@@ -2,15 +2,22 @@
 
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { Player } from "@remotion/player";
+import { Player, type PlayerRef } from "@remotion/player";
 import { VideoComposition } from "@/remotion/video/VideoComposition";
 import { BRAND } from "@/lib/brand";
+import { AsistentePanel } from "@/components/AsistentePanel";
 import { EditorExplicador } from "@/components/EditorExplicador";
+import { BuscadorSegmento, EditorEscena, MovimientoSegmento } from "@/components/HerramientasSegmento";
+import { AJUSTES, aplicarOps, conIds, limpiarVisual, nuevoId, ponerHallazgo, queMuestra, type Op } from "@/lib/asistente";
+import type { Hallazgo } from "@/lib/busqueda";
+import { PLANTILLAS_3D, plantillaPara } from "@/lib/escena3d";
+import { useHistorial } from "@/lib/historial";
+import { limitarExplicadores } from "@/lib/mezcla";
 import { aplicarExplicadores, contextoDe, detectarExplicadores, resumenExplicador } from "@/lib/explicadores";
 import { revisarEdicion, sugerirVersiones } from "@/lib/edicion";
 import { detectarRostro } from "@/lib/rostro";
 import type { VideoProject, VideoForm, EffectType, VideoStage, ExtraAssetMeta, AssetKind, TranscriptionResult, VideoAnalysis, TopStrategy, TopVisual, SegmentDiagnostic, ColorPalette, CustomPaletteColors, PantallaSegmento, Explicador } from "@/lib/video-types";
-import { formatSec, getDuracionFinal, getTrimWindow, insertTopVisual, SILENCIO_MIN_DEFAULT_SEC, normalizeVoiceOverRanges, parseTime, reflowTopVisuals, suggestNewSegmentSlot, suggestVoiceOverSlot } from "@/lib/video-trim";
+import { formatSec, getDuracionFinal, getTrimWindow, insertTopVisual, mapearTiempo, SILENCIO_MIN_DEFAULT_SEC, normalizeVoiceOverRanges, parseTime, reflowTopVisuals, suggestNewSegmentSlot, suggestVoiceOverSlot, tiempoOriginal, tramosConservados } from "@/lib/video-trim";
 
 // ─── Extra assets (b-roll / imágenes intercaladas) ────────────────────────────
 // Estructura local en el cliente: además del meta, guardamos el File y un objectURL
@@ -33,12 +40,14 @@ function detectAssetKind(file: File): AssetKind {
 // video nuevo. Todo gratis: quedan afuera "imagen" (Google cobra) y "oficial"
 // (usa saldo de Claude); se pueden prender a mano.
 const EDICION_RECOMENDADA: Partial<VideoForm> = {
-  layout: "aire",
+  // Dividida: él habla abajo y arriba SIEMPRE pasa algo. "aire" queda para elegir.
+  layout: "split",
   subtitleStyle: "frases",
   subtitlePosition: undefined,
   subtitleYPercent: undefined,
   effects: ["zoom"],
-  topStrategies: ["explicador", "asset", "stock", "unsplash", "kinetic"],
+  topStrategies: ["asset", "stock", "wiki", "unsplash", "escena3d", "explicador", "kinetic"],
+  transiciones: "mezcla",
   portada: true,
   quitarSilencios: true,
   kenBurns: true,
@@ -125,6 +134,8 @@ const STRATEGY_LABEL: Record<TopStrategy, string> = {
   imagen: "🤖 Gemini Imagen (imagen generada por IA)",
   stock: "🎬 Videos de stock (Pexels + Pixabay, gratis)",
   oficial: "🏢 Material oficial (lo que publicó quien lo hizo)",
+  wiki: "🔬 Ciencia y técnica (GIF, videos y esquemas de Wikimedia, gratis)",
+  escena3d: "🧊 Animaciones 3D (se dibujan en tu compu)",
   explicador: "🧩 Explicadores (dibujos animados de lo que contás)",
   kinetic: "✨ Texto animado (frase con tipografía cinética)",
 };
@@ -137,6 +148,8 @@ const STRATEGY_HELP: Record<TopStrategy, string> = {
   imagen: "La IA (Gemini Imagen) genera una imagen original a partir del texto del segmento. Útil cuando no hay foto stock buena.",
   stock: "Busca en Pexels un VIDEO corto relacionado con lo que estás diciendo y lo recorta al largo del segmento. Si Pexels no encuentra nada, prueba en Pixabay antes de caer a foto. Es gratis y no consume créditos de IA. Necesita PEXELS_API_KEY y/o PIXABAY_API_KEY en .env.local.",
   oficial: "Cuando nombrás algo concreto (\"salió el modelo Astra de Google\", una app, un producto, un evento), la IA busca en la web la página OFICIAL y usa el video, GIF o imagen que publicó quien lo hizo. Si no encuentra, genera una imagen. Usa saldo de Claude: necesita ANTHROPIC_API_KEY en .env.local.",
+  wiki: "Para lo técnico y lo que tiene nombre propio: busca en Wikimedia Commons el GIF, la simulación, el video o el esquema real (por ejemplo, el modelo de Kuramoto). No necesita clave. El crédito aparece solo, porque la licencia lo pide.",
+  escena3d: "Redes neuronales, datos que fluyen, plantas industriales, moléculas, crecimiento… en 3D y en movimiento. Podés cambiar colores, movimiento y velocidad, o pedirle al bot una escena nueva.",
   explicador: "Cuando das un dato, comparás, enumerás pasos, definís algo o contás cómo se sincroniza, aparece dibujado y animado. Se dibuja en tu compu: no usa imágenes, ni IA paga, ni internet. Si no está seguro de haber entendido, no pone nada.",
   kinetic: "Muestra la frase que estás diciendo con letras grandes animadas (tipografía cinética). Si las otras estrategias fallan, esta es el fallback seguro.",
 };
@@ -503,6 +516,7 @@ export default function NewVideoPage() {
       const nuevo: TopVisual = {
         atSec: slot.atSec,
         durationSec: slot.durationSec,
+        id: nuevoId(),
         kind: "kinetic",
         text: "Segmento nuevo",
       };
@@ -591,7 +605,12 @@ export default function NewVideoPage() {
   // Antes, para cambiar el tipo de un segmento había que regenerar todo y
   // perder el resto de los ajustes. Esto pide sólo ese tramo al backend y
   // reemplaza únicamente ese elemento de la lista.
+  const [buscandoEn, setBuscandoEn] = useState<string | null>(null);
   const [rehaciendoIdx, setRehaciendoIdx] = useState<number | null>(null);
+
+  const actualizarVisual = useCallback((visualIdx: number, g: (v: TopVisual) => TopVisual) => {
+    setProject((p) => (p.analysis?.topVisuals ? { ...p, analysis: { ...p.analysis, topVisuals: p.analysis.topVisuals.map((v, i) => (i === visualIdx ? g(v) : v)) } } : p));
+  }, []);
 
   const cambiarTipoDeSegmento = useCallback(async (visualIdx: number, nuevo: TopStrategy) => {
     const v = project.analysis?.topVisuals?.[visualIdx];
@@ -614,6 +633,14 @@ export default function NewVideoPage() {
         );
         return { ...p, analysis: { ...p.analysis, topVisuals: visuals } };
       });
+      return;
+    }
+
+    // La animación 3D sale de lo que se dice en ese tramo, sin backend.
+    if (nuevo === "escena3d") {
+      const dicho = contextoDe(project.transcription.words ?? [], v.atSec, v.atSec + v.durationSec, 0) || v.text;
+      const id = plantillaPara(`${dicho} ${v.text}`) ?? "datos";
+      actualizarVisual(visualIdx, (x) => ({ ...limpiarVisual(x), kind: "escena3d", escena: PLANTILLAS_3D[id].escena, razon: `La pasaste a 3D: ${PLANTILLAS_3D[id].nombre}.` }));
       return;
     }
 
@@ -645,7 +672,7 @@ export default function NewVideoPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          transcription: { text: v.text || project.transcription.text.slice(0, 200), duration: Math.max(2, v.durationSec), language: "es", words: [] },
+          transcription: { text: contextoDe(project.transcription.words ?? [], v.atSec, v.atSec + v.durationSec, 0) || v.text || project.transcription.text.slice(0, 200), duration: Math.max(2, v.durationSec), language: "es", words: [] },
           extraAssets: meta,
           strategies: [nuevo],
           objective: (project.form ?? defaultForm).objective,
@@ -942,7 +969,7 @@ export default function NewVideoPage() {
 
       setProject((p) => ({
         ...p,
-        analysis: { ...(p.analysis ?? analysisTyped), topVisuals: finales, rostro },
+        analysis: { ...(p.analysis ?? analysisTyped), topVisuals: conIds(finales), rostro },
       }));
 
       setStage("ready");
@@ -962,7 +989,7 @@ export default function NewVideoPage() {
   function conExplicadores(visuals: TopVisual[], trans: TranscriptionResult, strategies?: TopStrategy[]): TopVisual[] {
     if (!(strategies ?? []).includes("explicador")) return visuals;
     try {
-      const out = aplicarExplicadores(visuals, detectarExplicadores(trans));
+      const out = aplicarExplicadores(visuals, limitarExplicadores(detectarExplicadores(trans), visuals));
       const n = out.filter((v) => v.kind === "explicador").length;
       logPaso({
         paso: "Dibujar lo que explicás", estado: "ok", funcion: "conExplicadores → detectarExplicadores",
@@ -1110,7 +1137,7 @@ export default function NewVideoPage() {
       const base: VideoAnalysis = p.analysis ?? {
         title: "Video", caption: "", hashtags: [], effects: [],
       };
-      return { ...p, analysis: { ...base, topVisuals: finales } };
+      return { ...p, analysis: { ...base, topVisuals: conIds(finales) } };
     });
 
     logPaso({
@@ -1203,7 +1230,7 @@ export default function NewVideoPage() {
   };
 
   const esRecomendada = (["layout", "subtitleStyle", "subtitlePosition", "quitarSilencios"] as const).every((k) => form[k] === EDICION_RECOMENDADA[k])
-    && (form.portada ?? true) && (form.topStrategies ?? []).includes("explicador");
+    && (form.portada ?? true) && (["stock", "unsplash", "wiki", "escena3d"] as const).every((k) => (form.topStrategies ?? []).includes(k));
   const versiones = useMemo(
     () => (project.transcription ? sugerirVersiones(project.transcription, project.analysis?.topVisuals) : []),
     [project.transcription, project.analysis?.topVisuals],
@@ -1221,6 +1248,61 @@ export default function NewVideoPage() {
         : [...current, effect],
     });
   };
+
+  // ─── Bot, deshacer y cabezal ───────────────────────────────────────────────
+  const playerRef = useRef<PlayerRef>(null);
+  const visualesActuales = project.analysis?.topVisuals;
+  const foto = useMemo(() => (stage === "ready" && visualesActuales ? { visuals: visualesActuales, form: project.form ?? defaultForm } : null), [stage, visualesActuales, project.form]);
+  const historial = useHistorial(
+    foto,
+    (a, b) => a.visuals === b.visuals && a.form === b.form,
+    useCallback((f: { visuals: TopVisual[]; form: VideoForm }) => setProject((p) => (p.analysis ? { ...p, form: f.form, analysis: { ...p.analysis, topVisuals: f.visuals } } : p)), []),
+  );
+  const tramosFinales = useMemo(
+    () => tramosConservados(duracionFinal.cortes, trimWin.durationSec), // los cortes ya vienen en tiempo de la ventana
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [duracionFinal.durationSec, trimWin.startSec, trimWin.durationSec],
+  );
+  /** Segundo del video ORIGINAL donde está parado el preview (los segmentos usan ese tiempo). */
+  const cabezal = useCallback(() => trimWin.startSec + tiempoOriginal((playerRef.current?.getCurrentFrame() ?? 0) / FPS, tramosFinales), [trimWin.startSec, tramosFinales]);
+  const verEn = useCallback((sec: number, reproducir = false) => {
+    playerRef.current?.seekTo(Math.max(0, Math.round((mapearTiempo(sec - trimWin.startSec, tramosFinales) + 0.02) * FPS)));
+    if (reproducir) playerRef.current?.play();
+  }, [trimWin.startSec, tramosFinales]);
+
+  const armarPedido = useCallback((orden: string, seg: number) => {
+    const words = project.transcription?.words ?? [];
+    return {
+      orden, cabezal: seg, total: project.transcription?.duration ?? 0,
+      segmentos: (visualesActuales ?? []).map((v, i) => ({
+        n: i + 1, de: v.atSec, a: v.atSec + v.durationSec, dice: contextoDe(words, v.atSec, v.atSec + v.durationSec, 0),
+        muestra: queMuestra(v, extraAssets.find((a) => a.id === v.assetId)?.filename), escena: v.kind === "escena3d" ? v.escena : undefined, explicador: v.kind === "explicador" ? v.explicador : undefined, fijo: v.locked, pantalla: v.pantalla,
+      })),
+      ajustes: Object.fromEntries((Object.keys(AJUSTES) as (keyof typeof AJUSTES)[]).map((k) => [k, form[k]]).filter(([, v]) => v !== undefined)),
+    };
+  }, [project.transcription, visualesActuales, extraAssets, form]);
+
+  const aplicarDelBot = async (ops: Op[], ids: string[]) => {
+    const total = project.transcription?.duration ?? 0;
+    if (ops.some((o) => o.op === "regenerar")) { historial.separar(); await regenerateTopVisuals(); return { hechos: ["armé de nuevo los visuales"], fallas: [] }; }
+    // Se calcula afuera de setProject: React puede correr esa función dos veces.
+    const r = aplicarOps(visualesActuales ?? [], form, ops, ids, total);
+    if (r.hechos.length > 0) {
+      historial.separar();
+      setProject((p) => (p.analysis ? { ...p, form: r.form, analysis: { ...p.analysis, topVisuals: r.visuals } } : p));
+      const n = ops.find((o): o is Op & { n: number } => "n" in o && typeof o.n === "number")?.n;
+      const tocado = n ? r.visuals.find((v) => v.id === ids[n - 1]) : undefined;
+      if (tocado) setTimeout(() => verEn(Math.max(0, tocado.atSec - 0.3), true), 120);
+    }
+    logPaso({ paso: "Orden al bot", estado: r.fallas.length ? "aviso" : "ok", funcion: "aplicarDelBot → aplicarOps", detalle: [...r.hechos, ...r.fallas].join(" · ") || "sin cambios" });
+    return { hechos: r.hechos, fallas: r.fallas };
+  };
+  const ponerOpcion = useCallback((id: string, h: Hallazgo) => {
+    historial.separar();
+    setProject((p) => (p.analysis?.topVisuals ? { ...p, analysis: { ...p.analysis, topVisuals: p.analysis.topVisuals.map((v) => (v.id === id ? ponerHallazgo(v, h) : v)) } } : p));
+    const v = visualesActuales?.find((x) => x.id === id);
+    if (v) setTimeout(() => verEn(v.atSec + 0.5), 120);
+  }, [historial, visualesActuales, verEn]);
 
   const isReady = stage === "ready" && project.transcription && project.analysis && project.videoUrl;
 
@@ -1399,34 +1481,6 @@ export default function NewVideoPage() {
       />
       <canvas ref={captureCanvasRef} style={{ display: "none" }} />
 
-      {/* Botón Export flotante (sticky) — visible cuando el video está procesado */}
-      {isReady && !exportLoading && (
-        <div style={{
-          position: "fixed", bottom: 24, right: 24, zIndex: 100,
-          display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6,
-        }}>
-          <div style={{
-            fontSize: 11, color: BRAND.colors.white, background: "rgba(0,0,0,0.55)",
-            borderRadius: 6, padding: "3px 8px", backdropFilter: "blur(4px)",
-          }}>
-            Cambiá opciones y re-exportá sin volver a subir
-          </div>
-          <button
-            onClick={handleExport}
-            title="Exportar MP4 con las opciones actuales. No re-sube ni re-procesa el video."
-            style={{
-              padding: "14px 22px", borderRadius: 14, border: "none",
-              background: `linear-gradient(135deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`,
-              color: BRAND.colors.white, fontSize: 15, fontWeight: 700,
-              cursor: "pointer", boxShadow: "0 4px 20px rgba(255,111,0,0.45)",
-              display: "flex", alignItems: "center", gap: 8,
-            }}
-          >
-            🎬 Exportar MP4
-          </button>
-        </div>
-      )}
-
       {/* Header */}
       <header style={{ background: BRAND.colors.white, borderBottom: `3px solid ${BRAND.colors.primary}`, padding: "16px 32px", display: "flex", alignItems: "center", gap: 12 }}>
         <div style={{ width: 8, height: 32, background: `linear-gradient(180deg, ${BRAND.colors.primaryDark}, ${BRAND.colors.primary})`, borderRadius: 4 }} />
@@ -1579,6 +1633,21 @@ export default function NewVideoPage() {
               </ul>
             </div>
 
+            {/* Bot, buscador, zoom y 3D */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
+                🎤 El bot, la búsqueda y el 3D
+              </div>
+              <ul style={{ marginLeft: 20, marginTop: 4 }}>
+                <li><strong>Bot:</strong> al lado del video, escribile o hablale: &ldquo;poneme un video de camiones acá&rdquo;, &ldquo;la segunda&rdquo;, &ldquo;inventame un 3D de tanques que se llenan&rdquo;, &ldquo;más zoom en todas&rdquo;, &ldquo;borrá el 7&rdquo;, &ldquo;deshacé&rdquo;. &ldquo;Acá&rdquo; es donde está parado el preview.</li>
+                <li><strong>↶ Deshacer</strong> vuelve atrás cualquier cambio, del bot o tuyo.</li>
+                <li><strong>🔎 Buscar</strong> (en cada segmento): videos, fotos, GIF o ciencia. Tocás la miniatura que te gusta. <strong>▶ Ver</strong> reproduce desde ese segmento.</li>
+                <li><strong>Zoom:</strong> tocá la miniatura de la foto en el punto donde querés que se meta. En &ldquo;entra con&rdquo; elegís cómo pasa de una imagen a la otra.</li>
+                <li><strong>🧊 3D:</strong> cambiás plantilla, colores, movimiento y velocidad, o abrís <strong>Ver código</strong> y lo editás a mano.</li>
+                <li>Si un video de internet se cae antes de exportar, ese segmento sale en texto y el resto del video sigue.</li>
+              </ul>
+            </div>
+
             {/* Edición recomendada, explicadores y aire */}
             <div style={{ marginBottom: 18 }}>
               <div style={{ fontSize: 13, fontWeight: 700, color: BRAND.colors.primaryDark, textTransform: "uppercase", letterSpacing: 0.5, marginBottom: 6 }}>
@@ -1701,7 +1770,7 @@ export default function NewVideoPage() {
         </details>
       </div>
 
-      <div className="max-w-6xl mx-auto p-8 grid grid-cols-1 lg:grid-cols-2 gap-8">
+      <div className="mx-auto p-4 sm:p-8 grid grid-cols-1 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] gap-8" style={{ maxWidth: 1480 }}>
 
         {/* ── FORM ── */}
         <div style={{ background: BRAND.colors.white, borderRadius: 16, padding: 32, boxShadow: "0 2px 16px rgba(0,0,0,0.06)" }}>
@@ -1852,7 +1921,7 @@ export default function NewVideoPage() {
               <div style={{ flex: "1 1 240px" }}>
                 <div style={{ fontSize: 15, fontWeight: 800, color: BRAND.colors.navy }}>✨ Edición recomendada</div>
                 <div style={{ fontSize: 12, color: BRAND.colors.gray, marginTop: 2, lineHeight: 1.45 }}>
-                  Portada con gancho, tarjetas arriba de tu cabeza cuando explicás, subtítulos por frases y sin silencios. Todo gratis.
+                  Vos abajo y arriba siempre algo: videos y fotos buscados en internet, GIF, animaciones 3D, zoom entre imágenes, subtítulos por frases y sin silencios. Todo gratis.
                 </div>
               </div>
               {esRecomendada ? (
@@ -2511,7 +2580,7 @@ export default function NewVideoPage() {
                 Cada vez que decís una frase distinta, el panel de arriba muestra algo nuevo. Acá decidís de dónde puede sacar ese contenido (podés activar varias y se alternan).
               </p>
               <div className="flex flex-wrap gap-2 mt-2">
-                {(["explicador", "asset", "stock", "unsplash", "kinetic", "imagen", "oficial"] as const).map((s) => {
+                {(["stock", "unsplash", "wiki", "escena3d", "explicador", "asset", "kinetic", "imagen", "oficial"] as const).map((s) => {
                   const active = (form.topStrategies ?? []).includes(s);
                   return (
                     <button
@@ -2573,7 +2642,7 @@ export default function NewVideoPage() {
                     }} />
                   </div>
                   <div style={{ fontSize: 10, color: BRAND.colors.gray, marginTop: 6 }}>
-                    Llamando a Unsplash / Imagen / kinetic según la estrategia activa.
+                    Eligiendo qué va en cada momento y buscando videos, fotos y GIF en internet.
                   </div>
                   <style>{`@keyframes te-indeterminate { 0% { left: -40%; } 100% { left: 100%; } }`}</style>
                 </div>
@@ -2626,7 +2695,7 @@ export default function NewVideoPage() {
                       contar segmentos a mano. */}
                   {(() => {
                     const vs = project.analysis!.topVisuals!;
-                    const conVideo = vs.filter((v) => v.kind === "stock" || (v.kind === "oficial" && !!v.videoUrl) || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind === "video")).length;
+                    const conVideo = vs.filter((v) => !!v.videoUrl || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind === "video")).length;
                     const conImagen = vs.filter((v) => v.imageUrl || (v.kind === "asset" && extraAssets.find((a) => a.id === v.assetId)?.kind !== "video")).length;
                     const soloTexto = vs.filter((v) => v.kind === "kinetic").length;
                     const cubierto = vs.reduce((a, v) => a + v.durationSec, 0);
@@ -2641,9 +2710,10 @@ export default function NewVideoPage() {
                         </div>
                         <div style={{ fontSize: 11, color: BRAND.colors.dark, lineHeight: 1.5 }}>
                           {vs.length} segmentos en el panel de arriba ·{" "}
-                          <strong>{vs.filter((v) => v.kind === "explicador").length}</strong> explicadores ·{" "}
                           <strong>{conVideo}</strong> con video ·{" "}
                           <strong>{conImagen}</strong> con imagen ·{" "}
+                          <strong>{vs.filter((v) => v.kind === "escena3d").length}</strong> en 3D ·{" "}
+                          <strong>{vs.filter((v) => v.kind === "explicador").length}</strong> explicadores ·{" "}
                           <strong>{soloTexto}</strong> solo texto
                         </div>
                         <div style={{ fontSize: 11, color: BRAND.colors.gray, marginTop: 3 }}>
@@ -2670,7 +2740,7 @@ export default function NewVideoPage() {
                       ➕ Agregar segmento
                     </button>
                   </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 360, overflowY: "auto" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: 620, overflowY: "auto" }}>
                     {project.analysis.topVisuals.map((v, i) => {
                       const localAsset = v.assetId ? extraAssets.find((a) => a.id === v.assetId) : undefined;
                       // Un segmento puede traer imagen (unsplash/IA), un clip remoto
@@ -2680,7 +2750,8 @@ export default function NewVideoPage() {
                       const esGifSubido = localAsset?.kind === "gif";
                       // El preview va en <video> tanto para un archivo subido como
                       // para un clip de stock.
-                      const previewEsVideo = esVideoSubido || v.kind === "stock" || (v.kind === "oficial" && !v.imageUrl && !!v.videoUrl);
+                      const previewEsVideo = esVideoSubido || v.kind === "stock" || ((v.kind === "oficial" || v.kind === "wiki") && !v.imageUrl && !!v.videoUrl);
+                      const esImagen = !previewEsVideo && !!previewSrc && !esGifSubido && !/\.gif/i.test(previewSrc);
                       const clipDuration = localAsset?.durationSec ?? 0;
                       const currentOffset = v.clipOffsetSec ?? 0;
                       const kindLabel = v.kind === "asset"
@@ -2688,12 +2759,18 @@ export default function NewVideoPage() {
                         : v.kind === "unsplash" ? "🌄 Unsplash"
                         : v.kind === "imagen" ? "🤖 IA"
                         : v.kind === "stock" ? "🎬 Video de stock"
+                        : v.kind === "wiki" ? (v.videoUrl ? "🔬 Video de Wikimedia" : /\.gif/i.test(v.imageUrl ?? "") ? "🔬 GIF de Wikimedia" : "🔬 Imagen de Wikimedia")
+                        : v.kind === "escena3d" ? "🧊 Animación 3D"
+                        : v.kind === "explicador" ? "🧩 Explicador"
                         : v.kind === "oficial" ? (v.videoUrl ? "🏢 Video oficial" : "🏢 Imagen oficial")
                         : "✨ Texto";
                       return (
-                        <div key={i} style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: 8, background: BRAND.colors.white, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}` }}>
+                        <div key={v.id ?? i} data-qa="segmento" style={{ display: "flex", gap: 10, alignItems: "flex-start", padding: 8, background: BRAND.colors.white, borderRadius: 8, border: `1px solid ${BRAND.colors.lightGray}` }}>
                           {/* Preview thumbnail */}
-                          <div style={{ width: 64, height: 64, borderRadius: 6, overflow: "hidden", flexShrink: 0, background: BRAND.colors.lightGray, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, color: BRAND.colors.gray }}>
+                          <div
+                            onClick={esImagen ? (e) => { const c = e.currentTarget.getBoundingClientRect(); const foco = { x: Math.round(((e.clientX - c.left) / c.width) * 100), y: Math.round(((e.clientY - c.top) / c.height) * 100) }; actualizarVisual(i, (x) => ({ ...x, foco, camara: x.camara && x.camara !== "quieta" && x.camara !== "recorrer" ? x.camara : "detalle" })); setTimeout(() => verEn(v.atSec, true), 120); } : undefined}
+                            title={esImagen ? "Tocá el punto de la imagen hacia donde querés el zoom." : undefined}
+                            style={{ position: "relative", cursor: esImagen ? "crosshair" : undefined, width: 96, height: 96, borderRadius: 8, overflow: "hidden", flexShrink: 0, background: BRAND.colors.lightGray, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20, color: BRAND.colors.gray }}>
                             {previewSrc ? (
                               previewEsVideo ? (
                                 <video src={previewSrc} muted playsInline preload="metadata" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -2702,8 +2779,9 @@ export default function NewVideoPage() {
                                 <img src={previewSrc} alt="preview" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                               )
                             ) : (
-                              <span>Aa</span>
+                              <span style={{ fontSize: 30 }}>{v.kind === "escena3d" ? "🧊" : v.kind === "explicador" ? "🧩" : "Aa"}</span>
                             )}
+                          {esImagen && v.foco && <span aria-hidden style={{ position: "absolute", left: `${v.foco.x}%`, top: `${v.foco.y}%`, width: 14, height: 14, margin: "-7px 0 0 -7px", borderRadius: "50%", border: "3px solid #fff", boxShadow: "0 0 0 2px #000", pointerEvents: "none" }} />}
                           </div>
                           {/* Info + actions */}
                           <div style={{ flex: 1, minWidth: 0 }}>
@@ -2734,6 +2812,8 @@ export default function NewVideoPage() {
                             {/* Cambiar QUÉ se ve en este segmento, sin regenerar
                                 todo el video ni perder los demás ajustes. */}
                             <div style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6, flexWrap: "wrap" }}>
+                              <button onClick={() => setBuscandoEn(buscandoEn === (v.id ?? String(i)) ? null : v.id ?? String(i))} aria-expanded={buscandoEn === (v.id ?? String(i))} title="Busca videos, fotos o GIF en internet para este segmento y elegís entre varios." style={{ padding: "4px 10px", fontSize: 12, fontWeight: 700, borderRadius: 6, border: "none", background: BRAND.colors.primaryDark, color: BRAND.colors.white, cursor: "pointer" }}>🔎 Buscar</button>
+                              <button onClick={() => verEn(v.atSec, true)} title="Reproduce el preview desde este segmento." style={{ padding: "4px 10px", fontSize: 12, fontWeight: 700, borderRadius: 6, border: `1px solid ${BRAND.colors.primary}`, background: BRAND.colors.white, color: BRAND.colors.primaryDark, cursor: "pointer" }}>▶ Ver</button>
                               <span style={{ fontSize: 10, color: BRAND.colors.gray }}>cambiar a</span>
                               <select
                                 value=""
@@ -2756,6 +2836,8 @@ export default function NewVideoPage() {
                                 <option value="unsplash">🌄 Buscar FOTO en internet (Unsplash)</option>
                                 <option value="oficial">🏢 Buscar material OFICIAL (web)</option>
                                 <option value="imagen">🤖 Generar imagen con IA</option>
+                                <option value="wiki">🔬 Buscar en Wikimedia (ciencia, GIF)</option>
+                                <option value="escena3d">🧊 Animación 3D</option>
                                 <option value="explicador">🧩 Explicador (dibujado)</option>
                                 <option value="kinetic">✨ Texto animado</option>
                                 {extraAssets.length > 0 && <option value="asset">📎 Usar MI archivo subido</option>}
@@ -2832,6 +2914,12 @@ export default function NewVideoPage() {
                                 {v.locked ? "🔒 fijo" : "🔓"}
                               </button>
                             </div>
+
+                            {buscandoEn === (v.id ?? String(i)) && (
+                              <BuscadorSegmento visual={v} sugerida={contextoDe(project.transcription?.words ?? [], v.atSec, v.atSec + v.durationSec, 0).split(" ").filter((w) => w.length > 4).slice(0, 3).join(" ")} onElegir={(h) => { historial.separar(); actualizarVisual(i, (x) => ponerHallazgo(x, h)); setTimeout(() => verEn(v.atSec + 0.5), 120); }} />
+                            )}
+                            {v.kind === "escena3d" && v.escena && <EditorEscena valor={v.escena} onChange={(escena) => actualizarVisual(i, (x) => ({ ...x, escena }))} />}
+                            <MovimientoSegmento visual={v} esImagen={esImagen} primero={i === 0} onChange={(c) => actualizarVisual(i, (x) => ({ ...x, ...c }))} />
 
                             {v.kind === "explicador" && v.explicador && (
                               <div style={{ marginBottom: 6 }}>
@@ -3709,13 +3797,20 @@ export default function NewVideoPage() {
         <div style={{ position: "sticky", top: 16, alignSelf: "start" }}>
           {isReady ? (
             <>
-              <h3 style={{ fontSize: 16, fontWeight: 700, color: BRAND.colors.navy, marginBottom: 12 }}>
-                Preview — {project.analysis!.title}
-              </h3>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+                <h3 style={{ flex: 1, minWidth: 0, fontSize: 16, fontWeight: 700, color: BRAND.colors.navy }}>{project.analysis!.title}</h3>
+                <button onClick={handleExport} disabled={exportLoading} title="Exportar MP4 con las opciones actuales. No re-sube ni re-procesa el video." style={{ flex: "none", padding: "11px 18px", borderRadius: 10, border: "none", fontSize: 14, fontWeight: 800, color: BRAND.colors.white, cursor: exportLoading ? "wait" : "pointer", background: exportLoading ? BRAND.colors.gray : BRAND.colors.primaryDark }}>
+                  {exportLoading ? `Exportando ${Math.round(exportProgress * 100)}%` : "🎬 Exportar MP4"}
+                </button>
+              </div>
+
+              {/* El video y el bot lado a lado: pedís y lo ves sin moverte. */}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 16, alignItems: "stretch" }}>
 
               {/* Remotion Player */}
-              <div style={{ borderRadius: 16, overflow: "hidden", boxShadow: "0 4px 24px rgba(0,0,0,0.15)", aspectRatio: form.format === "16:9" ? "16/9" : "9/16", maxHeight: 500 }}>
+              <div style={{ flex: form.format === "16:9" ? "1 1 100%" : "0 0 auto", height: form.format === "16:9" ? undefined : 560, margin: "0 auto", borderRadius: 16, overflow: "hidden", boxShadow: "0 4px 24px rgba(0,0,0,0.15)", aspectRatio: form.format === "16:9" ? "16/9" : "9/16" }}>
                 <Player
+                  ref={playerRef}
                   component={VideoComposition}
                   inputProps={{
                     videoUrl: project.videoUrl!,
@@ -3733,6 +3828,13 @@ export default function NewVideoPage() {
                   style={{ width: "100%" }}
                   controls
                 />
+              </div>
+
+              <AsistentePanel
+                visuals={project.analysis!.topVisuals ?? []}
+                cabezal={cabezal} armarPedido={armarPedido} aplicar={aplicarDelBot} ponerOpcion={ponerOpcion}
+                deshacer={historial.deshacer} rehacer={historial.rehacer} puede={historial.puede}
+              />
               </div>
 
               {/* Transcription */}

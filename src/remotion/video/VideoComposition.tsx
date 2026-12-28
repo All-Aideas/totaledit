@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   AbsoluteFill,
   useCurrentFrame,
@@ -12,6 +12,7 @@ import {
   spring,
   Sequence,
   Loop,
+  getRemotionEnvironment,
 } from "remotion";
 import { Gif } from "@remotion/gif";
 import { FUENTE, useFuente } from "./tipografia";
@@ -21,6 +22,8 @@ import { aplicarCortes, applyTrim, calcularCortes, cortesEnVentana, layoutEn, pr
 import { dirigirAire, encuadreAuto, huecoArriba, partirSubtitulos, PORTADA_SEC, SEGURO, ySubtituloCara, type Hueco } from "../../lib/edicion";
 import { visualActivoEn } from "../../lib/video-trim";
 import { ExplicadorVista } from "./Explicadores";
+import { Escena3DVista } from "./Escena3D";
+import { camaraDe, camaraImagen, capasTransicion, TRANSICION_SEC, transicionDe } from "../../lib/movimiento";
 
 import type {
   TranscriptionResult,
@@ -137,8 +140,14 @@ function ClipConLoop({
   style: React.CSSProperties;
 }) {
   const { fps } = useVideoConfig();
+  // En el preview, un clip que el navegador no puede abrir no puede tirar abajo
+  // todo el editor: queda un cartel y el resto del video sigue. En el export el
+  // error se deja pasar, para que se vea.
+  const [roto, setRoto] = useState(false);
+  const cuidar = getRemotionEnvironment().isRendering ? undefined : (e: Error) => { console.warn("[ClipConLoop] no se pudo reproducir", src, e.message); if (/Code \d/.test(e.message)) setRoto(true); };
+  if (roto) return <div style={{ ...style, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: 40, fontWeight: 700, textAlign: "center", padding: 60 }}>Este clip no abre. Elegí otro en 🔎 Buscar.</div>;
   const video = (
-    <OffthreadVideo src={src} muted volume={0} startFrom={startFromFrames} style={style} />
+    <OffthreadVideo src={src} muted volume={0} startFrom={startFromFrames} style={style} onError={cuidar} />
   );
 
   // Cuántos frames del clip quedan disponibles después del recorte de entrada.
@@ -834,63 +843,18 @@ function combineFilters(...parts: Array<string | null | undefined>): string | un
   return real.length ? real.join(" ") : undefined;
 }
 
-function kenBurnsTransform(
-  localFrame: number,
-  durationFrames: number,
-  directionIdx: number,
-  intensity = 1.18,
-): string {
-  // Progreso 0→1 a lo largo del segmento
-  const t = interpolate(localFrame, [0, Math.max(1, durationFrames - 1)], [0, 1], {
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-  });
-  const z = Math.max(1, intensity);            // zoom máximo
-  const panScale = 1 + (z - 1) * 0.6;          // los paneos usan un zoom más leve
-  const panAmt = (z - 1) * 37.5;               // % de translate proporcional (1.08 → 3%)
-  const dir = ((directionIdx % 4) + 4) % 4;
-  switch (dir) {
-    case 0: {
-      // zoom-in: 1.0 → z
-      const s = interpolate(t, [0, 1], [1.0, z]);
-      return `scale(${s})`;
-    }
-    case 1: {
-      // zoom-out: z → 1.0
-      const s = interpolate(t, [0, 1], [z, 1.0]);
-      return `scale(${s})`;
-    }
-    case 2: {
-      // pan-left
-      const x = interpolate(t, [0, 1], [0, -panAmt]);
-      return `scale(${panScale}) translateX(${x}%)`;
-    }
-    case 3:
-    default: {
-      // pan-right
-      const x = interpolate(t, [0, 1], [0, panAmt]);
-      return `scale(${panScale}) translateX(${x}%)`;
-    }
-  }
-}
-
 // ─── Top panel: render del visual activo según TopVisual ──────────────────────
 
-function TopPanelDynamic({
-  analysis,
-  extraAssets,
-  hasBW,
-  primary,
-  primaryDark,
-  navy,
-  showCaption,
-  posX = 50,
-  posY = 50,
-  colorFilter = "none",
-  kenBurns = true,
-  kenBurnsIntensity = 1.18,
-  altoPanel,
-}: {
+/** Crédito de la fuente. Las licencias de Wikimedia exigen que se pueda leer. */
+function Credito({ texto, wiki }: { texto: string; wiki?: boolean }) {
+  return (
+    <div style={{ position: "absolute", top: wiki ? 40 : 16, left: 24, fontSize: wiki ? 20 : 15, color: "rgba(255,255,255,0.85)", background: "rgba(0,0,0,0.5)", padding: "4px 12px", borderRadius: 8 }}>
+      {texto}
+    </div>
+  );
+}
+
+interface PanelProps {
   /** Alto real del panel en px. Sin valor, el cuadro completo (audio en off). */
   altoPanel?: number;
   analysis: VideoAnalysis;
@@ -907,39 +871,95 @@ function TopPanelDynamic({
   colorFilter?: ColorFilter;
   kenBurns?: boolean;
   kenBurnsIntensity?: number;
-}) {
+  transiciones?: VideoForm["transiciones"];
+}
+
+/**
+ * Panel de arriba. Durante una transición hay DOS visuales a la vez: el que se
+ * va y el que llega (así se puede entrar por una imagen y salir en la otra).
+ * Cada uno lleva su `key` fija para que un video no se vuelva a cargar cuando
+ * pasa de "activo" a "saliente".
+ */
+function TopPanelDynamic(props: PanelProps) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const visuals = props.analysis.topVisuals ?? [];
+  // El último que ya arrancó y sigue en pantalla: en el borde exacto gana el nuevo.
+  let idx = -1;
+  for (let i = 0; i < visuals.length; i++) {
+    const ini = Math.round(visuals[i].atSec * fps);
+    if (frame >= ini && frame < Math.max(ini + 1, Math.round((visuals[i].atSec + visuals[i].durationSec) * fps))) idx = i;
+  }
+  // Sin visual en este tramo → el título, animado.
+  if (idx < 0) return <KineticTypography text={props.analysis.title} arrancaLleno localFrame={frame} primary={props.primary} primaryDark={props.primaryDark} navy={props.navy} />;
+
+  const v = visuals[idx];
+  const tr = transicionDe(visuals, idx, { transiciones: props.transiciones });
+  const largo = Math.max(1, Math.round(Math.min(TRANSICION_SEC, v.durationSec * 0.4) * fps));
+  const p = tr === "corte" ? 1 : (frame - Math.round(v.atSec * fps) + 1) / largo;
+  const capas = p < 1 ? capasTransicion(tr, p, visuals[idx - 1]?.foco) : null;
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden", background: "#05070B" }}>
+      {(capas ? [idx - 1, idx] : [idx]).map((i) => {
+        const capa = capas ? (i === idx ? capas.entra : capas.sale) : null;
+        return (
+          <div key={visuals[i].id ?? i} style={{ position: "absolute", inset: 0, ...(capa ?? {}) }}>
+            <VisualDelPanel {...props} visual={visuals[i]} indice={i} colaFrames={Math.round(TRANSICION_SEC * fps) + 2} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function VisualDelPanel({
+  visual: active,
+  indice: activeIdx,
+  colaFrames,
+  extraAssets,
+  hasBW,
+  primary,
+  primaryDark,
+  navy,
+  showCaption,
+  posX = 50,
+  posY = 50,
+  colorFilter = "none",
+  kenBurns = true,
+  kenBurnsIntensity = 1.18,
+  altoPanel,
+}: PanelProps & { visual: TopVisual; indice: number; /** Cuadros de más que sigue vivo mientras sale. */ colaFrames: number }) {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const alto = altoPanel ?? height;
-  const currentSec = frame / fps;
   const filterStyle = combineFilters(hasBW ? "grayscale(100%) contrast(1.1)" : null, colorFilterCss(colorFilter));
   const objectPosition = `${posX}% ${posY}%`;
-
-  const visuals = analysis.topVisuals ?? [];
-  const activeIdx = visuals.findIndex(
-    (v) => currentSec >= v.atSec && currentSec <= v.atSec + v.durationSec
-  );
-  const active: TopVisual | undefined = activeIdx >= 0 ? visuals[activeIdx] : undefined;
-
-  // Si no hay visual definido todavía → kinetic con título del análisis
-  if (!active) {
-    return <KineticTypography text={analysis.title} arrancaLleno localFrame={frame} primary={primary} primaryDark={primaryDark} navy={navy} />
-  }
-
   const fromFrame = Math.round(active.atSec * fps);
   const localFrame = frame - fromFrame;
   const durationFrames = Math.max(15, Math.round(active.durationSec * fps));
   const abreVideo = active.atSec < 0.05;
-  const entryOpacity = abreVideo ? 1 : interpolate(localFrame, [0, 8], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
-  const entryScale = spring({ frame: localFrame, fps, config: { damping: 14, stiffness: 180 } });
-  // Ken Burns rota dirección por índice de visual para que cada uno se vea distinto.
-  // Si está desactivado, no aplicamos transform (imagen fija).
-  const kbTransform = kenBurns
-    ? kenBurnsTransform(localFrame, durationFrames, activeIdx, kenBurnsIntensity)
+  // Elegir un zoom a mano manda aunque el zoom automático esté apagado.
+  const movimiento = kenBurns || active.camara
+    ? camaraImagen(camaraDe(active, activeIdx), localFrame / durationFrames, kenBurnsIntensity, active.foco)
     : undefined;
-  // Combinamos: entry scale (transición de aparición) * Ken Burns scale.
-  // El entry corre los primeros ~15 frames y luego predomina Ken Burns.
-  const entryScaleVal = interpolate(entryScale, [0, 1], [0.95, 1]);
+
+  // Un GIF, un video o un esquema de Wikimedia se muestra ENTERO: recortarlo le
+  // saca justo lo que explica. Los esquemas vienen con fondo transparente.
+  const urlMedia = active.videoUrl ?? active.imageUrl ?? "";
+  const entero = active.kind === "wiki" && !/\.jpe?g(\?|$)/i.test(urlMedia);
+  const ajuste = entero ? "contain" as const : "cover" as const;
+  const fondoMedia = entero && /\.(png|svg)(\?|$)/i.test(urlMedia) ? "#F5F7FA" : entero ? "#0B0E13" : "#000";
+
+  // ─── kind: escena3d ─────────────────────────────────────────────────────────
+  if (active.kind === "escena3d" && active.escena) {
+    return (
+      <Escena3DVista
+        escena={active.escena} localFrame={localFrame} durationFrames={durationFrames} width={width} height={alto} arrancaLleno={abreVideo}
+        primary={primary} primaryDark={primaryDark} navy={navy}
+        respaldo={<KineticTypography text={active.escena.etiqueta ?? active.text} arrancaLleno={abreVideo} localFrame={localFrame} primary={primary} primaryDark={primaryDark} navy={navy} importancia={active.importancia} />}
+      />
+    );
+  }
 
   // ─── kind: explicador (dibujado por código) ─────────────────────────────────
   if (active.kind === "explicador" && active.explicador) {
@@ -966,8 +986,6 @@ function TopPanelDynamic({
           style={{
             width: "100%", height: "100%", overflow: "hidden", background: "#000",
             position: "relative",
-            opacity: entryOpacity,
-            transform: `scale(${entryScaleVal})`,
           }}
         >
           {asset.kind === "image" ? (
@@ -975,8 +993,7 @@ function TopPanelDynamic({
             <div
               style={{
                 width: "100%", height: "100%",
-                transform: kbTransform,
-                transformOrigin: "center center",
+                ...movimiento,
                 willChange: "transform",
               }}
             >
@@ -993,7 +1010,7 @@ function TopPanelDynamic({
             <ClipConLoop
               src={asset.url}
               fromFrame={fromFrame}
-              slotFrames={durationFrames}
+              slotFrames={durationFrames + colaFrames}
               clipDurationSec={asset.durationSec}
               startFromFrames={Math.round((active.clipOffsetSec ?? 0) * fps)}
               style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
@@ -1010,46 +1027,36 @@ function TopPanelDynamic({
   // No se descarga previamente: Remotion baja el mp4 durante el render.
   // "oficial" con video se ve igual que un clip de stock; con imagen, igual
   // que una foto (más abajo). En los dos casos lleva el crédito de la fuente.
-  if ((active.kind === "stock" || active.kind === "oficial") && active.videoUrl) {
+  if ((active.kind === "stock" || active.kind === "oficial" || active.kind === "wiki") && active.videoUrl) {
     return (
       <div
         style={{
-          width: "100%", height: "100%", overflow: "hidden", background: "#000",
+          width: "100%", height: "100%", overflow: "hidden", background: fondoMedia,
           position: "relative",
-          opacity: entryOpacity,
-          transform: `scale(${entryScaleVal})`,
         }}
       >
         <ClipConLoop
           src={active.videoUrl}
           fromFrame={fromFrame}
-          slotFrames={durationFrames}
+          slotFrames={durationFrames + colaFrames}
           clipDurationSec={active.clipDurationSec}
           startFromFrames={Math.round((active.clipOffsetSec ?? 0) * fps)}
-          style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
+          style={{ width: "100%", height: "100%", objectFit: ajuste, objectPosition, filter: filterStyle }}
         />
         {active.credit && !showCaption && (
-          <div style={{
-            position: "absolute", top: 8, right: 12,
-            fontSize: 11, color: "rgba(255,255,255,0.7)",
-            background: "rgba(0,0,0,0.4)", padding: "2px 8px", borderRadius: 4,
-          }}>
-            {active.credit}
-          </div>
+          <Credito texto={active.credit} wiki={active.kind === "wiki"} />
         )}
       </div>
     );
   }
 
   // ─── kind: unsplash o imagen ───────────────────────────────────────────────
-  if ((active.kind === "unsplash" || active.kind === "imagen" || active.kind === "oficial") && active.imageUrl) {
+  if ((active.kind === "unsplash" || active.kind === "imagen" || active.kind === "oficial" || active.kind === "wiki") && active.imageUrl) {
     return (
       <div
         style={{
-          width: "100%", height: "100%", overflow: "hidden", background: "#000",
+          width: "100%", height: "100%", overflow: "hidden", background: fondoMedia,
           position: "relative",
-          opacity: entryOpacity,
-          transform: `scale(${entryScaleVal})`,
         }}
       >
         {/* Ken Burns wrapper sobre la imagen. Los GIFs van con <Gif> y sin Ken
@@ -1057,18 +1064,17 @@ function TopPanelDynamic({
         {isGifUrl(active.imageUrl) ? (
           <Gif
             src={active.imageUrl}
-            style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }}
+            style={{ width: "100%", height: "100%", objectFit: ajuste, objectPosition, filter: filterStyle }}
           />
         ) : (
           <div
             style={{
               width: "100%", height: "100%",
-              transform: kbTransform,
-              transformOrigin: "center center",
+              ...movimiento,
               willChange: "transform",
             }}
           >
-            <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition, filter: filterStyle }} />
+            <Img src={active.imageUrl} style={{ width: "100%", height: "100%", objectFit: ajuste, objectPosition, filter: filterStyle }} />
           </div>
         )}
         {/* Caption con la frase del segmento — sólo si los subtítulos globales
@@ -1093,14 +1099,8 @@ function TopPanelDynamic({
             {active.text.length > 80 ? active.text.slice(0, 78) + "…" : active.text}
           </div>
         )}
-        {(active.kind === "unsplash" || active.kind === "oficial") && active.credit && !showCaption && (
-          <div style={{
-            position: "absolute", top: 8, right: 12,
-            fontSize: 11, color: "rgba(255,255,255,0.7)",
-            background: "rgba(0,0,0,0.4)", padding: "2px 8px", borderRadius: 4,
-          }}>
-            {active.credit}
-          </div>
+        {active.kind !== "imagen" && active.credit && !showCaption && (
+          <Credito texto={active.credit} wiki={active.kind === "wiki"} />
         )}
       </div>
     );
@@ -1234,6 +1234,7 @@ function SplitLayout({
           colorFilter={form.topFilter}
           kenBurns={form.kenBurns}
           kenBurnsIntensity={form.kenBurnsIntensity}
+          transiciones={form.transiciones}
         />
       </div>
 
@@ -1311,6 +1312,7 @@ function VoiceOverLayout({
         colorFilter={form.topFilter}
         kenBurns={form.kenBurns}
         kenBurnsIntensity={form.kenBurnsIntensity}
+        transiciones={form.transiciones}
       />
     </AbsoluteFill>
   );

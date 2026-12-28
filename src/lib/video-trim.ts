@@ -634,6 +634,12 @@ export function tramosConservados(cortes: Corte[], duracionSec: number): Tramo[]
   return tramos;
 }
 
+/** Al revés que mapearTiempo: segundo del video final → segundo de entrada. */
+export function tiempoOriginal(t: number, tramos: Tramo[]): number {
+  for (const tr of tramos) if (t < tr.salidaSec + (tr.hastaSec - tr.desdeSec)) return tr.desdeSec + Math.max(0, t - tr.salidaSec);
+  return tramos[tramos.length - 1]?.hastaSec ?? t;
+}
+
 /** Segundo de entrada → segundo del video final. Un instante dentro de un corte colapsa al punto de pegado. */
 export function mapearTiempo(t: number, tramos: Tramo[]): number {
   if (tramos.length === 0) return 0;

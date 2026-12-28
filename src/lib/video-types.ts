@@ -1,3 +1,5 @@
+import type { Escena } from "./escena3d.ts";
+
 // ─── Transcription ────────────────────────────────────────────────────────────
 
 export interface TranscribedWord {
@@ -74,7 +76,15 @@ export interface AssetPlacement {
 
 // "stock" = clip de video de Pexels, referenciado por URL remota (no se descarga:
 // Remotion lo baja solo en el render).
-export type TopVisualKind = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "explicador" | "kinetic";
+// "wiki" = foto, GIF o video de Wikimedia Commons (lo técnico y específico, sin clave).
+// "escena3d" = animación 3D dibujada en la compu (ver escena3d.ts).
+export type TopVisualKind = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "wiki" | "escena3d" | "explicador" | "kinetic";
+
+// Movimiento de cámara sobre una imagen. "detalle" la muestra entera y después
+// se mete en `foco`. Sin valor, se alternan solos.
+export type CamaraImagen = "quieta" | "acercar" | "alejar" | "recorrer" | "detalle";
+// Cómo se pasa del segmento anterior a este. "zoom" atraviesa una imagen hacia la otra.
+export type Transicion = "corte" | "fundido" | "zoom" | "deslizar" | "giro3d";
 
 // ─── Explicadores ────────────────────────────────────────────────────────────
 // Gráficos dibujados por código (Remotion), sin imágenes ni IA paga. Los datos
@@ -93,7 +103,12 @@ export interface MuestraRostro { t: number; x: number; y: number; w: number; h: 
 export interface Rostro { aspecto: number; muestras: MuestraRostro[] }
 
 export interface TopVisual {
+  id?: string;             // fijo: el bot trabaja sobre esto, no sobre el número de orden
   explicador?: Explicador; // si kind="explicador"
+  escena?: Escena;         // si kind="escena3d"
+  camara?: CamaraImagen;
+  foco?: { x: number; y: number }; // 0-100: hacia qué punto de la imagen va el zoom
+  transicion?: Transicion;
   atSec: number;          // segundo donde arranca este visual
   durationSec: number;    // cuánto dura en pantalla
   kind: TopVisualKind;
@@ -177,7 +192,7 @@ export type VideoLayout = "split" | "single" | "aire";
 // Estrategias para llenar el top panel del split-screen.
 // El usuario activa/desactiva cada una y el server alterna round-robin entre las activas.
 // "oficial" = material publicado por quien hizo lo que se nombra (ver media-oficial.ts).
-export type TopStrategy = "asset" | "unsplash" | "imagen" | "stock" | "oficial" | "explicador" | "kinetic";
+export type TopStrategy = TopVisualKind;
 
 // Paletas pre-definidas que reemplazan a los colores del brand kit en el render.
 // "allAideas" = naranja + navy (default). El resto: B&N, vibrante, pastel, o colores personalizados.
@@ -239,6 +254,8 @@ export interface VideoForm {
   topFilter?: ColorFilter;               // default "none" — panel superior
   bottomFilter?: ColorFilter;            // default "none" — panel inferior (speaker)
   // Animación Ken Burns (zoom/paneo lento sobre imágenes del panel superior)
+  // "mezcla" (default) alterna zoom, giro 3D y deslizar entre un visual y el otro.
+  transiciones?: "mezcla" | Transicion;
   kenBurns?: boolean;                    // default true — anima las imágenes fijas
   kenBurnsIntensity?: number;            // 1.0-1.3, default 1.08 (zoom máximo)
   // Trim del video original: qué tramo se exporta. Los timestamps son del video

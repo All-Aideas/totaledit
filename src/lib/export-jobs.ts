@@ -11,6 +11,7 @@ export type ExportJobStep =
   | "tmp_write_input"
   | "tmp_write_assets"
   | "start_tmp_server"
+  | "descargar_media"
   | "remotion_bundle"
   | "remotion_select_composition"
   | "remotion_render"

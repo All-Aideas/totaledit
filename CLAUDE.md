@@ -75,6 +75,7 @@ UNSPLASH_ACCESS_KEY=
 GROQ_API_KEY=
 PEXELS_API_KEY=      # opcional — videos de stock del panel superior
 PIXABAY_API_KEY=     # opcional — respaldo de Pexels para videos de stock
+REMOTION_GL=         # opcional — motor WebGL del export con 3D; vacío = angle
 REMOTION_CONCURRENCY= # opcional — sólo para experimentar; vacío = default de Remotion
 ```
 
@@ -153,6 +154,34 @@ proceso industrial, una persona nombrada) NUNCA va a `stock`/`unsplash` — un b
 eso y devuelve cualquier cosa con una etiqueta parecida (pasó de verdad: un video sobre el modelo de
 Kuramoto trajo una pareja besándose). Ante la duda, `orquestar()` tiene que preferir `imagen`: generar
 siempre da algo relacionado, buscar no.
+
+## 🔎 Buscar es la base; lo dibujado es el condimento
+
+Pedido explícito de César (28/12/2026): **no achicar el scope**. El 27/12 los explicadores quedaron con
+prioridad sobre la búsqueda y desaparecieron los videos. `mezclar()` (`src/lib/mezcla.ts`) garantiza que
+más de la mitad de los segmentos sean material buscado, con techo para 3D, tarjetas y texto. No subas esos
+techos ni saques fuentes sin preguntarle. Si la IA falla, `consultaLocal()` arma las búsquedas: nunca más
+un video entero en texto.
+
+- Los bancos viven en `src/lib/busqueda.ts` (Pexels, Pixabay, Unsplash, Wikimedia). Lo usan la generación,
+  el buscador de cada segmento y el bot.
+- Wikimedia no pide clave. `leerCommons()` descarta licencias NC/ND; **el crédito tiene que verse**.
+- El export baja todo antes de renderizar (`media-local.ts`); un link caído deja ese segmento en texto.
+
+## 🎤 Bot del editor (`src/lib/asistente.ts`)
+
+Orden → `entenderLocal()` (gratis) → si no entiende, IA → `validarOps()` → `aplicarOps()`. Puras y con pruebas.
+- La lista de operaciones es CERRADA y **nunca se ejecuta código que venga de una IA**.
+- Los números se resuelven a `TopVisual.id` antes de aplicar. Todo segmento nuevo necesita `id` (`conIds`).
+- `entenderLocal` devuelve null ante la duda: hacer la mitad es peor que preguntarle a la IA.
+- Para sumar una operación: tipo `Op`, `validarOps`, `aplicarOps`, `promptBot` y un caso en `qa-mezcla.mjs`.
+- `useHistorial` cubre TODO cambio de visuales y form, no sólo el bot.
+
+## 🧊 3D y movimiento
+
+- `escena3d.ts` es puro y declarativo; `Escena3D.tsx` sólo dibuja. Todo sale del cuadro: nada de `Math.random()`.
+- WebGL en el export necesita `gl: "angle"`; se prende sólo si hay 3D (`GL_3D`).
+- `movimiento.ts`: en una transición conviven dos visuales. Al terminar, el que entra queda exacto.
 
 ## 🧩 Explicadores: ante la duda, no se pone tarjeta
 
