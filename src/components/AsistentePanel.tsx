@@ -114,7 +114,7 @@ export function AsistentePanel({ visuals, cabezal, armarPedido, aplicar, ponerOp
         texto: r.hechos.length === 0 && ops.length > 0 ? "No pude hacerlo." : respuesta || (r.hechos.length ? "Listo." : "No entendí qué querés cambiar. Decime qué y en qué segmento."),
       });
     } catch (e) {
-      decir({ de: "bot", texto: "Se cortó antes de terminar. No cambié nada.", fallas: [`AsistentePanel → ejecutar: ${String(e).slice(0, 160)}`] });
+      decir({ de: "bot", texto: /Failed to fetch|NetworkError/i.test(String(e)) ? "Total Edit no me contesta. Fijate que siga abierta la ventana negra; si se cerró, doble clic en “Abrir Total Edit”. Tu video sigue acá: no recargues la página." : "Se cortó antes de terminar. No cambié nada.", fallas: [`AsistentePanel → ejecutar: ${String(e).slice(0, 160)}`] });
     } finally { setPensando(null); }
   }, [visuals, cabezal, armarPedido, aplicar, ponerOpcion, deshacer, rehacer, pensando, mensajes, decir]);
 

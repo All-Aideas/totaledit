@@ -75,7 +75,7 @@ async function conRespaldo<T>(funcion: string, conClaude: (c: Anthropic) => Prom
 
 // effort: "low" alcanza para extraer o resumir; el orquestador del video usa
 // "medium" porque ahí la IA decide de verdad qué va en cada momento.
-export async function generateJSON<T>(prompt: string, opts: { effort?: "low" | "medium" | "high" } = {}): Promise<T> {
+export async function generateJSON<T>(prompt: string, opts: { effort?: "low" | "medium" | "high"; rapido?: boolean } = {}): Promise<T> {
   return conRespaldo(
     "generateJSON",
     async (c) => {
@@ -90,7 +90,7 @@ export async function generateJSON<T>(prompt: string, opts: { effort?: "low" | "
         .finalMessage();
       return extraerJSON<T>(textoDe(msg));
     },
-    () => gemini.generateJSON<T>(prompt),
+    () => gemini.generateJSON<T>(prompt, { rapido: opts.rapido }),
   );
 }
 

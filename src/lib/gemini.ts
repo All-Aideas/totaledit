@@ -95,14 +95,56 @@ async function callWithFallback<T>(
   throw lastError;
 }
 
+// ─── Carrera ─────────────────────────────────────────────────────────────────
+// Con Google saturado, esperar 45 s a cada modelo dejaba el video "analizando"
+// varios minutos (medido el 28/12/2026). Si uno no contesta en unos segundos se
+// larga el siguiente EN PARALELO y gana el primero que responda bien.
+export async function carrera<T>(chain: string[], esperaMs: number, fn: (modelo: string) => Promise<T>): Promise<T> {
+  const orden = ordenarPorSalud(chain);
+  return new Promise<T>((resolve, reject) => {
+    let i = 0, vivos = 0, listo = false, reloj: ReturnType<typeof setTimeout> | undefined;
+    const largar = () => {
+      clearTimeout(reloj);
+      if (listo || i >= orden.length) return;
+      const modelo = orden[i++];
+      vivos++;
+      fn(modelo).then(
+        (r) => {
+          if (listo) return;
+          listo = true;
+          clearTimeout(reloj);
+          enPenitenciaHasta.delete(modelo);
+          // Los que siguen sin contestar van al final la próxima vez.
+          for (const m of orden.slice(0, i)) if (m !== modelo) enPenitenciaHasta.set(m, Date.now() + PENITENCIA_MS);
+          resolve(r);
+        },
+        (e) => {
+          vivos--;
+          if (listo) return;
+          if (!isRetryable(String(e))) { listo = true; clearTimeout(reloj); reject(e); return; }
+          enPenitenciaHasta.set(modelo, Date.now() + PENITENCIA_MS);
+          console.warn(`[carrera] ${modelo} falló (${String(e).slice(0, 90)})`);
+          if (i < orden.length) largar();
+          else if (vivos === 0) { listo = true; reject(e); }
+        },
+      );
+      if (i < orden.length) reloj = setTimeout(largar, esperaMs);
+    };
+    largar();
+  });
+}
+
 // Sin esto, una llamada colgada del lado de Google bloquea la request para
 // siempre: el SDK de Node no tiene timeout por defecto. 45s alcanza para el
 // prompt más largo (el orquestador de video, que describe todos los segmentos
 // de una) y sigue siendo mucho más corto que dejarlo sin techo.
 const TEXT_TIMEOUT_MS = 45_000;
 
-export async function generateJSON<T>(prompt: string): Promise<T> {
-  return callWithFallback(async (modelName) => {
+// El bot responde a alguien que está esperando: arranca por el modelo liviano. Medido el 28/12/2026 con la cadena normal: 10 a 38 s.
+const CADENA_RAPIDA = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest"];
+
+export async function generateJSON<T>(prompt: string, opts: { rapido?: boolean } = {}): Promise<T> {
+  return carrera(opts.rapido ? CADENA_RAPIDA : MODEL_CHAIN, opts.rapido ? 5_000 : 6_000, async (modelName) => {
     const m = genAI.getGenerativeModel({ model: modelName }, { timeout: TEXT_TIMEOUT_MS });
     const result = await m.generateContent({
       contents: [{ role: "user", parts: [{ text: prompt }] }],

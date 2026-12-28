@@ -910,6 +910,8 @@ export default function NewVideoPage() {
       const extraAssetsMeta: ExtraAssetMeta[] = extraAssets.map(({ id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec }) => ({
         id, kind, filename, durationSec, preferredDurationSec, preferredMode, entradaSec, salidaSec,
       }));
+      // Los visuales no dependen del análisis: salen a la vez y se ahorra esa espera.
+      const visualesListos = generateTopVisualsFor(trans, extraAssetsMeta, (project.form ?? defaultForm).topStrategies);
       const res2 = await fetch("/api/video/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -943,7 +945,7 @@ export default function NewVideoPage() {
       setProject((p) => ({ ...p, analysis: analysisTyped }));
 
       // PASO 3 — Generar top visuals (Unsplash/Imagen/Stock/Kinetic alternados)
-      const visuals = await generateTopVisualsFor(trans, extraAssetsMeta, (project.form ?? defaultForm).topStrategies);
+      const visuals = await visualesListos;
 
       // Nunca dejar el panel en blanco: si no vinieron visuales, se arma una
       // secuencia de texto animado con la transcripción para que el video
@@ -2653,10 +2655,10 @@ export default function NewVideoPage() {
 
               {/* Diagnóstico — qué le pasó a cada segmento y por qué.
                   Sólo aparece si algo degradó: si salió todo bien no molesta. */}
-              {visualsReport && (visualsReport.resumen.degradados > 0 || visualsReport.estrategiasDescartadas.length > 0) && (
+              {visualsReport && (visualsReport.resumen.degradados > 0 || visualsReport.estrategiasDescartadas.some((d) => !d.startsWith("📎"))) && (
                 <details style={{ marginTop: 10, borderRadius: 8, border: "1px solid #FFCC80", background: "#FFF8E1", overflow: "hidden" }}>
                   <summary style={{ cursor: "pointer", padding: "8px 12px", fontSize: 12, fontWeight: 700, color: "#E65100" }}>
-                    ⚠️ {visualsReport.resumen.degradados} de {visualsReport.resumen.segmentos} segmentos no salieron como estaba previsto — ver por qué
+                    ⚠️ {visualsReport.resumen.degradados > 0 ? `${visualsReport.resumen.degradados} de ${visualsReport.resumen.segmentos} segmentos no salieron como estaba previsto` : "Alguna fuente quedó sin usar"} — ver por qué
                   </summary>
                   <div style={{ padding: "10px 12px", fontSize: 11, color: BRAND.colors.dark, lineHeight: 1.5 }}>
                     <div style={{ marginBottom: 8, color: BRAND.colors.gray }}>

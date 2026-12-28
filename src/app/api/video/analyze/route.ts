@@ -57,7 +57,7 @@ Reglas para los efectos:
 - Priorizar momentos de mayor impacto emocional o informativo`;
 
   try {
-    const analysis = await generateJSON<VideoAnalysis>(prompt);
+    const analysis = await generateJSON<VideoAnalysis>(prompt, { rapido: true });
     return NextResponse.json(analysis);
   } catch (e) {
     return NextResponse.json({ error: "Error analizando con Gemini", detail: String(e) }, { status: 500 });

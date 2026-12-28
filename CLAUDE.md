@@ -165,6 +165,9 @@ un video entero en texto.
 
 - Los bancos viven en `src/lib/busqueda.ts` (Pexels, Pixabay, Unsplash, Wikimedia). Lo usan la generación,
   el buscador de cada segmento y el bot.
+- Wikimedia exige todas las palabras y se satura con búsquedas simultáneas: `buscarWikimedia` acorta la consulta
+  si vuelve vacía y hay una fila de a dos. No la saques.
+- `carrera()` (`gemini.ts`): si un modelo no contesta en 6 s arranca el siguiente en paralelo y gana el primero.
 - Wikimedia no pide clave. `leerCommons()` descarta licencias NC/ND; **el crédito tiene que verse**.
 - El export baja todo antes de renderizar (`media-local.ts`); un link caído deja ese segmento en texto.
 

@@ -388,7 +388,7 @@ OPERACIONES (n = número de segmento; las de pantalla, zoom, transicion y bloque
 {"op":"escena3d","n":3,"plantilla":"id"}  o  {"op":"escena3d","n":3,"escena":{...}}  → animación 3D
 {"op":"pantalla","n":3,"pantalla":"visual|cara|dividida"|null}
 {"op":"zoom","n":3,"camara":"acercar|alejar|recorrer|detalle|quieta","foco":{"x":0-100,"y":0-100}}
-{"op":"transicion","n":3,"transicion":"zoom|giro3d|deslizar|fundido|corte"}
+{"op":"transicion","n":4,"transicion":"zoom|giro3d|deslizar|fundido|corte"}  → n es el segmento que LLEGA: "de la 3 a la 4" es n=4
 {"op":"duracion","n":3,"atSec":12,"durationSec":5}  {"op":"agregar","atSec":12,"durationSec":4,"texto":"..."}
 {"op":"borrar","n":3}  {"op":"duplicar","n":3}  {"op":"dividir","n":3}  {"op":"mover","n":3,"a":7}  {"op":"bloquear","n":3,"valor":true}
 {"op":"ajuste","campo":"...","valor":...}  campos: ${Object.entries(AJUSTES).map(([k, r]) => `${k}=${Array.isArray(r) ? r.join("|") : typeof r === "string" ? r : `${(r as { min: number }).min}..${(r as { max: number }).max}`}`).join("; ")}
@@ -397,6 +397,7 @@ OPERACIONES (n = número de segmento; las de pantalla, zoom, transicion y bloque
 ESCENAS 3D. Plantillas: ${plantillas}.
 Si pide algo que no es una plantilla, INVENTALA con este formato, aprovechando varios objetos juntos:
 {"camara":"orbitar|acercar|alejar|subir|atravesar|quieta","fondo":"#0C1119","etiqueta":"opcional, máx 48 letras","objetos":[{"forma":"esfera|cubo|cilindro|cono|anillo|gema|capsula","color":"primario|secundario|blanco|#rrggbb","tamano":0.3 o [x,y,z],"pos":[x,y,z],"cantidad":1,"disposicion":"punto|fila|circulo|esfera|grilla|capas|helice|torre|galaxia|barras|nube|embudo","animacion":"quieta|girar|flotar|latir|orbitar|ola|crecer|fluir|sincronizar|explotar|juntar|caer","separacion":1,"conexiones":false,"velocidad":1}]}
+Elegí la animación por lo que cuenta: llenarse o crecer = crecer; moverse por un caño o una cinta = fluir; ponerse de acuerdo = sincronizar.
 El espacio visible va de -3 a 3 en x y de -2.4 a 2.4 en y. Máximo 8 objetos y 160 elementos sumando cantidades.
 
 REGLAS:

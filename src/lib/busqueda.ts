@@ -132,18 +132,19 @@ const GIF_MAX_BYTES = 12_000_000;
  * probarla sin red. Descarta: licencias que no dejan reusar, archivos chicos,
  * GIF enormes (traban el preview) y lo que no nombra lo que se buscó.
  */
-export function leerCommons(json: unknown, query: string, quiero: FuenteBusqueda): Hallazgo[] {
+export function leerCommons(json: unknown, query: string, quiero: FuenteBusqueda, descartes: Record<string, number> = {}): Hallazgo[] {
+  const fuera = (por: string) => { descartes[por] = (descartes[por] ?? 0) + 1; };
   const paginas = Object.values((json as { query?: { pages?: Record<string, PaginaCommons> } })?.query?.pages ?? {});
   const claves = llano(query).split(/[^a-z0-9]+/).filter((w) => w.length > 3);
   const out: { h: Hallazgo; movimiento: boolean }[] = [];
   for (const p of paginas.sort((a, b) => (a.index ?? 0) - (b.index ?? 0))) {
     const i = p.imageinfo?.[0];
-    if (!i) continue;
+    if (!i) { fuera("sin datos"); continue; }
     const meta = (k: string) => sinHtml(i.extmetadata?.[k]?.value);
     const licencia = meta("LicenseShortName");
-    if (!/^(public domain|pd\b|pdm|cc0|cc[ -]by(-sa)?\b)/i.test(licencia) || /\b(nc|nd)\b/i.test(licencia)) continue;
+    if (!/^(public domain|pd\b|pdm|cc0|cc[ -]by(-sa)?\b)/i.test(licencia) || /\b(nc|nd)\b/i.test(licencia)) { fuera(`licencia ${licencia || "?"}`); continue; }
     const texto = llano(`${p.title} ${meta("ImageDescription")} ${meta("Categories")}`);
-    if (claves.length > 0 && !claves.some((w) => texto.includes(w.slice(0, 7)))) continue;
+    if (claves.length > 0 && !claves.some((w) => texto.includes(w.slice(0, 7)))) { fuera("no nombra el tema"); continue; }
     const autor = (meta("Artist") || "Wikimedia").slice(0, 34);
     const base = { kind: "wiki" as const, credit: `${autor} · ${licencia} · Wikimedia`, query, titulo: p.title.replace(/^File:|\.[a-z0-9]+$/gi, ""), miniatura: i.thumburl ?? i.url };
     const esGif = i.mime === "image/gif" && (i.duration ?? 0) > 0;
@@ -153,10 +154,10 @@ export function leerCommons(json: unknown, query: string, quiero: FuenteBusqueda
       const src = (der.find((d) => d.width >= 720) ?? der[der.length - 1])?.src ?? (/webm|mp4/.test(i.mime) && i.size < 60_000_000 ? i.url : null);
       if (src && (i.duration ?? 0) >= 1.5) out.push({ movimiento: true, h: { ...base, videoUrl: sinRastreo(src), clipDurationSec: i.duration } });
     } else if (esGif && (quiero === "gif" || quiero === "wiki")) {
-      if (i.width >= 220 && i.size <= GIF_MAX_BYTES) out.push({ movimiento: true, h: { ...base, imageUrl: sinRastreo(i.url), miniatura: sinRastreo(i.url) } });
+      if (i.width < 220 || i.size > GIF_MAX_BYTES) fuera(i.width < 220 ? "muy chico" : "muy pesado"); else out.push({ movimiento: true, h: { ...base, imageUrl: sinRastreo(i.url), miniatura: sinRastreo(i.url) } });
     } else if (/^image\/(jpeg|png|svg\+xml|webp)$/.test(i.mime) && (quiero === "foto" || quiero === "wiki") && i.width >= 600) {
       out.push({ movimiento: false, h: { ...base, imageUrl: i.thumburl ?? i.url } });
-    }
+    } else fuera(i.mime === "image/gif" ? `GIF sin animación (dur ${i.duration})` : `tipo ${i.mime}`);
   }
   // En "wiki", algo que se mueve explica más que una foto fija; adentro de cada
   // grupo se respeta la relevancia de Commons.
@@ -167,18 +168,53 @@ const TIPO_COMMONS: Record<FuenteBusqueda, string> = {
   video: " filetype:video", foto: " filetype:bitmap", gif: " filemime:image/gif", wiki: " filetype:bitmap|drawing|video",
 };
 
+// Con varias búsquedas juntas Wikimedia contesta "Search is currently too busy".
+// Van de a dos, y si igual está ocupada se reintenta.
+const COMMONS_A_LA_VEZ = 2;
+let enCurso = 0;
+const fila: (() => void)[] = [];
+async function enFila<T>(f: () => Promise<T>): Promise<T> {
+  if (enCurso >= COMMONS_A_LA_VEZ) await new Promise<void>((r) => fila.push(r));
+  else enCurso++;
+  try { return await f(); } finally { const sig = fila.shift(); if (sig) sig(); else enCurso--; }
+}
+
+/**
+ * Commons exige TODAS las palabras: "Kuramoto model oscillation" no trae nada y
+ * "Kuramoto model" sí. Si vuelve vacío se prueba con las dos primeras.
+ */
 export async function buscarWikimedia(query: string, quiero: FuenteBusqueda = "wiki"): Promise<Lista> {
+  const r = await consultarCommons(query, quiero);
+  const corta = query.trim().split(/\s+/).slice(0, 2).join(" ");
+  if (r.ok || corta === query.trim() || !/no tiene/.test(r.motivo)) return r;
+  const otra = await consultarCommons(corta, quiero);
+  return otra.ok ? otra : r;
+}
+
+async function consultarCommons(query: string, quiero: FuenteBusqueda): Promise<Lista> {
   try {
     const p = new URLSearchParams({
-      action: "query", format: "json", generator: "search", gsrnamespace: "6", gsrlimit: "20", gsrsearch: query + TIPO_COMMONS[quiero],
+      action: "query", format: "json", generator: "search", gsrnamespace: "6", gsrlimit: "20", 
       prop: "imageinfo|videoinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: "1280", iiextmetadatafilter: "LicenseShortName|Artist|ImageDescription|Categories", viprop: "derivatives",
     });
-    const res = await fetch(`https://commons.wikimedia.org/w/api.php?${p}`, {
-      headers: { "User-Agent": "TotalEdit/1.0 (https://github.com/All-Aideas/totaledit)" }, signal: AbortSignal.timeout(TIMEOUT_MS),
+    const pedir = (buscar: string) => enFila(async () => {
+      p.set("gsrsearch", buscar);
+      for (let intento = 0; ; intento++) {
+        const res = await fetch(`https://commons.wikimedia.org/w/api.php?${p}`, { headers: { "User-Agent": "TotalEdit/1.0 (https://github.com/All-Aideas/totaledit)" }, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+        const json = res.ok ? await res.json() : { error: { info: `HTTP ${res.status}` } };
+        if (!json.error || intento >= 3 || !(res.status === 429 || res.status >= 500 || /busy|ratelimit|maxlag/i.test(`${json.error.code} ${json.error.info}`))) return json;
+        await new Promise((r) => setTimeout(r, 900 * (intento + 1)));
+      }
     });
-    if (!res.ok) return no(`Wikimedia HTTP ${res.status}`);
-    const valor = leerCommons(await res.json(), query, quiero);
-    return valor.length > 0 ? { ok: true, valor } : no(`Wikimedia no tiene ${quiero === "gif" ? "GIF" : "material"} para "${query}"`);
+    let json = await pedir(query + TIPO_COMMONS[quiero]);
+    if (json.error) return no(`Wikimedia: ${String(json.error.info ?? json.error.code).slice(0, 120)}`);
+    // El filtro por tipo a veces no trae nada aunque haya: se busca más amplio y
+    // leerCommons() se queda sólo con los GIF.
+    if (quiero === "gif" && !json.query) json = await pedir(`${query} gif filetype:bitmap`);
+    const descartes: Record<string, number> = {};
+    const valor = leerCommons(json, query, quiero, descartes);
+    const detalle = Object.entries(descartes).map(([k, n]) => `${n} ${k}`).join(", ");
+    return valor.length > 0 ? { ok: true, valor } : no(`Wikimedia no tiene ${quiero === "gif" ? "GIF" : "material"} para "${query}"${detalle ? ` (descarté ${detalle})` : ""}`);
   } catch (e) { return deRed("Wikimedia", e); }
 }
 
