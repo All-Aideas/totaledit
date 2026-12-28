@@ -158,6 +158,8 @@ Cuando estés conforme con todos los slides:
 
 ### Paso 1: Abrir el editor de video
 
+Lo más fácil: doble clic en **Abrir Total Edit.cmd**, en la carpeta del proyecto. Se abre solo en Chrome. Dejá esa ventana negra abierta mientras lo usás.
+
 1. En `http://localhost:3000`, hacé clic en **"Editar Video"** (o ir a `/video/new`)
 
 ---
