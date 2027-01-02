@@ -1,4 +1,4 @@
-# CLAUDE.md — Total Edit
+# Total Edit · instrucciones compartidas
 
 Instrucciones que Claude Code lee automáticamente al abrir este proyecto.
 
@@ -232,3 +232,11 @@ Lo mismo para rutas nuevas: devolvé `hint` con la acción concreta, no sólo el
 
 **Antes de cerrar sesión: `npm run qa`.** Detecta modelos deprecados, keys vencidas y regresiones
 de endpoints sin tener que subir un video a mano.
+
+## Cierre de cambios
+
+- Al empezar, compará el estado del clon, la rama y el commit con GitHub. Conservá los cambios de otras sesiones. Frená ante conflictos y revisá la diferencia antes de integrar.
+- Antes de tocar código, escribí el criterio en la especificación y una prueba de éxito, error y borde. Conservá cada prueba y registrá función, criterio, riesgo y archivos. Sumala al control de cierre.
+- Registrá inicio, fin o error con función, archivo, línea y causa segura. Excluí valores privados. Revisá el recorrido antes de corregir.
+- En cada cambio ejecutá `python scripts/cierre.py`. Si falla, corregí la causa. En pantalla verificá controles y acciones, legibilidad, contraste y solapamiento a 1440, 768 y 390 px.
+- Para cerrar, actualizá estado, memoria, bitácora y matriz. Anotá qué quedó sin probar y verificá el commit de revisión. No publiques en producción sin autorización.
